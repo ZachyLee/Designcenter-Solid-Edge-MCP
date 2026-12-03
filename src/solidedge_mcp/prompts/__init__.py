@@ -29,6 +29,11 @@ Draw an outline of lines and arcs with ONE draw_profile call rather than one
 draw call per element. Feature replies carry volume_mm3 and volume_change_mm3:
 read them, and treat a volume_warning as a failed step.
 
+Send calls one at a time. A reply with timed_out or busy means Solid Edge is
+not answering, usually because a dialog waits for a click: manage_dialog lists
+its dialogs and can press a button. The stuck call is not cancelled and may
+still finish, so read the model's state before repeating it.
+
 Read model state through solidedge:// resources (feature list, mass
 properties, document info) instead of tools where one exists. Read
 solidedge://guide/workflows for step-by-step recipes and

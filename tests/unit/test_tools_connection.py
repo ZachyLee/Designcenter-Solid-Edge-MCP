@@ -205,4 +205,4 @@ class TestStandaloneConnection:
 
 
 def test_connection_discriminators_match_their_cases():
-    assert assert_literal_discriminators(connection_tools) == 3
+    assert assert_literal_discriminators(connection_tools) == 4  # + manage_dialog

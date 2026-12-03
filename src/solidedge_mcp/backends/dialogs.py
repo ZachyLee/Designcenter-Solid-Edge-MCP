@@ -27,8 +27,10 @@ from .logging import get_logger
 _logger = get_logger(__name__)
 
 _DIALOG_CLASS = "#32770"
+_BUTTON_CLASS = "button"
 _BM_CLICK = 0x00F5
 _IDOK = 1
+_SMTO_ABORTIFHUNG = 0x0002
 
 
 def _user32() -> Any | None:
@@ -109,3 +111,98 @@ class dismiss_informational_dialog:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
+
+
+# --- Reading and answering dialogs while a COM call is stuck -----------------
+#
+# Everything below is plain Win32 on the caller's own thread. It needs neither
+# COM nor the worker thread, which is the point: it is what still works when
+# the worker is blocked behind the very dialog being read.
+
+
+def _window_process_id(hwnd: int) -> int | None:
+    user32 = _user32()
+    if user32 is None:
+        return None
+    pid = ctypes.c_ulong(0)
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    return int(pid.value) or None
+
+
+def _dialog_children(hwnd: int) -> tuple[list[str], list[tuple[int, str]]]:
+    """(static texts, [(button hwnd, caption)]) of one dialog."""
+    user32 = _user32()
+    texts: list[str] = []
+    buttons: list[tuple[int, str]] = []
+    if user32 is None:
+        return texts, buttons
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def on_child(child: Any, _: Any) -> bool:
+        text = ctypes.create_unicode_buffer(1024)
+        user32.GetWindowTextW(child, text, 1024)
+        if not text.value:
+            return True
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, cls, 64)
+        if cls.value.lower() == _BUTTON_CLASS:
+            buttons.append((int(child), text.value.replace("&", "")))
+        else:
+            texts.append(text.value)
+        return True
+
+    user32.EnumChildWindows(ctypes.c_void_p(hwnd), proto(on_child), 0)
+    return texts, buttons
+
+
+def open_dialogs(process_id: int | None = None) -> list[dict[str, Any]]:
+    """Visible dialog boxes: ``hwnd``, ``title``, ``text``, ``buttons``, ``process_id``.
+
+    With ``process_id`` only that process's dialogs are returned, which is how
+    the caller keeps to Solid Edge's own. Without it every visible dialog on
+    the desktop is listed, each with the process it belongs to.
+    """
+    found: list[dict[str, Any]] = []
+    for hwnd, title, _ in _visible_dialogs():
+        owner = _window_process_id(hwnd)
+        if process_id is not None and owner != process_id:
+            continue
+        texts, buttons = _dialog_children(hwnd)
+        found.append(
+            {
+                "hwnd": hwnd,
+                "title": title,
+                "text": texts,
+                "buttons": [caption for _, caption in buttons],
+                "process_id": owner,
+            }
+        )
+    return found
+
+
+def click_dialog_button(hwnd: int, button: str) -> bool:
+    """Press the button captioned ``button`` (case and '&' ignored) on a dialog.
+
+    Uses SendMessageTimeout so a dialog that does not respond cannot hang the
+    caller. Returns False when the dialog has no such button.
+    """
+    user32 = _user32()
+    if user32 is None:
+        return False
+    wanted = button.replace("&", "").strip().lower()
+    _, buttons = _dialog_children(hwnd)
+    for button_hwnd, caption in buttons:
+        if caption.strip().lower() == wanted:
+            result = ctypes.c_size_t(0)
+            user32.SendMessageTimeoutW(
+                ctypes.c_void_p(button_hwnd),
+                _BM_CLICK,
+                0,
+                0,
+                _SMTO_ABORTIFHUNG,
+                2000,
+                ctypes.byref(result),
+            )
+            _logger.info(f"Clicked {caption!r} on dialog {hwnd}")
+            return True
+    return False

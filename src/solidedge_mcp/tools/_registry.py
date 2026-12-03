@@ -92,8 +92,12 @@ def register_tool(
     destructive: bool = False,
     idempotent: bool = False,
     volume: Expectation | None = None,
+    com: bool = True,
 ) -> Any:
     """Register ``fn`` as an MCP tool, run on the COM thread, with annotations.
+
+    ``com=False`` registers a tool that uses no COM and must answer even while
+    the COM thread is stuck behind a Solid Edge dialog (``manage_dialog``).
 
     ``volume`` makes the tool's replies carry ``volume_mm3`` and
     ``volume_change_mm3`` (see :mod:`solidedge_mcp.backends.volume_report`):
@@ -102,8 +106,9 @@ def register_tool(
     """
     if volume is not None:
         fn = _reports_volume(fn, volume)
+    guarded = _never_raises(fn)
     return mcp.tool(
-        on_com_thread(_never_raises(fn)),
+        on_com_thread(guarded) if com else guarded,
         tags=tags,
         annotations=tool_annotations(
             read_only=read_only, destructive=destructive, idempotent=idempotent

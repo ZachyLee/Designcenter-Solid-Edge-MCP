@@ -37,6 +37,10 @@ class SolidEdgeConnection:
     def __init__(self) -> None:
         self.application: Any | None = None
         self._is_connected: bool = False
+        # Solid Edge's process id, read once at connect time so its dialogs can
+        # be found later without a COM call (the COM thread may be the thing
+        # that is stuck behind the dialog).
+        self.process_id: int | None = None
         # Called when a dead connection is detected so managers can drop
         # cached document/profile pointers. Set by DocumentManager.
         self.on_disconnect: Callable[[], None] | None = None
@@ -111,6 +115,9 @@ class SolidEdgeConnection:
             # Get version info
             version = self.application.Version
 
+            process_id = com_get(self.application, "ProcessID")
+            self.process_id = process_id if type(process_id) is int else None
+
             return {
                 "status": "connected",
                 "version": version,
@@ -126,6 +133,7 @@ class SolidEdgeConnection:
         """Disconnect from Solid Edge (does not close the application)"""
         self.application = None
         self._is_connected = False
+        self.process_id = None
         _logger.info("Disconnected from Solid Edge")
         return {"status": "disconnected"}
 

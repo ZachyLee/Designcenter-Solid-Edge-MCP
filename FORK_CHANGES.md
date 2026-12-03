@@ -65,10 +65,30 @@ profile drawn twice and two cutouts (Normal, then Reverse).
 Files: `backends/features/_cutout.py`, `backends/features/_extrude.py`,
 `tools/features/_cutout.py`, `tools/features/_extrude.py`.
 
+### Call time limit and `manage_dialog` (tool 121)
+
+A COM call that Solid Edge does not answer used to block the server for ever: Solid Edge
+has one UI thread, a modal dialog holds it, and the server has one COM thread.
+
+- Every call now has a time limit: 120 s, or `SOLIDEDGE_MCP_CALL_TIMEOUT` seconds
+  (0 or less turns it off). A COM call cannot be cancelled, so the limit ends the wait,
+  not the call. The reply is an error with `timed_out`, `busy_with` (the call), the
+  `dialogs` Solid Edge has open (title, text, buttons, read with Win32, no COM) and
+  what to do next.
+- While that call is still running, further calls are refused at once (`busy`) instead of
+  queueing behind it. They are accepted again as soon as it finishes.
+- `manage_dialog` runs off the COM thread, so it answers while Solid Edge is stuck:
+  `list` shows Solid Edge's dialogs and the stuck call; `click` presses a button by its
+  caption. It only touches dialogs of the Solid Edge process it connected to (the process
+  id is remembered at connect time).
+
+Files: `backends/com_thread.py`, `backends/dialogs.py`, `backends/connection.py`,
+`tools/connection.py`, `tools/_registry.py` (`register_tool(com=False)`).
+
 ### Tests
 
 `tests/conftest.py` installs inert stand-ins for pywin32 where it is missing, so the
 unit suite runs off Windows (58 tests that need real pywin32 still fail there, as they
 did before the fork). New: `tests/unit/test_profile_path.py`,
-`tests/unit/test_volume_report.py`; symmetric-cut cases added to the existing cutout,
+`tests/unit/test_volume_report.py`, `tests/unit/test_call_timeout.py`; symmetric-cut cases added to the existing cutout,
 extrude and tool-dispatch tests.

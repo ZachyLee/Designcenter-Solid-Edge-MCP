@@ -2,6 +2,8 @@
 
 from typing import Any, Literal
 
+from solidedge_mcp.backends.com_thread import com_thread
+from solidedge_mcp.backends.dialogs import click_dialog_button, open_dialogs
 from solidedge_mcp.backends.validation import guard_overwrite, validate_path
 from solidedge_mcp.managers import connection
 from solidedge_mcp.tools._registry import register_tool
@@ -175,11 +177,85 @@ def run_macro(filename: str) -> dict[str, Any]:
 # === Registration ===
 
 
+# === manage_dialog ===
+
+
+def manage_dialog(
+    action: Literal["list", "click"] = "list",
+    button: str = "",
+    hwnd: int = 0,
+) -> dict[str, Any]:
+    """List or answer the dialog boxes Solid Edge has open; works while it is busy.
+
+    A call that returns timed_out or busy means Solid Edge is not answering,
+    usually because a dialog waits for a click. list: its visible dialogs
+    (hwnd, title, text, buttons) and the call the server is stuck on, if any.
+    click: press 'button' (a caption from the list, e.g. 'OK' or 'No') on the
+    dialog 'hwnd', or on the only open dialog when hwnd is 0. Read the dialog's
+    text first and answer as the user would: a click cannot be undone, and the
+    stuck call carries on with whatever the answer means.
+    """
+    process_id = connection.process_id
+    dialogs = open_dialogs(process_id)
+    busy = com_thread.busy()
+    match action:
+        case "list":
+            result: dict[str, Any] = {"dialogs": dialogs, "busy": busy}
+            if process_id is None:
+                result["note"] = (
+                    "Not connected yet, so these are all the dialogs on the desktop, "
+                    "not only Solid Edge's. Connect before clicking one."
+                )
+            return result
+        case "click":
+            if process_id is None:
+                return {
+                    "error": "Solid Edge's process is not known yet: call "
+                    "manage_connection(action='connect') once before answering dialogs."
+                }
+            if not button.strip():
+                return {"error": "Give the caption of the button to press, e.g. button='OK'."}
+            if not dialogs:
+                return {"error": "Solid Edge has no dialog open.", "busy": busy}
+            if hwnd:
+                target = next((d for d in dialogs if d["hwnd"] == hwnd), None)
+                if target is None:
+                    return {
+                        "error": f"No Solid Edge dialog has hwnd {hwnd}.",
+                        "dialogs": dialogs,
+                    }
+            elif len(dialogs) > 1:
+                return {
+                    "error": "Several dialogs are open: say which one with hwnd.",
+                    "dialogs": dialogs,
+                }
+            else:
+                target = dialogs[0]
+            if not click_dialog_button(target["hwnd"], button):
+                return {
+                    "error": f"The dialog has no button {button!r}.",
+                    "buttons": target["buttons"],
+                }
+            return {
+                "status": "clicked",
+                "button": button,
+                "dialog": {"title": target["title"], "text": target["text"]},
+                "note": (
+                    "Call manage_dialog(action='list') to see whether Solid Edge is "
+                    "answering again or has raised another dialog."
+                ),
+            }
+        case _:
+            return {"error": f"Unknown action: {action}"}
+
+
 def register(mcp: Any) -> None:
     """Register connection tools with the MCP server."""
     tags = {"app"}
     # Composite tools
     register_tool(mcp, manage_connection, tags=tags, destructive=True)
+    # Answers off the COM thread: it has to work while that thread is stuck.
+    register_tool(mcp, manage_dialog, tags=tags, com=False)
     register_tool(mcp, app_command, tags=tags)
     register_tool(mcp, app_config, tags=tags)
     # Standalone tools
