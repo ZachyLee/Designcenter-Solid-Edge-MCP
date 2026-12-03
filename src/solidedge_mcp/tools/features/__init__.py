@@ -126,24 +126,29 @@ def register(mcp: Any) -> None:
     part = {"part"}
     sheet = {"part", "sheet_metal"}
 
+    # ``volume`` puts the measured body volume and its change in each reply:
+    # add / remove also warn when the change goes the wrong way, change warns
+    # only when nothing changed, report never warns. Construction surfaces and
+    # reference planes leave the solid alone, so they carry no report.
+
     # Solids from sketch profiles
-    register_tool(mcp, create_extrude, tags=part)
-    register_tool(mcp, create_revolve, tags=part)
-    register_tool(mcp, create_helix, tags=part)
-    register_tool(mcp, create_loft, tags=part)
-    register_tool(mcp, create_sweep, tags=part)
-    register_tool(mcp, create_primitive, tags=part)
-    register_tool(mcp, add_body, tags=part)
+    register_tool(mcp, create_extrude, tags=part, volume="add")
+    register_tool(mcp, create_revolve, tags=part, volume="add")
+    register_tool(mcp, create_helix, tags=part, volume="add")
+    register_tool(mcp, create_loft, tags=part, volume="add")
+    register_tool(mcp, create_sweep, tags=part, volume="add")
+    register_tool(mcp, create_primitive, tags=part, volume="add")
+    register_tool(mcp, add_body, tags=part, volume="report")
 
     # Material removal
-    register_tool(mcp, create_extruded_cutout, tags=part)
-    register_tool(mcp, create_revolved_cutout, tags=part)
-    register_tool(mcp, create_normal_cutout, tags=part)
-    register_tool(mcp, create_lofted_cutout, tags=part)
-    register_tool(mcp, create_swept_cutout, tags=part)
-    register_tool(mcp, create_helix_cutout, tags=part)
-    register_tool(mcp, create_primitive_cutout, tags=part)
-    register_tool(mcp, create_hole, tags=part)
+    register_tool(mcp, create_extruded_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_revolved_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_normal_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_lofted_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_swept_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_helix_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_primitive_cutout, tags=part, volume="remove")
+    register_tool(mcp, create_hole, tags=part, volume="remove")
 
     # Surfaces
     register_tool(mcp, create_extruded_surface, tags=part)
@@ -151,20 +156,20 @@ def register(mcp: Any) -> None:
     register_tool(mcp, create_lofted_surface, tags=part)
     register_tool(mcp, create_swept_surface, tags=part)
     register_tool(mcp, create_bounded_surface, tags=part)
-    register_tool(mcp, thicken, tags=part)
+    register_tool(mcp, thicken, tags=part, volume="add")
 
     # Dress-up features
-    register_tool(mcp, create_round, tags=part)
-    register_tool(mcp, create_chamfer, tags=part)
-    register_tool(mcp, create_blend, tags=part)
-    register_tool(mcp, create_draft_angle, tags=part)
-    register_tool(mcp, create_thread, tags=part)
-    register_tool(mcp, create_surface_mark, tags=part)
-    register_tool(mcp, create_reinforcement, tags=part)
-    register_tool(mcp, create_web_network, tags=part)
-    register_tool(mcp, create_split, tags=part)
-    register_tool(mcp, face_operation, tags=part)
-    register_tool(mcp, delete_topology, tags=part, destructive=True)
+    register_tool(mcp, create_round, tags=part, volume="change")
+    register_tool(mcp, create_chamfer, tags=part, volume="change")
+    register_tool(mcp, create_blend, tags=part, volume="change")
+    register_tool(mcp, create_draft_angle, tags=part, volume="change")
+    register_tool(mcp, create_thread, tags=part, volume="report")
+    register_tool(mcp, create_surface_mark, tags=part, volume="report")
+    register_tool(mcp, create_reinforcement, tags=part, volume="change")
+    register_tool(mcp, create_web_network, tags=part, volume="change")
+    register_tool(mcp, create_split, tags=part, volume="report")
+    register_tool(mcp, face_operation, tags=part, volume="change")
+    register_tool(mcp, delete_topology, tags=part, destructive=True, volume="change")
 
     # Reference geometry
     register_tool(mcp, create_ref_plane, tags=part)
@@ -172,20 +177,20 @@ def register(mcp: Any) -> None:
     register_tool(mcp, create_ref_plane_tangent, tags=part)
 
     # Sheet metal
-    register_tool(mcp, create_sheet_metal_base, tags=sheet)
-    register_tool(mcp, create_flange, tags=sheet)
-    register_tool(mcp, create_contour_flange, tags=sheet)
-    register_tool(mcp, create_lofted_flange, tags=sheet)
-    register_tool(mcp, create_bend, tags=sheet)
-    register_tool(mcp, create_slot, tags=sheet)
-    register_tool(mcp, create_drawn_cutout, tags=sheet)
-    register_tool(mcp, create_dimple, tags=sheet)
-    register_tool(mcp, create_louver, tags=sheet)
-    register_tool(mcp, create_stamped, tags=sheet)
-    register_tool(mcp, sheet_metal_misc, tags=sheet)
+    register_tool(mcp, create_sheet_metal_base, tags=sheet, volume="change")
+    register_tool(mcp, create_flange, tags=sheet, volume="change")
+    register_tool(mcp, create_contour_flange, tags=sheet, volume="change")
+    register_tool(mcp, create_lofted_flange, tags=sheet, volume="change")
+    register_tool(mcp, create_bend, tags=sheet, volume="change")
+    register_tool(mcp, create_slot, tags=sheet, volume="change")
+    register_tool(mcp, create_drawn_cutout, tags=sheet, volume="change")
+    register_tool(mcp, create_dimple, tags=sheet, volume="change")
+    register_tool(mcp, create_louver, tags=sheet, volume="change")
+    register_tool(mcp, create_stamped, tags=sheet, volume="change")
+    register_tool(mcp, sheet_metal_misc, tags=sheet, volume="report")
 
     # Model-wide operations
-    register_tool(mcp, create_pattern, tags=part)
-    register_tool(mcp, create_mirror, tags=part)
-    register_tool(mcp, simplify, tags=part)
-    register_tool(mcp, manage_feature, tags=part, destructive=True)
+    register_tool(mcp, create_pattern, tags=part, volume="change")
+    register_tool(mcp, create_mirror, tags=part, volume="change")
+    register_tool(mcp, simplify, tags=part, volume="change")
+    register_tool(mcp, manage_feature, tags=part, destructive=True, volume="report")

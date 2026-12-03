@@ -1,0 +1,139 @@
+"""Feature replies carry the measured volume and its change."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from solidedge_mcp.backends import volume_report
+from solidedge_mcp.backends.volume_report import active_body_volume, annotate_volume
+from solidedge_mcp.tools import _registry
+
+
+class TestAnnotateVolume:
+    def test_adds_volume_and_change_in_cubic_millimetres(self):
+        result = annotate_volume({"status": "created"}, 0.0, 4.9115e-6, "add")
+        assert result["volume_mm3"] == pytest.approx(4911.5)
+        assert result["volume_change_mm3"] == pytest.approx(4911.5)
+        assert "volume_warning" not in result
+
+    def test_errors_pass_through_untouched(self):
+        error = {"error": "nope"}
+        assert annotate_volume(error, 1e-6, 2e-6, "add") == {"error": "nope"}
+
+    @pytest.mark.parametrize(("before", "after"), [(None, 1e-6), (1e-6, None)])
+    def test_an_unreadable_volume_adds_nothing(self, before, after):
+        assert annotate_volume({"status": "created"}, before, after, "add") == {"status": "created"}
+
+    def test_a_non_dict_result_is_left_alone(self):
+        assert annotate_volume("text", 1e-6, 2e-6, "add") == "text"
+
+    @pytest.mark.parametrize("expect", ["add", "remove", "change"])
+    def test_no_change_is_flagged(self, expect):
+        result = annotate_volume({"status": "created"}, 5e-6, 5e-6, expect)
+        assert "did not change" in result["volume_warning"]
+
+    def test_report_never_warns(self):
+        result = annotate_volume({"status": "deleted"}, 5e-6, 5e-6, "report")
+        assert result["volume_change_mm3"] == 0
+        assert "volume_warning" not in result
+
+    def test_a_protrusion_that_removes_material_is_flagged(self):
+        result = annotate_volume({"status": "created"}, 5e-6, 4e-6, "add")
+        assert "reduced the volume" in result["volume_warning"]
+
+    def test_a_cutout_that_adds_material_is_flagged(self):
+        result = annotate_volume({"status": "created"}, 5e-6, 6e-6, "remove")
+        assert "increased the volume" in result["volume_warning"]
+
+    def test_an_inverted_cut_is_flagged(self):
+        # The tow cover case: 4911.5 mm3 plate, an inverted cut left 46.6 mm3.
+        result = annotate_volume({"status": "created"}, 4.9115e-6, 4.66e-8, "remove")
+        assert "inverted" in result["volume_warning"]
+
+    def test_an_ordinary_cut_is_not_flagged(self):
+        result = annotate_volume({"status": "created"}, 4.9115e-6, 4.865e-6, "remove")
+        assert result["volume_change_mm3"] == pytest.approx(-46.5)
+        assert "volume_warning" not in result
+
+
+class _Doc:
+    """A plain (non-mock) stand-in for a part document with solid bodies."""
+
+    def __init__(self, volumes):
+        models = MagicMock()
+        models.Count = len(volumes)
+        models.Item.side_effect = lambda index: _Model(volumes[index - 1])
+        self.Models = models
+
+
+class _Model:
+    def __init__(self, volume):
+        self.Body = _Body(volume)
+
+
+class _Body:
+    def __init__(self, volume):
+        self.Volume = volume
+
+
+def _with_document(doc):
+    manager = MagicMock()
+    manager.get_active_document.return_value = doc
+    return patch("solidedge_mcp.managers.doc_manager", manager)
+
+
+class TestActiveBodyVolume:
+    def test_sums_every_body(self):
+        with _with_document(_Doc([1e-6, 2.5e-6])):
+            assert active_body_volume() == pytest.approx(3.5e-6)
+
+    def test_no_body_yet_is_zero(self):
+        with _with_document(_Doc([])):
+            assert active_body_volume() == 0.0
+
+    def test_a_mocked_document_is_not_measured(self):
+        with _with_document(MagicMock()):
+            assert active_body_volume() is None
+
+    def test_an_unreadable_volume_is_none_not_a_partial_sum(self):
+        with _with_document(_Doc([1e-6, "?"])):
+            assert active_body_volume() is None
+
+    def test_no_document_is_none(self):
+        manager = MagicMock()
+        manager.get_active_document.side_effect = RuntimeError("no document")
+        with patch("solidedge_mcp.managers.doc_manager", manager):
+            assert active_body_volume() is None
+
+
+class TestRegistryWrapper:
+    def _run(self, expect, volumes, **kwargs):
+        readings = iter(volumes)
+
+        def tool(operation: str = "Add") -> dict:
+            return {"status": "created"}
+
+        with patch.object(_registry, "active_body_volume", lambda: next(readings)):
+            return _registry._reports_volume(tool, expect)(**kwargs)
+
+    def test_reads_before_and_after(self):
+        result = self._run("add", [1e-6, 3e-6])
+        assert result["volume_change_mm3"] == pytest.approx(2000.0)
+
+    def test_extrude_with_operation_cut_is_judged_as_a_removal(self):
+        result = self._run("add", [4.9115e-6, 4.66e-8], operation="Cut")
+        assert "inverted" in result["volume_warning"]
+
+    def test_the_wrapper_keeps_the_tool_signature(self):
+        def tool(distance: float = 0.0) -> dict:
+            """Docstring."""
+            return {}
+
+        wrapped = _registry._reports_volume(tool, "add")
+        assert wrapped.__name__ == "tool"
+        assert wrapped.__wrapped__ is tool
+
+    def test_the_module_exposes_the_expectation_names(self):
+        assert set(volume_report.Expectation.__args__) == {"add", "remove", "change", "report"}

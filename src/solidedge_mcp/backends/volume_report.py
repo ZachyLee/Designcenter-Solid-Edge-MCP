@@ -1,0 +1,95 @@
+"""Report the body volume before and after a feature tool runs.
+
+``status: created`` says a COM call returned, not that the model changed the
+way the caller meant. A cutout drawn the wrong way round removes the plate and
+keeps the sliver, and still answers ``created``. Putting the measured volume
+and its change in every feature reply lets the caller see that at once,
+without a second call.
+
+The measurement is the sum of ``Body.Volume`` over the document's models, the
+same reading the geometry verification in ``features/_base.py`` uses. It is
+skipped silently whenever it cannot be read (no part document, a mocked
+document in unit tests), so it never turns a working call into a failure.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from .comutil import com_get
+
+#: What a tool is expected to do to the volume.
+#: ``add`` / ``remove``: warn when it went the other way or did not change.
+#: ``change``: warn only when it did not change. ``report``: never warn.
+Expectation = Literal["add", "remove", "change", "report"]
+
+_MM3_PER_M3 = 1e9
+#: Relative change below this is "no change" (double precision noise).
+_NO_CHANGE = 1e-12
+
+
+def active_body_volume() -> float | None:
+    """Total solid volume of the active part in cubic metres, or None if unreadable."""
+    try:
+        from solidedge_mcp.managers import doc_manager
+
+        doc = doc_manager.get_active_document()
+    except Exception:
+        return None
+    if type(doc).__module__.startswith("unittest.mock"):
+        return None
+    try:
+        count = doc.Models.Count
+        if type(count) is not int:
+            return None
+        total = 0.0
+        for index in range(1, count + 1):
+            volume = com_get(doc.Models.Item(index).Body, "Volume")
+            if type(volume) is not float:
+                return None
+            total += volume
+    except Exception:
+        return None
+    return total
+
+
+def annotate_volume(
+    result: Any,
+    before: float | None,
+    after: float | None,
+    expect: Expectation,
+) -> Any:
+    """Add ``volume_mm3`` and ``volume_change_mm3`` to a successful tool reply.
+
+    Returns ``result`` untouched when it is an error, is not a dict, or either
+    reading is missing. A ``volume_warning`` is added when the change
+    contradicts what the tool is for.
+    """
+    if not isinstance(result, dict) or "error" in result:
+        return result
+    if before is None or after is None:
+        return result
+
+    change = after - before
+    result["volume_mm3"] = round(after * _MM3_PER_M3, 6)
+    result["volume_change_mm3"] = round(change * _MM3_PER_M3, 6)
+
+    unchanged = abs(change) <= _NO_CHANGE * max(1.0, abs(before), abs(after))
+    warning: str | None = None
+    if expect == "report":
+        warning = None
+    elif unchanged:
+        warning = "The body volume did not change: the feature may have had no effect."
+    elif expect == "add" and change < 0:
+        warning = "A feature that adds material reduced the volume: check the result."
+    elif expect == "remove" and change > 0:
+        warning = "A feature that removes material increased the volume: check the result."
+    elif expect == "remove" and before > 0 and after < 0.5 * before:
+        warning = (
+            "More than half of the body was removed. If that was not intended, the "
+            "cut is inverted (it kept the profile and removed the rest): delete the "
+            "feature and redraw the cut profile counter-clockwise."
+        )
+    if warning:
+        result["volume_warning"] = warning
+    return result
