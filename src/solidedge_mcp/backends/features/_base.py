@@ -87,6 +87,7 @@ def verifies_geometry(fn: _Creator[_P]) -> _Creator[_P]:
     @functools.wraps(fn)
     def wrapper(self: Any, /, *args: _P.args, **kwargs: _P.kwargs) -> dict[str, Any]:
         before = self._geometry_snapshot()
+        tree_before = self._feature_names()
         result = fn(self, *args, **kwargs)
         if not (isinstance(result, dict) and "error" not in result):
             return result
@@ -97,16 +98,26 @@ def verifies_geometry(fn: _Creator[_P]) -> _Creator[_P]:
                 f"(models {before[0]}->{after[0]}, faces {before[1]}->{after[1]}); "
                 f"reporting as a no-geometry error."
             )
+            # The call still put a feature in the tree. Left there it is a
+            # dead node the next recompute may trip over, so take it out.
+            removed = self._delete_features_added_since(tree_before)
+            cleanup = (
+                f" The feature it left in the tree ({', '.join(removed)}) was deleted."
+                if removed
+                else ""
+            )
             return {
                 "error": (
                     f"{fn.__name__} reported success but created no geometry: the "
-                    f"body's face count and volume did not change. {_why_nothing(fn.__name__)}"
+                    f"body's face count and volume did not change. "
+                    f"{_why_nothing(fn.__name__)}{cleanup}"
                 ),
                 "attempted": result.get("type"),
                 "models_before": before[0],
                 "models_after": after[0],
                 "faces_before": before[1],
                 "faces_after": after[1],
+                "removed_features": removed,
             }
         return result
 
@@ -439,6 +450,55 @@ class FeatureManagerBase:
             faces = self._total_face_count(doc, models)
             volume = self._total_volume(doc, models)
         return (models, faces, volume)
+
+    def _feature_names(self) -> list[str] | None:
+        """Names in the feature tree, in order; None when it cannot be read.
+
+        None against a mocked document as well: there is nothing real to
+        compare, and the cleanup below must never act on invented names.
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            if type(doc).__module__.startswith("unittest.mock"):
+                return None
+            names = [entry.get("name") for entry in self._enumerate_features(doc)]
+        except Exception:
+            return None
+        if not all(isinstance(name, str) for name in names):
+            return None
+        return names
+
+    def _delete_features_added_since(self, names_before: list[str] | None) -> list[str]:
+        """Delete the features that are in the tree now but were not before.
+
+        Used only after a feature call proved to have built nothing. Works
+        from the end of the tree so earlier positions stay valid, and never
+        raises: a feature that will not delete is simply left and not listed.
+        """
+        if names_before is None:
+            return []
+        removed: list[str] = []
+        try:
+            known = set(names_before)
+            doc = self.doc_manager.get_active_document()
+            entries = self._enumerate_features(doc)
+            for index in range(len(entries) - 1, -1, -1):
+                name = entries[index].get("name")
+                if not isinstance(name, str) or name in known:
+                    continue
+                feature, err = self._get_feature_by_index(index)
+                if err or feature is None:
+                    continue
+                try:
+                    feature.Delete()
+                except Exception as exc:
+                    _logger.warning(f"Could not delete the dead feature {name}: {exc}")
+                    continue
+                removed.append(name)
+                _logger.info(f"Deleted the feature {name}: it created no geometry")
+        except Exception as exc:
+            _logger.warning(f"Dead-feature cleanup stopped: {exc}")
+        return removed
 
     @staticmethod
     def _total_face_count(doc: Any, models_count: int) -> int | None:
