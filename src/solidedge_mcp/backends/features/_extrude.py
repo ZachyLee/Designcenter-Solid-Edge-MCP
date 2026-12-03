@@ -43,8 +43,8 @@ class ExtrudeMixin:
         Args:
             distance: Extrusion distance in meters
             operation: 'Add' (default) or 'Cut'; 'Intersect' returns an error
-            direction: 'Normal', 'Reverse', or 'Symmetric' ('Symmetric' is
-                only valid for 'Add')
+            direction: 'Normal', 'Reverse', or 'Symmetric' (centred on the
+                sketch plane; ``distance`` is then the total depth)
 
         Returns:
             Dict with status and feature info
@@ -63,11 +63,6 @@ class ExtrudeMixin:
                     "unsupported": True,
                 }
             if operation == "Cut":
-                if direction == "Symmetric":
-                    return {
-                        "error": "direction='Symmetric' is not supported for a Cut "
-                        "extrusion. Use 'Normal' or 'Reverse'."
-                    }
                 # create_extruded_cutout already checks for a profile and an
                 # existing base body, so a cut on an empty part returns a clear
                 # error instead of a COM exception.

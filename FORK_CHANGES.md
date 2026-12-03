@@ -43,9 +43,32 @@ is judged as a removal. Construction surfaces and reference planes carry no repo
 Files: `backends/volume_report.py`, `tools/_registry.py` (`register_tool(volume=...)`),
 `tools/features/__init__.py`.
 
+### Symmetric cutouts
+
+`create_extruded_cutout` accepts `direction="Symmetric"` for the two methods where it was
+verified on Solid Edge 2026 (226.00.10.03), and `create_extrude(operation="Cut",
+direction="Symmetric")` no longer refuses:
+
+| method | PlaneSide passed | effect |
+|---|---|---|
+| `finite` | `igSymmetric` (3) | centred on the sketch plane; `distance` is the TOTAL depth |
+| `through_all` | `igBoth` (6) | through everything on both sides |
+
+The two values are not interchangeable: `igSymmetric` on a through-all cut and `igBoth`
+on a finite cut each return success and remove nothing. Measured on a 40 mm block with a
+2 x 2 mm profile on its mid-plane: finite 20 mm symmetric removed 80 mm3, and a one-sided
+through-all cut on each side afterwards removed 40 mm3 more, so the 20 mm was centred;
+through-all with `igBoth` removed 160 mm3, with `igSymmetric` 0. `Symmetric` with any
+other cutout method is refused. Before this, a cut from a mid-plane sketch needed the
+profile drawn twice and two cutouts (Normal, then Reverse).
+
+Files: `backends/features/_cutout.py`, `backends/features/_extrude.py`,
+`tools/features/_cutout.py`, `tools/features/_extrude.py`.
+
 ### Tests
 
 `tests/conftest.py` installs inert stand-ins for pywin32 where it is missing, so the
 unit suite runs off Windows (58 tests that need real pywin32 still fail there, as they
 did before the fork). New: `tests/unit/test_profile_path.py`,
-`tests/unit/test_volume_report.py`.
+`tests/unit/test_volume_report.py`; symmetric-cut cases added to the existing cutout,
+extrude and tool-dispatch tests.

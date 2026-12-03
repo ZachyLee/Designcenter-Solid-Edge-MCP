@@ -92,9 +92,14 @@ class CutoutMixin:
         Uses model.ExtrudedCutouts.AddFiniteMulti(NumProfiles, ProfileArray, PlaneSide, Depth).
         Requires an existing base feature and a closed sketch profile.
 
+        'Symmetric' passes PlaneSide igSymmetric: the cut is centred on the
+        sketch plane and ``distance`` is its TOTAL depth (verified on Solid
+        Edge 2026: 20 mm removed 10 mm on each side). igBoth, the value a
+        through-all cut needs, is a silent no-op here.
+
         Args:
-            distance: Cutout depth in meters
-            direction: 'Normal' or 'Reverse'
+            distance: Cutout depth in meters (total depth for 'Symmetric')
+            direction: 'Normal', 'Reverse' or 'Symmetric'
 
         Returns:
             Dict with status and cutout info
@@ -115,6 +120,7 @@ class CutoutMixin:
             direction_map = {
                 "Normal": DirectionConstants.igRight,
                 "Reverse": DirectionConstants.igLeft,
+                "Symmetric": DirectionConstants.igSymmetric,
             }
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
@@ -139,8 +145,13 @@ class CutoutMixin:
         Uses model.ExtrudedCutouts.AddThroughAllMulti(NumProfiles, ProfileArray, PlaneSide).
         Requires an existing base feature and a closed sketch profile.
 
+        'Normal' and 'Reverse' cut through everything on ONE side of the sketch
+        plane. 'Symmetric' passes PlaneSide igBoth and cuts through both sides
+        (verified on Solid Edge 2026). igSymmetric, the value a finite cut
+        needs, is a silent no-op here.
+
         Args:
-            direction: 'Normal' or 'Reverse'
+            direction: 'Normal', 'Reverse' or 'Symmetric'
 
         Returns:
             Dict with status and cutout info
@@ -161,6 +172,7 @@ class CutoutMixin:
             direction_map = {
                 "Normal": DirectionConstants.igRight,
                 "Reverse": DirectionConstants.igLeft,
+                "Symmetric": DirectionConstants.igBoth,
             }
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 

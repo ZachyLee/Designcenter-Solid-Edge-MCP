@@ -20,20 +20,28 @@ def create_extruded_cutout(
         "through_all_multi_body",
     ] = "finite",
     distance: float = 0.0,
-    direction: Literal["Normal", "Reverse"] = "Normal",
+    direction: Literal["Normal", "Reverse", "Symmetric"] = "Normal",
     from_plane_index: int = 0,
     to_plane_index: int = 0,
 ) -> dict[str, Any]:
     """Create an extruded cutout (removes material) from the active sketch.
 
-    distance in meters (finite, multi_body). from/to_plane_index: required for
-    from_to* methods; 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
+    distance in meters (finite, multi_body). direction: Normal/Reverse cut ONE
+    side of the sketch plane; 'Symmetric' cuts both sides, for 'finite'
+    (distance = total depth, centred on the plane) and 'through_all' only.
+    from/to_plane_index: required for from_to* methods; 1-based (1=Top/XY,
+    2=Right/YZ, 3=Front/XZ).
     'by_keypoint' (unsupported: needs a KeyPoint or tangent face object this
     server cannot select); use 'finite', 'from_to' or 'through_all'.
     """
     err = validate_numerics(distance=distance)
     if err:
         return err
+    if direction == "Symmetric" and method not in ("finite", "through_all"):
+        return {
+            "error": f"direction='Symmetric' is only available for method 'finite' or "
+            f"'through_all', not {method!r}. Use 'Normal' or 'Reverse'."
+        }
     match method:
         case "finite":
             return feature_manager.create_extruded_cutout(distance=distance, direction=direction)

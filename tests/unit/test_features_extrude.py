@@ -142,12 +142,14 @@ class TestCreateExtrude:
         model.ExtrudedCutouts.AddFiniteMulti.assert_not_called()
         models.AddFiniteExtrudedProtrusion.assert_not_called()
 
-    def test_cut_symmetric_is_rejected(self, feature_mgr, managers):
-        _, _, _, models, model, _ = managers
+    def test_cut_symmetric_cuts_both_sides_of_the_plane(self, feature_mgr, managers):
+        # igSymmetric=3: Solid Edge 2026 centres the cut on the sketch plane and
+        # treats the distance as the total depth.
+        _, _, _, models, model, profile = managers
         result = feature_mgr.create_extrude(0.02, "Cut", "Symmetric")
-        assert "error" in result
-        assert "Symmetric" in result["error"]
-        model.ExtrudedCutouts.AddFiniteMulti.assert_not_called()
+        assert result["operation"] == "Cut"
+        assert result["direction"] == "Symmetric"
+        model.ExtrudedCutouts.AddFiniteMulti.assert_called_once_with(1, (profile,), 3, 0.02)
         models.AddFiniteExtrudedProtrusion.assert_not_called()
 
     def test_cut_propagates_com_error(self, feature_mgr, managers):

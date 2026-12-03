@@ -196,6 +196,31 @@ class TestCreateExtrudedCutout:
         getattr(mock_mgr, method).assert_called_once()
         assert result == {"status": "ok"}
 
+    @pytest.mark.parametrize(
+        "disc, method",
+        [
+            ("finite", "create_extruded_cutout"),
+            ("through_all", "create_extruded_cutout_through_all"),
+        ],
+    )
+    def test_symmetric_reaches_the_two_methods_that_support_it(self, mock_mgr, disc, method):
+        getattr(mock_mgr, method).return_value = {"status": "ok"}
+        create_extruded_cutout(method=disc, distance=0.01, direction="Symmetric")
+        assert getattr(mock_mgr, method).call_args.kwargs["direction"] == "Symmetric"
+
+    @pytest.mark.parametrize(
+        "disc, method",
+        [
+            ("through_next", "create_extruded_cutout_through_next"),
+            ("multi_body", "create_extruded_cutout_multi_body"),
+            ("through_all_multi_body", "create_extruded_cutout_through_all_multi_body"),
+        ],
+    )
+    def test_symmetric_is_refused_where_it_was_not_verified(self, mock_mgr, disc, method):
+        result = create_extruded_cutout(method=disc, direction="Symmetric")
+        assert "Symmetric" in result["error"]
+        getattr(mock_mgr, method).assert_not_called()
+
     def test_unknown(self, mock_mgr):
         result = create_extruded_cutout(method="bogus")
         assert "error" in result

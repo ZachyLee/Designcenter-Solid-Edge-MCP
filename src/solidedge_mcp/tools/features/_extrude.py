@@ -34,7 +34,8 @@ def create_extrude(
     (others treat it as Normal). from/to_plane_index: required for from_to*
     methods; 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
     operation applies to 'finite' only: 'Cut' removes material and needs an
-    existing base feature; 'Intersect' is unsupported.
+    existing base feature ('Symmetric' then cuts both sides, distance being
+    the total depth); 'Intersect' is unsupported.
     'by_keypoint' (unsupported: needs a KeyPoint or tangent face object this
     server cannot select); use 'finite' or 'from_to'.
     """
