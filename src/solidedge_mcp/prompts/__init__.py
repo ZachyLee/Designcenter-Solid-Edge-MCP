@@ -122,7 +122,12 @@ CONVENTIONS_GUIDE = """\
 - Feature tools that change the solid report volume_mm3 and
   volume_change_mm3, with a volume_warning when the change contradicts the
   feature (nothing changed, a cutout added material, a cutout removed more
-  than half the body).
+  than half the body), and bbox_mm ([[min x,y,z],[max x,y,z]]) with
+  bbox_change_mm when the box moved: check it to see WHICH SIDE a feature
+  went to. direction="Normal" travels +Z from Top, +X from Right and -Y from
+  Front.
+- A feature call that built nothing is an error, and the feature it left in
+  the tree is deleted (removed_features).
 - close_sketch validates the profile (must be closed for solids) and queues
   it for the next feature. Do not call close_sketch twice.
 - Solid features consume the queued profile. Loft/sweep consume several.

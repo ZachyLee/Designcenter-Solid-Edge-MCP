@@ -85,10 +85,40 @@ has one UI thread, a modal dialog holds it, and the server has one COM thread.
 Files: `backends/com_thread.py`, `backends/dialogs.py`, `backends/connection.py`,
 `tools/connection.py`, `tools/_registry.py` (`register_tool(com=False)`).
 
+### Bounding box in feature replies, and which way "Normal" goes
+
+Feature replies that carry the volume also carry `bbox_mm` (`[[min x, y, z], [max x, y,
+z]]`) and, when the box moved, `bbox_change_mm` per corner. The volume cannot show that a
+feature went to the wrong side of its sketch plane; the box does.
+
+`query_body(property="spatial_context")` now gives each base plane an `extrude_normal`:
+the direction `direction="Normal"` really travels. Measured: Top +Z, Right +X, Front -Y
+(the Front plane's geometric `normal` is +Y, which is what the map used to imply).
+
+Files: `backends/volume_report.py`, `tools/_registry.py`, `backends/query/_spatial.py`.
+
+### Features that built nothing are removed
+
+The existing check turns a feature call that changed nothing into an error, but the call
+had still added a feature to the tree. That feature is now deleted and named in
+`removed_features`. Measured: a cutout whose profile lies outside the body returned the
+error with `removed_features: ["ExtrudedCutout_1"]` and the tree was as before.
+
+File: `backends/features/_base.py`.
+
+### What a clockwise cut loop does
+
+Measured with `winding="as_given"`: a clockwise loop INVERTS a through-all cut, one-sided
+or symmetric: it kept the 2 x 2 mm profile and removed the rest of the block (480 of
+500 mm3, and 1248 of 1300 mm3). The reply carried the "more than half of the body was
+removed" warning both times. `draw_profile` turns loops counter-clockwise by default, so
+this only happens when that is switched off or the loop is drawn element by element.
+
 ### Tests
 
 `tests/conftest.py` installs inert stand-ins for pywin32 where it is missing, so the
 unit suite runs off Windows (58 tests that need real pywin32 still fail there, as they
 did before the fork). New: `tests/unit/test_profile_path.py`,
-`tests/unit/test_volume_report.py`, `tests/unit/test_call_timeout.py`; symmetric-cut cases added to the existing cutout,
+`tests/unit/test_volume_report.py`, `tests/unit/test_call_timeout.py`,
+`tests/unit/test_dead_feature_cleanup.py`; symmetric-cut cases added to the existing cutout,
 extrude and tool-dispatch tests.

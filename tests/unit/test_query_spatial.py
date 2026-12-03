@@ -58,6 +58,13 @@ class TestPlaneAxisMap:
         assert PLANE_AXIS_MAP["3"]["plane"] == "XZ"
         assert PLANE_AXIS_MAP["3"]["normal"] == [0.0, 1.0, 0.0]
 
+    def test_extrude_normal_is_what_solid_edge_was_measured_to_do(self):
+        # direction="Normal" from the Front plane travels to -Y, against the
+        # plane's geometric normal (Solid Edge 2026).
+        assert PLANE_AXIS_MAP["1"]["extrude_normal"] == [0.0, 0.0, 1.0]
+        assert PLANE_AXIS_MAP["2"]["extrude_normal"] == [1.0, 0.0, 0.0]
+        assert PLANE_AXIS_MAP["3"]["extrude_normal"] == [0.0, -1.0, 0.0]
+
     def test_map_is_always_included(self, query_mgr, no_sketch):
         qm, doc = query_mgr
         _body(doc, (0.0, 0.0, 0.0), (0.1, 0.1, 0.1))

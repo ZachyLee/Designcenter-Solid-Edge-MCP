@@ -17,13 +17,17 @@ ORIGIN_TOLERANCE = 0.001
 
 #: Solid Edge's three default reference planes, 1-based as the COM
 #: RefPlanes collection indexes them. Sketch (x, y) maps onto the world axes
-#: named here, and ``normal`` is the world direction a positive extrusion
-#: travels along.
+#: named here. ``normal`` is the plane's geometric normal; ``extrude_normal``
+#: is the world direction a feature with direction="Normal" actually travels
+#: along. They differ on the Front plane: measured on Solid Edge 2026
+#: (226.00.10.03), a 5 mm "Normal" extrusion from a sketch on Top grew the
+#: body to +Z, on Right to +X and on Front to -Y.
 PLANE_AXIS_MAP: dict[str, dict[str, Any]] = {
     "1": {
         "name": "Top",
         "plane": "XY",
         "normal": [0.0, 0.0, 1.0],
+        "extrude_normal": [0.0, 0.0, 1.0],
         "sketch_x_axis": "X",
         "sketch_y_axis": "Y",
     },
@@ -31,6 +35,7 @@ PLANE_AXIS_MAP: dict[str, dict[str, Any]] = {
         "name": "Right",
         "plane": "YZ",
         "normal": [1.0, 0.0, 0.0],
+        "extrude_normal": [1.0, 0.0, 0.0],
         "sketch_x_axis": "Y",
         "sketch_y_axis": "Z",
     },
@@ -38,6 +43,7 @@ PLANE_AXIS_MAP: dict[str, dict[str, Any]] = {
         "name": "Front",
         "plane": "XZ",
         "normal": [0.0, 1.0, 0.0],
+        "extrude_normal": [0.0, -1.0, 0.0],
         "sketch_x_axis": "X",
         "sketch_y_axis": "Z",
     },

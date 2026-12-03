@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from solidedge_mcp.backends import volume_report
-from solidedge_mcp.backends.volume_report import active_body_volume, annotate_volume
+from solidedge_mcp.backends.volume_report import (
+    active_body_box,
+    active_body_volume,
+    annotate_box,
+    annotate_volume,
+)
 from solidedge_mcp.tools import _registry
 
 
@@ -137,3 +142,71 @@ class TestRegistryWrapper:
 
     def test_the_module_exposes_the_expectation_names(self):
         assert set(volume_report.Expectation.__args__) == {"add", "remove", "change", "report"}
+
+
+class _BoxBody:
+    def __init__(self, low, high):
+        self._box = (tuple(low), tuple(high))
+
+    def GetRange(self, low, high):  # noqa: N802 - COM member name
+        return self._box
+
+
+class _BoxDoc:
+    def __init__(self, boxes):
+        models = MagicMock()
+        models.Count = len(boxes)
+        models.Item.side_effect = lambda index: type(
+            "M", (), {"Body": _BoxBody(*boxes[index - 1])}
+        )()
+        self.Models = models
+
+
+PLATE = ((-0.0254, -0.002, -0.0245), (0.0254, 0.0, 0.0245))
+
+
+class TestActiveBodyBox:
+    def test_reads_the_body_range(self):
+        with _with_document(_BoxDoc([PLATE])):
+            assert active_body_box() == PLATE
+
+    def test_several_bodies_are_merged(self):
+        other = ((0.0, 0.0, 0.0), (0.05, 0.01, 0.01))
+        with _with_document(_BoxDoc([PLATE, other])):
+            low, high = active_body_box()
+        assert low == (-0.0254, -0.002, -0.0245)
+        assert high == (0.05, 0.01, 0.0245)
+
+    def test_no_body_is_none(self):
+        with _with_document(_BoxDoc([])):
+            assert active_body_box() is None
+
+    def test_a_mocked_document_is_not_measured(self):
+        with _with_document(MagicMock()):
+            assert active_body_box() is None
+
+
+class TestAnnotateBox:
+    def test_first_feature_reports_the_box_in_millimetres(self):
+        result = annotate_box({"status": "created"}, None, PLATE)
+        assert result["bbox_mm"] == [[-25.4, -2.0, -24.5], [25.4, 0.0, 24.5]]
+        assert "bbox_change_mm" not in result
+
+    def test_a_plate_built_on_the_wrong_side_is_visible(self):
+        wrong_side = ((-0.0254, 0.0, -0.0245), (0.0254, 0.002, 0.0245))
+        result = annotate_box({"status": "created"}, None, wrong_side)
+        assert result["bbox_mm"][0][1] == 0.0
+        assert result["bbox_mm"][1][1] == 2.0
+
+    def test_growth_is_reported_per_corner(self):
+        taller = ((-0.0254, -0.002, -0.0245), (0.0254, 0.0105, 0.0264))
+        result = annotate_box({"status": "created"}, PLATE, taller)
+        assert result["bbox_change_mm"] == [[0.0, 0.0, 0.0], [0.0, 10.5, 1.9]]
+
+    def test_an_unchanged_box_reports_no_change(self):
+        result = annotate_box({"status": "created"}, PLATE, PLATE)
+        assert "bbox_change_mm" not in result
+
+    def test_errors_and_unreadable_boxes_pass_through(self):
+        assert annotate_box({"error": "x"}, PLATE, PLATE) == {"error": "x"}
+        assert annotate_box({"status": "created"}, PLATE, None) == {"status": "created"}

@@ -53,6 +53,65 @@ def active_body_volume() -> float | None:
     return total
 
 
+Box = tuple[tuple[float, float, float], tuple[float, float, float]]
+
+
+def active_body_box() -> Box | None:
+    """Bounding box of the active part's solid, in metres, or None if unreadable.
+
+    ``Body.GetRange`` takes two [in, out] SAFEARRAY(VT_R8) buffers; pywin32
+    wants plain lists and hands the filled points back as the result. Several
+    bodies are merged into one box. No body yet is None, not a zero box.
+    """
+    try:
+        from solidedge_mcp.managers import doc_manager
+
+        doc = doc_manager.get_active_document()
+    except Exception:
+        return None
+    if type(doc).__module__.startswith("unittest.mock"):
+        return None
+    try:
+        count = doc.Models.Count
+        if type(count) is not int or count < 1:
+            return None
+        low = [float("inf")] * 3
+        high = [float("-inf")] * 3
+        for index in range(1, count + 1):
+            box = doc.Models.Item(index).Body.GetRange([0.0] * 3, [0.0] * 3)
+            for axis in range(3):
+                low[axis] = min(low[axis], float(box[0][axis]))
+                high[axis] = max(high[axis], float(box[1][axis]))
+    except Exception:
+        return None
+    return (low[0], low[1], low[2]), (high[0], high[1], high[2])
+
+
+def _box_mm(box: Box) -> list[list[float]]:
+    return [[round(value * 1000.0, 4) for value in corner] for corner in box]
+
+
+def annotate_box(result: Any, before: Box | None, after: Box | None) -> Any:
+    """Add ``bbox_mm`` ([[min x, y, z], [max x, y, z]]) to a successful reply.
+
+    ``bbox_change_mm`` says how far each corner moved, when it moved: a
+    feature built on the wrong side of its sketch plane shows up here at once
+    (a plate meant for -Y that grew the box towards +Y), where the volume
+    alone looks right.
+    """
+    if not isinstance(result, dict) or "error" in result or after is None:
+        return result
+    result["bbox_mm"] = _box_mm(after)
+    if before is not None:
+        change = [
+            [round((after[corner][axis] - before[corner][axis]) * 1000.0, 4) for axis in range(3)]
+            for corner in range(2)
+        ]
+        if any(value != 0 for corner in change for value in corner):
+            result["bbox_change_mm"] = change
+    return result
+
+
 def annotate_volume(
     result: Any,
     before: float | None,

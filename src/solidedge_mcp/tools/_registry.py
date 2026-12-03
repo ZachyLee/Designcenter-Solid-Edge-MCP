@@ -20,7 +20,9 @@ from solidedge_mcp.backends.com_thread import on_com_thread
 from solidedge_mcp.backends.errors import error_result
 from solidedge_mcp.backends.volume_report import (
     Expectation,
+    active_body_box,
     active_body_volume,
+    annotate_box,
     annotate_volume,
 )
 
@@ -41,8 +43,10 @@ def _reports_volume(fn: Callable[..., Any], expect: Expectation) -> Callable[...
         if expect == "add" and str(kwargs.get("operation", "")).lower() == "cut":
             expected = "remove"
         before = active_body_volume()
+        box_before = active_body_box()
         result = fn(*args, **kwargs)
-        return annotate_volume(result, before, active_body_volume(), expected)
+        result = annotate_volume(result, before, active_body_volume(), expected)
+        return annotate_box(result, box_before, active_body_box())
 
     return wrapper
 
