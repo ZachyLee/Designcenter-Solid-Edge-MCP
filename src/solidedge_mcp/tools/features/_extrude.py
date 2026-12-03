@@ -29,7 +29,7 @@ def create_extrude(
 ) -> dict[str, Any]:
     """Create an extruded protrusion from the active sketch profile.
 
-    Lengths in meters. distance: finite/thin_wall/symmetric/by_keypoint.
+    Lengths in mm. distance: finite/thin_wall/symmetric/by_keypoint.
     wall_thickness: thin_wall. direction 'Symmetric' only for finite/thin_wall
     (others treat it as Normal). from/to_plane_index: required for from_to*
     methods; 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).

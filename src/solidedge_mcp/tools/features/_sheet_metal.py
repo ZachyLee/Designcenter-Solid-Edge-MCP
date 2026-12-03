@@ -29,10 +29,10 @@ def create_flange(
 ) -> dict[str, Any]:
     """Create a flange on an edge of a sheet metal part.
 
-    Lengths and radii in meters; bend_angle in degrees. face_index,
+    Lengths and radii in mm; bend_angle in degrees. face_index,
     edge_index (within that face) and ref_face_index are 0-based.
     inside_radius: basic / by_match_face / sync / match_face_with_bend
-    (defaults to 0.001 when omitted). bend_angle: basic only.
+    (defaults to 1 mm when omitted). bend_angle: basic only.
     bend_deduction: *_bend_calc methods. ref_face_index and bend_radius:
     by_face / by_face_with_bend.
     """
@@ -125,7 +125,7 @@ def create_contour_flange(
 ) -> dict[str, Any]:
     """Sweep the active sketch profile into a contour flange (sheet metal).
 
-    Thickness, radii and deduction in meters. direction is the side the
+    Thickness, radii and deduction in mm. direction is the side the
     material is projected to. face_index and edge_index (0-based) select the
     attachment edge and apply to the sync* methods only. bend_deduction:
     sync_with_bend only.
@@ -184,10 +184,10 @@ def create_sheet_metal_base(
 ) -> dict[str, Any]:
     """Create the base feature of a sheet metal part from the active sketch.
 
-    All dimensions in meters. thickness applies to every type.
-    width: flange (defaults to 0.0), tab, and contour_advanced, where it is
+    All dimensions in mm. thickness applies to every type.
+    width: flange (defaults to 0), tab, and contour_advanced, where it is
     the flange projection distance and must be > 0. bend_radius: flange and
-    contour_advanced (defaults to 0.001). relief_type is accepted for
+    contour_advanced (defaults to 1 mm). relief_type is accepted for
     contour_advanced but the COM call does not currently consume it.
     """
     err = validate_numerics(thickness=thickness, width=width)
@@ -221,7 +221,7 @@ def create_lofted_flange(
     """Create a lofted flange between two sketch profiles (sheet metal).
 
     Sketch two OPEN profiles (lines/arcs) on different planes, closing each
-    with closed=false, then call this. Meters. 'basic' uses a 1 mm bend
+    with closed=false, then call this. Lengths in mm. 'basic' uses a 1 mm bend
     radius, 'advanced' takes bend_radius; thickness is the document's and is
     echoed. 'ex' (AddLoftedFlangeEx) is not driven live and refuses.
     """
@@ -251,7 +251,7 @@ def create_bend(
     """Bend a sheet metal face along the active sketch line.
 
     The sketch must be an open line across the face: a closed shape is
-    refused. bend_angle in degrees; bend_deduction in meters. direction is the
+    refused. bend_angle in degrees; bend_deduction in mm. direction is the
     side the material folds toward; moving_side selects which side of the bend
     line moves. bend_deduction applies to 'with_calc' only.
     """
@@ -282,7 +282,7 @@ def create_slot(
 ) -> dict[str, Any]:
     """Create a slot from the active sketch profile.
 
-    width and depth in meters (depth <= 0 cuts through all). 'basic' cuts a slot
+    width and depth in mm (depth <= 0 cuts through all). 'basic' cuts a slot
     along an OPEN line path with direction='Normal' (Slots.Add; 'Reverse' records
     a slot that removes nothing on Solid Edge 2026). 'ex' is unsupported;
     'sync', 'multi_body' and 'sync_multi_body' take width + depth + direction.
@@ -318,7 +318,7 @@ def create_thread(
     """Create a thread on a cylindrical face.
 
     'basic' is cosmetic; 'physical' cuts real geometry. face_index is 0-based.
-    Diameter and depth in meters; leave at 0 to auto-detect from the face.
+    Diameter and depth in mm; leave at 0 to auto-detect from the face.
     """
     err = validate_numerics(thread_diameter=thread_diameter, thread_depth=thread_depth)
     if err:
@@ -346,7 +346,7 @@ def create_drawn_cutout(
 ) -> dict[str, Any]:
     """Create a drawn cutout from the active sketch profile (sheet metal).
 
-    depth in meters. direction is the side the material is drawn toward.
+    depth in mm. direction is the side the material is drawn toward.
     'ex' uses the extended COM overload; both take the same parameters.
     """
     err = validate_numerics(depth=depth)
@@ -369,7 +369,7 @@ def create_dimple(
 ) -> dict[str, Any]:
     """Create a dimple from the active sketch profile (sheet metal).
 
-    depth and punch_tool_diameter in meters. direction is the side the
+    depth and punch_tool_diameter in mm. direction is the side the
     material is pushed toward. punch_tool_diameter applies to 'ex' only.
     """
     err = validate_numerics(depth=depth, punch_tool_diameter=punch_tool_diameter)
@@ -395,7 +395,7 @@ def create_louver(
     """Create a louver from the active sketch profile (sheet metal).
 
     The sketch must be an open line where the louver runs: a closed shape is
-    refused. depth and height in meters; Louvers.Add requires a positive height, so
+    refused. depth and height in mm; Louvers.Add requires a positive height, so
     'basic' fails without it. direction is the side the material is formed
     toward. 'sync' (unsupported: Louvers.AddSync needs a target face plus
     origin and orientation coordinate arrays that cannot be supplied here);
@@ -434,7 +434,7 @@ def sheet_metal_misc(
 ) -> dict[str, Any]:
     """Hems, jogs, corner closures, multi-edge flanges, and part conversion.
 
-    Lengths in meters, jog_angle in degrees; face/edge indices are 0-based.
+    Lengths in mm, jog_angle in degrees; face/edge indices are 0-based.
     hem: face_index, edge_index, hem_width, bend_radius, hem_type.
     jog: jog_offset, jog_angle, direction, moving_side (uses active sketch).
     close_corner: face_index, edge_index, closure_type.
@@ -491,7 +491,7 @@ def create_stamped(
 ) -> dict[str, Any]:
     """Create a stamped feature from the active sketch: a bead or a gusset.
 
-    depth in meters (a bead's height above the sheet; the gusset uses it as
+    depth in mm (a bead's height above the sheet; the gusset uses it as
     the material thickness). bead: sketch an OPEN line (on the base plane or a
     plane through the sheet face, either works), then call this; width
     defaults to 1.5 x depth. Beads.Add builds it with a circular, rounded,
@@ -521,7 +521,7 @@ def create_surface_mark(
 ) -> dict[str, Any]:
     """Emboss or etch the active sketch profile onto the body.
 
-    clearance and thickness in meters; face_indices are 0-based. All
+    clearance and thickness in mm; face_indices are 0-based. All
     parameters other than the discriminator apply to 'emboss'; 'etch' takes
     the active profile alone.
     """
@@ -550,7 +550,7 @@ def create_reinforcement(
 ) -> dict[str, Any]:
     """Create a reinforcement from the active sketch: a rib or a lip.
 
-    thickness in meters (the lip uses it as the lip depth). direction is the
+    thickness in mm (the lip uses it as the lip depth). direction is the
     side material is added to; 'Symmetric' is accepted by 'rib' only.
     'lip' (unsupported: Lips.Add needs the body edges to run the lip along
     plus a side face and a cap face, which cannot be selected here); use
@@ -577,7 +577,7 @@ def create_web_network(
 
     The web geometry comes from the open sketch profiles. thickness (the web
     thickness, required and must be > 0) and depth (the finite web depth) are
-    in meters; direction is the side material is added to.
+    in mm; direction is the side material is added to.
     """
     err = validate_numerics(thickness=thickness, depth=depth)
     if err:

@@ -16,7 +16,7 @@ def thicken(
 
     basic: Models.AddThickenFeature over the faces of construction surface
     surface_index (0-based, in document order; make one with
-    create_extruded_surface first). thickness in meters; direction is
+    create_extruded_surface first). thickness in mm; direction is
     'Both' | 'Normal' | 'Reverse'. sync makes the same call (Thickens.AddSync
     lives on a Model, and a surface-only document has none).
     """
@@ -66,7 +66,7 @@ def create_pattern(
 ) -> dict[str, Any]:
     """Pattern an existing feature, selected by name (see list_features).
 
-    rectangular_ex: x_count/y_count + x_spacing/y_spacing (meters), the
+    rectangular_ex: x_count/y_count + x_spacing/y_spacing (mm), the
     1-based plane_index the grid sits on (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
     and rectangle_angle (degrees, grid rotation). user_defined: feature_name
     alone. Every other method is unsupported - circular_ex, duplicate,

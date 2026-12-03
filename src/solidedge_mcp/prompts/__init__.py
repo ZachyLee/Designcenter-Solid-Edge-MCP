@@ -15,7 +15,8 @@ SERVER_INSTRUCTIONS = """\
 Solid Edge CAD automation over COM. Windows only; Solid Edge must be installed.
 
 Conventions (apply to every tool):
-- Lengths are METERS (10 mm = 0.01). Angles are DEGREES.
+- Lengths are MILLIMETRES (mm), in every argument and every reply; areas
+  are mm2 and volumes mm3. Angles are DEGREES. Mass is kg, density kg/m3.
 - Reference plane indices are 1-based: 1=Top(XY), 2=Right(YZ), 3=Front(XZ).
 - Face, edge, feature, and component indices are 0-based.
 - Results are dicts. A failure is {"error": "...", ...}; check for the key.
@@ -26,8 +27,8 @@ draw_* -> close_sketch -> create_extrude / create_revolve / ... The closed
 profile is consumed by the next feature call.
 
 Draw an outline of lines and arcs with ONE draw_profile call rather than one
-draw call per element. Feature replies carry volume_mm3 and volume_change_mm3:
-read them, and treat a volume_warning as a failed step.
+draw call per element. Feature replies carry volume_mm3, volume_change_mm3 and
+bbox_mm: read them, and treat a volume_warning as a failed step.
 
 Send calls one at a time. A reply with timed_out or busy means Solid Edge is
 not answering, usually because a dialog waits for a click: manage_dialog lists
@@ -43,28 +44,28 @@ solidedge://guide/conventions for the full rules.
 WORKFLOWS_GUIDE = """\
 # Solid Edge MCP workflows
 
-All lengths in meters, angles in degrees. Plane indices 1-based
+All lengths in mm, angles in degrees. Plane indices 1-based
 (1=Top/XY, 2=Right/YZ, 3=Front/XZ); everything else 0-based.
 
 ## Extruded part (100 mm square, 50 mm tall)
 1. manage_connection(action="connect")
 2. manage_document(action="create", doc_type="part")
 3. create_sketch(plane="Top")
-4. draw_rectangle(x1=0, y1=0, x2=0.1, y2=0.1)
+4. draw_rectangle(x1=0, y1=0, x2=100, y2=100)
 5. close_sketch()
-6. create_extrude(method="finite", distance=0.05)
+6. create_extrude(method="finite", distance=50)
 7. manage_document(action="save", file_path="C:/temp/box.par")
 8. export_file(format="step", file_path="C:/temp/box.step")
 
 ## Outline of lines and arcs in one call (plate 40 x 20 mm, arched top)
 1. manage_sketch(action="create", plane="Top")
-2. draw_profile(start=[0, 0], units="mm", segments=[
+2. draw_profile(start=[0, 0], segments=[
      {"to": [40, 0]}, {"to": [40, 20]},
      {"to": [0, 20], "through": [20, 30]}])
    closed=true joins back to start. The loop is drawn counter-clockwise
    whatever order it was given in, so a cutout removes the inside.
 3. manage_sketch(action="close")
-4. create_extrude(method="finite", distance=0.002)
+4. create_extrude(method="finite", distance=2)
    -> volume_mm3 and volume_change_mm3 in the reply; a volume_warning means
    the feature did not do what its kind of feature should.
 
@@ -76,7 +77,7 @@ All lengths in meters, angles in degrees. Plane indices 1-based
 
 ## Cut a hole through an existing body
 1. create_sketch(plane="Top")
-2. draw_circle(cx=0.05, cy=0.05, radius=0.005)
+2. draw_circle(cx=50, cy=50, radius=5)
 3. close_sketch()
 4. create_extruded_cutout(method="through_all")
    Normal / Reverse cut ONE side of the sketch plane. For a sketch on a
@@ -87,7 +88,7 @@ All lengths in meters, angles in degrees. Plane indices 1-based
 ## Assembly
 1. manage_document(action="create", doc_type="assembly")
 2. add_assembly_component(file_path="C:/parts/base.par", x=0, y=0, z=0)
-3. add_assembly_component(file_path="C:/parts/top.par", x=0, y=0, z=0.1)
+3. add_assembly_component(file_path="C:/parts/top.par", x=0, y=0, z=100)
 4. solidedge://assembly/components  (resource) to get indices
 5. manage_relation(action="add_mate", ...) etc.
 Assembly-level pattern/mirror are not available via COM (E_ACCESSDENIED);
@@ -103,9 +104,22 @@ CONVENTIONS_GUIDE = """\
 # Solid Edge MCP conventions
 
 ## Units
-- Length: meters. Convert mm by dividing by 1000.
+- Length: millimetres, in every tool argument and in every tool and resource
+  reply. Area is mm2, volume mm3, curvature 1/mm, moments of inertia kg.mm2.
+  (Solid Edge itself works in metres; the server converts at its boundary.)
 - Angle: degrees on every tool (converted to radians internally).
-- Mass properties return kg, m^3, m^2 with mm/cm variants where provided.
+- Mass is kg, density kg/m3, material properties SI.
+- A reply key that names its unit means that unit: volume_mm3, length_mm,
+  value_degrees, value_radians, volume_m3.
+- A variable or dimension reply carries `units` (distance, area, volume,
+  angle ...) and `value_unit`: a distance value is mm, an angle value is
+  radians with value_degrees beside it. manage_variable(action="set") takes
+  mm for a distance (mm2 area, mm3 volume) and degrees for an angle. A
+  formula string is read in the DOCUMENT's units: write "25 mm".
+- Raw passthroughs are not converted: app_config and draft_config global
+  parameter values, and the transform matrix rotation terms (its translation
+  is mm).
+- export_file(format="stl") writes millimetres and says so in its reply.
 
 ## Indices
 - Reference planes: 1-based. 1=Top (XY, normal +Z), 2=Right (YZ, normal +X),
@@ -117,8 +131,8 @@ CONVENTIONS_GUIDE = """\
 ## Sketch and feature lifecycle
 - create_sketch opens a profile on a plane and makes it active.
 - draw_* tools add 2D geometry to the active profile. draw_profile adds a
-  whole connected outline (lines and arcs) in one call, accepts mm, and turns
-  a closed loop counter-clockwise.
+  whole connected outline (lines and arcs) in one call and turns a closed
+  loop counter-clockwise.
 - Feature tools that change the solid report volume_mm3 and
   volume_change_mm3, with a volume_warning when the change contradicts the
   feature (nothing changed, a cutout added material, a cutout removed more
@@ -162,7 +176,7 @@ def register_prompts(mcp: Any) -> None:
             "You are driving Solid Edge through the solidedge MCP server. "
             "First read solidedge://guide/workflows and solidedge://guide/conventions. "
             "Then model this part, one feature at a time, checking each result dict "
-            "for an 'error' key before continuing. Units are meters and degrees. "
+            "for an 'error' key before continuing. Units are millimetres and degrees. "
             "When done, read solidedge://mass-properties and summarise the result.\n\n"
             f"Part to model:\n{description}"
         )

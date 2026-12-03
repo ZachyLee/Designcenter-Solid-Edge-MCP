@@ -1366,7 +1366,7 @@ class SketchManager:
                 return {"error": "Need at least 2 lines to create a fillet"}
 
             if radius <= 0:
-                return {"error": f"radius must be positive (got {radius}); it is in meters"}
+                return {"error": f"radius must be positive (got {radius * 1000:g} mm)"}
 
             fillet_count = 0
             failures: list[str] = []
@@ -1431,7 +1431,7 @@ class SketchManager:
                 return {"error": "Need at least 2 lines to create a chamfer"}
 
             if distance <= 0:
-                return {"error": f"distance must be positive (got {distance}); it is in meters"}
+                return {"error": f"distance must be positive (got {distance * 1000:g} mm)"}
 
             chamfer_count = 0
             failures: list[str] = []
@@ -1501,7 +1501,7 @@ class SketchManager:
             if not self.active_profile:
                 return {"error": "No active sketch. Call create_sketch() first"}
             if distance == 0:
-                return {"error": "distance must not be zero; it is in meters"}
+                return {"error": "distance must not be zero"}
 
             profile = self.active_profile
             before = _element_count(profile)
@@ -1538,7 +1538,7 @@ class SketchManager:
                         f"Solid Edge created no offset geometry. It offsets one "
                         f"connected chain at a time, so a sketch holding separate "
                         f"shapes offsets none of them; this one has {before} "
-                        f"elements. An offset of {distance} m may also be too "
+                        f"elements. An offset of {distance * 1000:g} mm may also be too "
                         f"large for the shape to survive."
                     ),
                     "distance": distance,

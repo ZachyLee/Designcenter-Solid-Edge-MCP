@@ -35,7 +35,7 @@ def manage_sketch(
     create_on_plane: 1-based plane_index (1=Top/XY, 2=Right/YZ, 3=Front/XZ,
     4+ = user planes). close: finish the profile; closed=True validates a
     closed region (needed for solids) and returns 'validation_code' (0=clean).
-    set_axis: revolve axis from (x1,y1) to (x2,y2) in meters.
+    set_axis: revolve axis from (x1,y1) to (x2,y2) in mm.
     set_visibility: visible. get_geometry: ordered element list.
     """
     err = validate_numerics(x1=x1, y1=y1, x2=x2, y2=y2)
@@ -95,7 +95,7 @@ def draw(
     x: float = 0.0,
     y: float = 0.0,
 ) -> dict[str, Any]:
-    """Draw one element in the active sketch. Meters; angles in degrees.
+    """Draw one element in the active sketch. Lengths in mm; angles in degrees.
 
     line/construction_line/rectangle/circle_2pt: (x1,y1)-(x2,y2).
     circle: center_x/y + radius. arc: center + radius + start/end_angle.
@@ -181,7 +181,7 @@ def sketch_modify(
     scale_factor: float = 1.0,
     axis: Literal["X", "Y"] = "X",
 ) -> dict[str, Any]:
-    """Modify all geometry in the active sketch. Meters.
+    """Modify all geometry in the active sketch. Lengths in mm.
 
     fillet: radius. chamfer/offset: distance. rotate: center_x/y + angle_degrees.
     scale: center_x/y + scale_factor. mirror: axis X or Y (adds mirrored copies).
@@ -239,7 +239,7 @@ def sketch_advanced_modify(
     clean_small: bool = True,
     small_tolerance: float = 0.0001,
 ) -> dict[str, Any]:
-    """Specialized sketch operations. Meters.
+    """Specialized sketch operations. Lengths in mm.
 
     mirror_spline: axis (axis_x1,axis_y1)-(axis_x2,axis_y2); copy keeps original.
     offset_2d: offset toward point (offset_side_x, offset_side_y) by offset_distance.
@@ -364,7 +364,7 @@ def sketch_project(
     edge/include_edge: 0-based face_index + edge_index. ref_plane: 1-based
     plane_index (1=Top/XY, 2=Right/YZ, 3=Front/XZ). silhouette: body outline.
     region_faces: 0-based face_indices. chain: pick a chain near (x,y) within
-    tolerance (meters). to_curve: convert included geometry to curves.
+    tolerance (mm). to_curve: convert included geometry to curves.
     """
     err = validate_numerics(x=x, y=y, tolerance=tolerance)
     if err:
@@ -403,7 +403,7 @@ def draw_3d_line(
     z2: float = 0.0,
     new_sketch: bool = False,
 ) -> dict[str, Any]:
-    """Draw a 3D sketch line (meters) in the active part or assembly.
+    """Draw a 3D sketch line (mm) in the active part or assembly.
 
     Lines accumulate in the document's active 3D sketch (new_sketch=true
     starts another) and are the paths structural_frame runs along, named by
@@ -422,7 +422,7 @@ def draw_profile(
     start: list[float],
     segments: list[dict[str, Any]],
     closed: bool = True,
-    units: Literal["m", "mm"] = "m",
+    units: Literal["mm"] = "mm",
     winding: Literal["ccw", "as_given"] = "ccw",
 ) -> dict[str, Any]:
     """Draw a whole connected outline in the active sketch in ONE call.
@@ -430,12 +430,13 @@ def draw_profile(
     start: [x, y]. segments continue from the previous end point, in order:
     {"to":[x,y]} line; {"to":[x,y],"through":[x,y]} arc through a point on it;
     {"to":[x,y],"center":[x,y],"ccw":true} arc about a centre (ccw default).
-    closed=true joins the last point back to start. units: 'm' (default, as
-    every other tool) or 'mm'. Validated completely before drawing: a bad
-    segment draws nothing. A closed loop is made counter-clockwise (reported
-    as reversed_to_ccw) so a cutout removes the inside; winding='as_given'
+    closed=true joins the last point back to start. Coordinates in mm, as
+    every other tool (units is always 'mm'; it is kept so that earlier calls
+    still work). Validated completely before drawing: a bad segment draws
+    nothing. A closed loop is made counter-clockwise (reported as
+    reversed_to_ccw) so a cutout removes the inside; winding='as_given'
     keeps the order. Replies with element counts and enclosed_area_mm2.
-    Example: start=[0,0], units='mm', segments=[{"to":[40,0]},{"to":[40,20]},
+    Example: start=[0,0], segments=[{"to":[40,0]},{"to":[40,20]},
     {"to":[0,20],"through":[20,30]}] is a 40x20 box with an arched top.
     """
     return sketch_manager.draw_profile(

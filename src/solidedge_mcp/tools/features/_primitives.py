@@ -28,7 +28,7 @@ def create_primitive(
 ) -> dict[str, Any]:
     """Create a primitive solid (no sketch needed).
 
-    All coordinates/dimensions in meters. box_two_points: (x1,y1,z1)-(x2,y2,z2)
+    All coordinates/dimensions in mm. box_two_points: (x1,y1,z1)-(x2,y2,z2)
     corners. box_center: center (x1,y1,z1) + length/width/height.
     box_three_points: three corner points. cylinder: center (x1,y1,z1),
     radius, depth. sphere: center (x1,y1,z1), radius.
@@ -113,7 +113,7 @@ def create_primitive_cutout(
 ) -> dict[str, Any]:
     """Create a primitive cutout (removes material; no sketch needed).
 
-    All coordinates/dimensions in meters. box: (x1,y1,z1)-(x2,y2,z2) corners.
+    All coordinates/dimensions in mm. box: (x1,y1,z1)-(x2,y2,z2) corners.
     cylinder: center (x1,y1,z1), radius, height. sphere: center, radius.
     plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
     """

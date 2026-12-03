@@ -233,8 +233,8 @@ class PrimitiveMixin:
                 # Solid Edge answers a zero dimension with a bare E_INVALIDARG.
                 return {
                     "error": (
-                        f"radius and height must be positive (got radius={radius}, "
-                        f"height={height}). Both are in meters."
+                        f"radius and height must be positive (got radius={radius * 1000:g} mm, "
+                        f"height={height * 1000:g} mm)."
                     )
                 }
             models = doc.Models

@@ -27,7 +27,7 @@ def create_helix(
 ) -> dict[str, Any]:
     """Create a helical protrusion (springs, threads) from the active sketch.
 
-    Lengths in meters. height/revolutions (default height/pitch): non-from_to
+    Lengths in mm. height/revolutions (default height/pitch): non-from_to
     methods. direction (hand): finite only. wall_thickness: *thin_wall.
     from/to_plane_index: required for from_to*; 1-based (1=Top/XY,
     2=Right/YZ, 3=Front/XZ).
@@ -87,7 +87,7 @@ def create_loft(
     """Create a loft between multiple closed profiles.
 
     profile_indices / guide_profile_indices: 0-based indices into accumulated
-    profiles (default: all). wall_thickness in meters (thin_wall).
+    profiles (default: all). wall_thickness in mm (thin_wall).
     guide_profile_indices: with_guides only.
     """
     err = validate_numerics(wall_thickness=wall_thickness)
@@ -116,7 +116,7 @@ def create_sweep(
     """Create a sweep of a closed profile along a path profile.
 
     path_profile_index: 0-based index of the path profile (default: auto).
-    wall_thickness in meters (thin_wall).
+    wall_thickness in mm (thin_wall).
     """
     err = validate_numerics(wall_thickness=wall_thickness)
     if err:

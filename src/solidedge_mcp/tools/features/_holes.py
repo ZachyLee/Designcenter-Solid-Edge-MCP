@@ -32,7 +32,7 @@ def create_hole(
 ) -> dict[str, Any]:
     """Create a hole at (x, y) on a reference plane.
 
-    All lengths in meters. depth: finite*, sync*, multi_body. plane_index is
+    All lengths in mm. depth: finite*, sync*, multi_body. plane_index is
     1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ; ignored by finite/from_to*).
     from/to_plane_index: required for from_to/from_to_ex; 1-based.
     """

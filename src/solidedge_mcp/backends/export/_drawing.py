@@ -9,6 +9,7 @@ from solidedge_mcp.backends.errors import describe_exception, error_result
 from ..constants import PartDrawingViewTypeConstants, ViewOrientationConstants
 from ..features._base import verifies_collection_growth
 from ..logging import get_logger
+from ..value_units import dimension_units
 from ._base import NOT_A_DRAFT, com_get
 
 _logger = get_logger(__name__)
@@ -762,6 +763,7 @@ class DrawingMixin:
                     info["type"] = dim.Type
                 with contextlib.suppress(Exception):
                     info["value"] = dim.Value
+                    info.update(dimension_units(dim))
                 with contextlib.suppress(Exception):
                     info["name"] = dim.Name
                 items.append(info)

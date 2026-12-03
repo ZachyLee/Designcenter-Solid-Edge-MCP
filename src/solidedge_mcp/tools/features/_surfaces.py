@@ -19,7 +19,7 @@ def create_extruded_surface(
 ) -> dict[str, Any]:
     """Create an extruded surface from the active sketch.
 
-    distance in meters and direction: finite/by_curves/full. end_caps: finite.
+    distance in mm and direction: finite/by_curves/full. end_caps: finite.
     from/to_plane_index: required for from_to; 1-based (1=Top/XY, 2=Right/YZ,
     3=Front/XZ). keypoint_type: by_keypoint. treatment_type and draft_angle
     (degrees): full.

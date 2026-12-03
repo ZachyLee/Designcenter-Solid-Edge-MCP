@@ -41,7 +41,14 @@ class TestRegistration:
 
     def test_instructions_carry_the_core_contract(self, mcp):
         text = mcp.instructions or ""
-        for needle in ("METERS", "DEGREES", "1=Top", "0-based", "close_sketch", "solidedge://"):
+        for needle in (
+            "MILLIMETRES",
+            "DEGREES",
+            "1=Top",
+            "0-based",
+            "close_sketch",
+            "solidedge://",
+        ):
             assert needle in text
 
     def test_every_tool_has_annotations_and_tags(self, mcp):

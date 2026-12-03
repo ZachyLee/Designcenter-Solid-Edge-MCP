@@ -1171,7 +1171,7 @@ class TestDrawSheetGeometry:
         result = em.draw_sheet_geometry("circle", center_x=0.1, center_y=0.2, radius=0.0)
 
         assert "error" in result
-        assert "meters" in result["error"]
+        assert "0 mm" in result["error"]
         sheet.Circles2d.AddByCenterRadius.assert_not_called()
 
     def test_circle_3point(self, export_mgr):

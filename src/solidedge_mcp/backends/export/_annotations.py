@@ -1110,7 +1110,7 @@ class AnnotationsMixin:
                     created, total = 4, sheet.Lines2d.Count
                 case "circle":
                     if radius <= 0:
-                        return {"error": f"radius must be positive (got {radius}); it is in meters"}
+                        return {"error": f"radius must be positive (got {radius * 1000:g} mm)"}
                     sheet.Circles2d.AddByCenterRadius(center_x, center_y, radius)
                     created, total = 1, sheet.Circles2d.Count
                 case "circle_3point":

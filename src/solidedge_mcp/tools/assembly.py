@@ -43,7 +43,7 @@ def add_assembly_component(
     family/family_with_transform/family_with_matrix: also family_member_name;
     family_with_matrix uses a 16-element row-major 4x4 matrix.
     by_template: template_name. tube: segment_indices (0-based path segments).
-    Positions in meters, angles in degrees.
+    Positions in mm, angles in degrees.
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=True)
@@ -144,7 +144,7 @@ def manage_component(
     (suppress=False is unsupported - COM offers no way back to the
     SuppressComponent object; unsuppress in the Solid Edge UI).
     reorder: target_index. swap_family: new_member_name. ground: ground flag.
-    pattern: linear copies via count, spacing (meters), direction X/Y/Z.
+    pattern: linear copies via count, spacing (mm), direction X/Y/Z.
     mirror: plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
     """
     if action == "replace" and new_file_path:
@@ -321,7 +321,7 @@ def transform_component(
     dy: float = 0,
     dz: float = 0,
 ) -> dict[str, Any]:
-    """Reposition a component (0-based index). Meters.
+    """Reposition a component (0-based index). Lengths in mm.
 
     update_position/set_origin/put_origin: absolute x,y,z.
     move: relative dx,dy,dz.
@@ -378,7 +378,7 @@ def set_component_orientation(
 ) -> dict[str, Any]:
     """Set full position + rotation of a component (0-based index).
 
-    Position in meters and rotation in degrees, named either way: origin_x/y/z
+    Position in mm and rotation in degrees, named either way: origin_x/y/z
     with angle_x/y/z, or x/y/z with rx/ry/rz. Whichever set you fill is used,
     so naming the rotation the other way no longer rotates by zero and reports
     success.
@@ -445,7 +445,7 @@ def rotate_component(
 ) -> dict[str, Any]:
     """Rotate a component (0-based index) about the axis from point 1 to point 2.
 
-    Axis points in meters, angle in degrees.
+    Axis points in mm, angle in degrees.
     """
     err = validate_numerics(
         angle=angle,
@@ -632,7 +632,7 @@ def manage_relation(
 ) -> dict[str, Any]:
     """Inspect or edit assembly relations (0-based relation_index; list ignores it).
 
-    set_offset: offset (meters). set_angle: angle (degrees). set_normals: aligned.
+    set_offset: offset (mm). set_angle: angle (degrees). set_normals: aligned.
     delete removes the relation.
     """
     err = validate_numerics(offset=offset, angle=angle)
@@ -709,8 +709,8 @@ def assembly_feature(
     """Create assembly-level features from the active closed sketch.
 
     Cutouts/hole: scope_parts = 0-based occurrence indices to cut.
-    extruded_*: extent_type/extent_side/profile_side + distance (meters).
-    revolved_*: angle (degrees). hole: depth and diameter (meters).
+    extruded_*: extent_type/extent_side/profile_side + distance (mm).
+    revolved_*: angle (degrees). hole: depth and diameter (mm).
     swept_protrusion: num_trace_curves/num_cross_sections.
     recompute: options (raw COM flags, 0=default).
     'mirror'/'pattern' unsupported: AssemblyFeaturesMirrors.Add and
@@ -870,7 +870,7 @@ def wiring(
 
     wire: path_indices + path_directions. cable: + wire_indices.
     bundle: + conductor_indices. Both may take split_path_indices/directions.
-    splice: x,y,z (meters) + conductor_indices. All indices 0-based.
+    splice: x,y,z (mm) + conductor_indices. All indices 0-based.
     """
     err = validate_numerics(x=x, y=y, z=z)
     if err:

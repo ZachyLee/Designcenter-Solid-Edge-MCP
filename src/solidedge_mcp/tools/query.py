@@ -30,7 +30,7 @@ def measure(
     y3: float = 0.0,
     z3: float = 0.0,
 ) -> dict[str, Any]:
-    """Measure between 3D points (meters). Read-only.
+    """Measure between 3D points (mm). Read-only.
 
     distance: point1 to point2. angle: degrees at vertex point2 between
     point1 and point3.
@@ -70,7 +70,8 @@ def manage_variable(
 ) -> dict[str, Any]:
     """Manage document variables (Variable Table).
 
-    set: name + value in meters, or degrees for an angular variable (the
+    set: name + value in mm for a distance variable (mm2 for an area, mm3 for
+    a volume), or degrees for an angular variable (the
     result carries units and value_degrees). add/set_formula: name + formula, a
     string whose bare numbers are read in the DOCUMENT's units -- on an inch
     template "0.025" means 0.025 inch, so write "25 mm" to mean 25 mm. The
@@ -327,7 +328,7 @@ def edit_feature_extent(
     crown_radius_or_offset: float = 0.0,
     crown_takeoff_angle: float = 0.0,
 ) -> dict[str, Any]:
-    """Get/set extent data on the named feature. Meters; angles in degrees.
+    """Get/set extent data on the named feature. Lengths in mm; angles in degrees.
 
     set_direction1/2: extent_type + distance (finite only) + extent_side.
     set_thin_wall: thickness + thickness_side, plus thin_wall / add_end_caps /
@@ -445,7 +446,7 @@ def query_edge(
     """Read edge data (read-only). 0-based face_index and edge_index within that face.
 
     tangent/curvature: at param 0.0-1.0 along the edge. vertex: which start/end.
-    Lengths/points in meters.
+    Lengths/points in mm.
     """
     match property:
         case "endpoints":
@@ -527,7 +528,7 @@ def query_body(
     offset: int = 0,
     limit: int = DEFAULT_PAGE_LIMIT,
 ) -> dict[str, Any]:
-    """Read body-level topology (read-only). Meters.
+    """Read body-level topology (read-only). Lengths in mm.
 
     extreme_point: farthest point along direction_x/y/z.
     faces_by_ray: ray from origin_x/y/z along direction_x/y/z.

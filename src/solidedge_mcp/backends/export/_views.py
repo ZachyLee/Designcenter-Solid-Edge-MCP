@@ -7,6 +7,7 @@ from solidedge_mcp.backends.errors import error_result
 
 from ..constants import FoldTypeConstants
 from ..logging import get_logger
+from ..value_units import dimension_units
 from ._base import com_get
 from ._drawing import VIEW_ORIENTATIONS
 
@@ -1006,6 +1007,7 @@ class ViewsMixin:
                     info["dimension_type_name"] = dim_type_names.get(raw_type, "Unknown")
                 with contextlib.suppress(Exception):
                     info["value"] = dim.Value
+                    info.update(dimension_units(dim))
                 with contextlib.suppress(Exception):
                     info["constraint"] = dim.Constraint
                 with contextlib.suppress(Exception):

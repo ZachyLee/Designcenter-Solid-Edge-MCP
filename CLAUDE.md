@@ -83,7 +83,7 @@ Count tools with `grep -rc "register_tool(" src/solidedge_mcp/tools | awk -F: '{
 
 ## Solid Edge / COM rules
 
-- **Units**: meters and degrees at the tool boundary. Convert to radians (`math.radians`) before COM.
+- **Units**: millimetres and degrees at the MCP boundary; metres in every tool function and backend. `tools/_registry.py` wraps each tool and resource with `tools/_units.py`, which converts the length arguments named in `LENGTH_PARAMS` to metres and the lengths, areas and volumes in the reply (by key, `REPLY_KEYS`) to mm, mm2 and mm3. A tool docstring is the MCP description, so it says mm; the function body, called directly, is metres. A new numeric parameter must be added to `LENGTH_PARAMS` or `OTHER_PARAMS`, and a new reply key to `REPLY_KEYS` or `tests/unit/reply_keys_reviewed.txt` (`tests/unit/test_units.py` fails otherwise). Convert angles to radians (`math.radians`) before COM.
 - **Plane indices are 1-based**: 1=Top/XY, 2=Right/YZ, 3=Front/XZ (`RefPlanes.Item(n)`). Face/edge/feature/component indices are 0-based in tools and converted at the COM boundary.
 - **Sketch then feature**: `create_sketch → draw_* → close_sketch → create_<feature>`. `close_sketch` calls `Profile.End(igProfileClosed)` and queues the profile in `sketch_manager.accumulated_profiles`; the feature consumes it.
 - **Threading**: all COM runs on `com_thread`. Tool functions are plain sync `def`. Backend code may call other backend code freely (nested calls run inline).

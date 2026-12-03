@@ -26,7 +26,7 @@ def create_ref_plane(
 ) -> dict[str, Any]:
     """Create a reference plane from a basic geometric definition.
 
-    distance and coordinates in meters; angle in degrees. Plane indices are
+    distance and coordinates in mm; angle in degrees. Plane indices are
     1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ, 4+ = user planes).
     offset: parent_plane_index + distance + normal_side.
     midplane: required plane1_index and plane2_index, both 1-based.
@@ -94,7 +94,7 @@ def create_ref_plane_on_curve(
 ) -> dict[str, Any]:
     """Create a reference plane normal to a curve or model edge.
 
-    distance/distance_along in meters; ratio is a 0-1 arc-length fraction.
+    distance/distance_along in mm; ratio is a 0-1 arc-length fraction.
     Non-v2 methods use the active sketch curve with curve_end (or
     keypoint_type) and the 1-based pivot_plane_index (1=Top/XY, 2=Right/YZ,
     3=Front/XZ). The *_v2 methods instead take a 0-based curve_edge_index, the

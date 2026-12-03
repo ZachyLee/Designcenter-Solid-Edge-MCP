@@ -140,7 +140,7 @@ def model_feature_count() -> str:
 
 
 def model_camera() -> str:
-    """Current camera eye/target/up (meters), projection, and scale."""
+    """Current camera eye/target/up (mm), projection, and scale."""
     return dumps(view_manager.get_camera())
 
 
@@ -153,7 +153,7 @@ def geometry_bodies() -> str:
 
 
 def geometry_bounding_box() -> str:
-    """Bounding box of the model, in meters."""
+    """Bounding box of the model, in mm."""
     return dumps(query_manager.get_bounding_box())
 
 
@@ -204,17 +204,17 @@ def geometry_body_color() -> str:
 
 
 def geometry_surface_area() -> str:
-    """Total surface area of the active part, in square meters."""
+    """Total surface area of the active part, in mm2."""
     return dumps(query_manager.get_surface_area())
 
 
 def geometry_volume() -> str:
-    """Volume of the active part, in cubic meters."""
+    """Volume of the active part, in mm3."""
     return dumps(query_manager.get_volume())
 
 
 def geometry_center_of_gravity() -> str:
-    """Center of gravity of the active part, in meters."""
+    """Center of gravity of the active part, in mm."""
     return dumps(query_manager.get_center_of_gravity())
 
 
@@ -280,7 +280,7 @@ def model_feature_by_index(index: int) -> str:
 
 
 def model_feature_dimensions(name: str) -> str:
-    """Dimensions/parameters of a named feature, in meters."""
+    """Dimensions/parameters of a named feature, in mm."""
     return dumps(query_manager.get_feature_dimensions(feature_name=name))
 
 
@@ -308,7 +308,7 @@ def geometry_face_by_index(index: int) -> str:
 
 
 def geometry_face_area(index: int) -> str:
-    """Area of a face (square meters), by 0-based index."""
+    """Area of a face (mm2), by 0-based index."""
     return dumps(query_manager.get_face_area(face_index=int(index)))
 
 

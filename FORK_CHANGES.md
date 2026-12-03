@@ -22,7 +22,8 @@ ordered list of segments and draws the connected chain in a single call:
 - `{"to": [x, y]}` line; `{"to", "through"}` arc through a point;
   `{"to", "center", "ccw"}` arc about a centre (counter-clockwise by default).
 - `closed` (default true) joins the last point back to the start.
-- `units`: `m` (default, as every other tool) or `mm`.
+- Coordinates are mm (since 2026-12-03, like every other tool; `units` is kept only so
+  that earlier calls still work and accepts `mm` alone).
 - The path is validated completely first: a bad segment draws nothing.
 - A closed loop is turned counter-clockwise (`reversed_to_ccw` in the reply) because a
   cutout from a clockwise loop removed the outside of the profile instead of the inside
@@ -122,3 +123,63 @@ did before the fork). New: `tests/unit/test_profile_path.py`,
 `tests/unit/test_volume_report.py`, `tests/unit/test_call_timeout.py`,
 `tests/unit/test_dead_feature_cleanup.py`; symmetric-cut cases added to the existing cutout,
 extrude and tool-dispatch tests.
+
+## 2026-12-03
+
+### Millimetres everywhere
+
+Every tool argument and every tool and resource reply is now in millimetres (areas mm2,
+volumes mm3, curvature 1/mm, moments of inertia kg.mm2). Before this the server spoke
+metres, with mm only in `draw_profile` and in the `*_mm` reply fields, and wrote STL in
+inches.
+
+How: Solid Edge's API is metres, and the backends and tool functions stay in metres. The
+conversion is one layer, `tools/_units.py`, applied by `register_tool` and
+`register_resource` to everything that is registered:
+
+- **Arguments.** `LENGTH_PARAMS` names, per tool, the parameters that are lengths (273
+  across 68 tools). They are divided by 1000 before the tool runs. The published
+  signature carries the defaults in mm too (`bend_radius` 0.001 is published as 1.0), and
+  a default the caller leaves out is taken from that signature. Every other numeric or
+  list parameter is named in `OTHER_PARAMS`; a test fails if a parameter of any tool is in
+  neither table.
+- **Replies.** Converted by key: `REPLY_KEYS` maps a key to length, area, volume,
+  curvature or inertia, and a container (a bounding box, a point list) converts every
+  float beneath it. Unit vectors and parameter-space values (`normal`, `direction`,
+  `axis`, `up`, `tangent`, ...) are named so that they are skipped, also inside a length
+  container. Only floats are converted, so counts, indices, paging offsets and pixel
+  sizes are untouched. Keys that name their unit (`volume_mm3`, `length_mm`,
+  `value_degrees`, `volume_m3`) are left as they are. `units` labels are rewritten to
+  match (`meters` -> `mm`, `m3` -> `mm3`). A test collects every dict key in the source
+  and fails on one that is neither in `REPLY_KEYS` nor in
+  `tests/unit/reply_keys_reviewed.txt`.
+- **Values whose unit depends on the data.** A variable or dimension reply now always
+  carries `units` (`backends/value_units.py`): a `distance` value is converted to mm,
+  `area` to mm2, `volume` to mm3, and `value_unit` says which; an angle stays radians with
+  `value_degrees` beside it. `manage_variable(action="set")` reads the value in the
+  variable's own unit (mm, mm2, mm3; degrees for an angle). Drawing dimensions, which have
+  no unit type, are classified by `DimensionType`.
+- **Transforms.** A 4x4 matrix (component placement, sketch matrix) gets its translation
+  converted and its rotation left alone, whichever layout it is in.
+- **STL.** `export_file(format="stl")` compares the written mesh with the solid's bounding
+  box to find the unit Solid Edge wrote it in, rescales it to mm when it is not, and
+  replies `units: "mm"` (with `rescaled_from`). Where there is no solid to compare with
+  (an assembly) the file is left and the reply says `units: "unverified"`
+  (`backends/export/_stl_units.py`).
+- **Messages.** Backend error texts that quoted a length in metres quote it in mm.
+
+Not converted, on purpose: angles (degrees), mass (kg), density (kg/m3), material
+properties (SI), raw global-parameter values (`app_config`, `draft_config`), the camera's
+`scale_or_angle`, formula strings (read in the document's units), and whatever
+`diagnose_api` prints from a COM object.
+
+`draw_profile`: mm was already available; it is now the only unit.
+
+Files: `tools/_units.py` (new), `tools/_registry.py`, `backends/value_units.py` (new),
+`backends/export/_stl_units.py` (new), `backends/export/_file_export.py`,
+`backends/query/_variables.py`, `backends/query/_features.py`,
+`backends/export/_drawing.py`, `backends/export/_views.py`, tool docstrings, prompts and
+guides. Tests: `tests/unit/test_units.py`, `tests/unit/reply_keys_reviewed.txt`.
+
+Anyone holding calls written for the metre version must multiply their lengths by 1000:
+the server cannot tell 0.002 mm from 0.002 m.

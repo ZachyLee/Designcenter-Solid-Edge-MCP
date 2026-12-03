@@ -16,7 +16,7 @@ def create_round(
 ) -> dict[str, Any]:
     """Round (fillet) edges of the active solid body.
 
-    radius and radii in meters; all face indices are 0-based.
+    radius and radii in mm; all face indices are 0-based.
     all_edges: radius on every edge. on_face: radius on the edges of
     face_index. blend / surface_blend: radius between face_index1 and
     face_index2. 'variable' (unsupported: Rounds.AddVariable needs a
@@ -55,7 +55,7 @@ def create_chamfer(
 ) -> dict[str, Any]:
     """Chamfer edges of the active solid body.
 
-    Distances in meters; angle in degrees. face_index is 0-based and selects
+    Distances in mm; angle in degrees. face_index is 0-based and selects
     the face whose edges are chamfered (ignored by 'equal', which chamfers all
     edges). distance: equal / on_face / angle. distance1 and distance2:
     unequal / unequal_on_face. angle: 'angle' method only.
@@ -100,7 +100,7 @@ def create_blend(
 ) -> dict[str, Any]:
     """Create a blend (face-to-face fillet).
 
-    Radii in meters; all face indices are 0-based.
+    Radii in mm; all face indices are 0-based.
     basic: radius on face_index. surface: radius (required, must be > 0)
     between face_index1 and face_index2. 'variable' (unsupported:
     Blends.AddVariable needs a VertexArray naming the vertices each radius
@@ -133,7 +133,7 @@ def delete_topology(
 ) -> dict[str, Any]:
     """Remove topology from the body: fill holes, remove blends or faces.
 
-    max_diameter in meters; face indices are 0-based. This deletes geometry.
+    max_diameter in mm; face indices are 0-based. This deletes geometry.
     hole: fills every hole of hole_type up to max_diameter.
     hole_by_face: fills the hole owning face_index.
     blend: removes the blend on face_index.

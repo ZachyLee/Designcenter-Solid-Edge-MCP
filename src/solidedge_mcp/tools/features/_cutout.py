@@ -26,7 +26,7 @@ def create_extruded_cutout(
 ) -> dict[str, Any]:
     """Create an extruded cutout (removes material) from the active sketch.
 
-    distance in meters (finite, multi_body). direction: Normal/Reverse cut ONE
+    distance in mm (finite, multi_body). direction: Normal/Reverse cut ONE
     side of the sketch plane; 'Symmetric' cuts both sides, for 'finite'
     (distance = total depth, centred on the plane) and 'through_all' only.
     from/to_plane_index: required for from_to* methods; 1-based (1=Top/XY,
@@ -115,7 +115,7 @@ def create_normal_cutout(
 ) -> dict[str, Any]:
     """Create a normal cutout (perpendicular to a face) from the active sketch.
 
-    distance in meters (finite). from/to_plane_index: required for from_to;
+    distance in mm (finite). from/to_plane_index: required for from_to;
     1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
     'by_keypoint' (unsupported: needs a KeyPoint or tangent face object this
     server cannot select); use 'finite' or 'through_all'.
@@ -189,7 +189,7 @@ def create_helix_cutout(
 ) -> dict[str, Any]:
     """Create a helical cutout from the active sketch.
 
-    pitch/height in meters. height, revolutions (default height/pitch) and
+    pitch/height in mm. height, revolutions (default height/pitch) and
     direction (hand of helix) apply to finite/sync. from/to_plane_index:
     required for from_to*; 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
     """

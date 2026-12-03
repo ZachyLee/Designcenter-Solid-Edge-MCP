@@ -463,7 +463,7 @@ class SheetMetalMixin:
         this server cannot supply. The call is never made.
         """
         if bend_radius <= 0:
-            return {"error": "bend_radius must be positive (meters)."}
+            return {"error": "bend_radius must be positive."}
         return self._lofted_flange(bend_radius, "lofted_flange_advanced", thickness=thickness)
 
     @verifies_geometry
@@ -873,7 +873,7 @@ class SheetMetalMixin:
         if side is None:
             return {"error": f"Invalid direction: {direction}. Use 'Normal' or 'Reverse'."}
         if depth <= 0:
-            return {"error": "A bead needs a positive depth (its height above the sheet, meters)."}
+            return {"error": "A bead needs a positive depth (its height above the sheet)."}
         bead_width = width if width else 1.5 * depth
         try:
             doc = self.doc_manager.get_active_document()

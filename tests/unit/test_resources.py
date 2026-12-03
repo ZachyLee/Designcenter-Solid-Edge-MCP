@@ -123,13 +123,14 @@ class TestResourceReads:
         assert _read(mcp, "solidedge://model/features") == {"features": [{"name": "Protrusion 1"}]}
 
     def test_template_resource_passes_int_index(self, mcp, managers):
+        # The backend answers in m2; a resource is read in mm2.
         managers["query_manager"].get_face_area.return_value = {"area": 0.01}
-        assert _read(mcp, "solidedge://geometry/face/3/area") == {"area": 0.01}
+        assert _read(mcp, "solidedge://geometry/face/3/area") == {"area": 10000.0}
         managers["query_manager"].get_face_area.assert_called_once_with(face_index=3)
 
     def test_two_parameter_template_passes_both(self, mcp, managers):
         managers["query_manager"].get_edge_info.return_value = {"length": 0.05}
-        assert _read(mcp, "solidedge://geometry/face/2/edge/1") == {"length": 0.05}
+        assert _read(mcp, "solidedge://geometry/face/2/edge/1") == {"length": 50.0}
         managers["query_manager"].get_edge_info.assert_called_once_with(face_index=2, edge_index=1)
 
     def test_float_template_passes_density(self, mcp, managers):
@@ -192,13 +193,25 @@ class TestSpatialContextResource:
     def test_reads_from_the_query_manager(self, mcp, managers):
         payload = {
             "body_count": 1,
-            "bounding_box": {"min": [0, 0, 0], "max": [1, 1, 1], "center": [0.5, 0.5, 0.5]},
+            "bounding_box": {
+                "min": [0.0, 0.0, 0.0],
+                "max": [1.0, 1.0, 1.0],
+                "center": [0.5, 0.5, 0.5],
+            },
             "centered_on_origin": False,
             "active_sketch": None,
-            "plane_axis_map": {"1": {"name": "Top"}},
+            "plane_axis_map": {"1": {"name": "Top", "normal": [0.0, 0.0, 1.0]}},
         }
         managers["query_manager"].get_spatial_context.return_value = payload
-        assert _read(mcp, "solidedge://spatial-context") == payload
+        read = _read(mcp, "solidedge://spatial-context")
+        # Metres in, millimetres out; the plane normals are not lengths.
+        assert read["bounding_box"] == {
+            "min": [0.0, 0.0, 0.0],
+            "max": [1000.0, 1000.0, 1000.0],
+            "center": [500.0, 500.0, 500.0],
+        }
+        assert read["plane_axis_map"] == {"1": {"name": "Top", "normal": [0.0, 0.0, 1.0]}}
+        assert read["body_count"] == 1
         managers["query_manager"].get_spatial_context.assert_called_once_with()
 
 

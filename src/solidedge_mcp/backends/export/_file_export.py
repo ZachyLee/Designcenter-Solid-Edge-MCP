@@ -8,6 +8,8 @@ from solidedge_mcp.backends.errors import error_result
 
 from ..logging import get_logger
 from ..validation import guard_overwrite
+from ..volume_report import active_body_box
+from ._stl_units import stl_to_millimetres
 
 _logger = get_logger(__name__)
 
@@ -101,11 +103,16 @@ class FileExportMixin:
                     "path": file_path,
                 }
 
+            # Solid Edge writes the file in the unit of its STL export options
+            # (inches by default); the file is checked against the solid and
+            # converted, so that what is handed over is always millimetres.
+            units = stl_to_millimetres(file_path, active_body_box())
             return {
                 "status": "exported",
                 "format": "STL",
                 "path": file_path,
                 "quality": quality,
+                **units,
                 "size_bytes": os.path.getsize(file_path),
             }
         except Exception as e:

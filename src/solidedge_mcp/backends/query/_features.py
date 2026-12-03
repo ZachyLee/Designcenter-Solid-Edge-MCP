@@ -10,6 +10,7 @@ from ..comutil import com_get, describe_feature_type
 from ..constants import DirectionConstants, FeatureStatusConstants, OffsetSideConstants
 from ..features._base import feature_index_of
 from ..logging import get_logger
+from ..value_units import dimension_units
 from ._base import all_faces, body_of, dispatch_array
 
 _logger = get_logger(__name__)
@@ -462,6 +463,7 @@ class FeatureQueryMixin:
                                         dim_info["name"] = dim.Name
                                     with contextlib.suppress(Exception):
                                         dim_info["value"] = dim.Value
+                                        dim_info.update(dimension_units(dim))
                                     with contextlib.suppress(Exception):
                                         dim_info["formula"] = dim.Formula
                                     dimensions.append(dim_info)

@@ -77,7 +77,8 @@ Restart the client, then ask it to connect to Solid Edge.
 
 The server publishes these in its MCP `instructions` and in two resources, `solidedge://guide/workflows` and `solidedge://guide/conventions`:
 
-- Lengths in **meters**, angles in **degrees**
+- Lengths in **millimetres** (areas mm2, volumes mm3), angles in **degrees**. Solid Edge
+  and the backends work in metres; `tools/_units.py` converts at the tool boundary
 - Reference planes are **1-based**: 1=Top (XY), 2=Right (YZ), 3=Front (XZ)
 - Faces, edges, features, components are **0-based**
 - Every result is a dict; `{"error": ...}` means failure. COM failures carry `hresult`.

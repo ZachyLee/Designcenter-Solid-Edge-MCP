@@ -4,6 +4,8 @@ Every registration goes through here so that:
 
 * the callable is marshalled onto the single COM worker thread
   (:mod:`solidedge_mcp.backends.com_thread`);
+* lengths cross the MCP boundary in millimetres while the tool and backend
+  code stays in metres (:mod:`solidedge_mcp.tools._units`);
 * MCP tool annotations (``readOnlyHint`` / ``destructiveHint`` /
   ``idempotentHint``) are always set, so clients can gate destructive tools;
 * tags are applied consistently, so a client can include or exclude whole
@@ -25,6 +27,8 @@ from solidedge_mcp.backends.volume_report import (
     annotate_box,
     annotate_volume,
 )
+
+from ._units import in_millimetres, resource_in_millimetres
 
 JSON_MIME = "application/json"
 
@@ -107,10 +111,14 @@ def register_tool(
     ``volume_change_mm3`` (see :mod:`solidedge_mcp.backends.volume_report`):
     ``add`` / ``remove`` also warn when the change goes the other way,
     ``change`` warns only when nothing changed, ``report`` never warns.
+
+    Every tool is published in millimetres: ``in_millimetres`` converts its
+    length arguments to the metres ``fn`` is written in, and the lengths in
+    its reply back.
     """
     if volume is not None:
         fn = _reports_volume(fn, volume)
-    guarded = _never_raises(fn)
+    guarded = _never_raises(in_millimetres(fn))
     return mcp.tool(
         on_com_thread(guarded) if com else guarded,
         tags=tags,
@@ -128,5 +136,10 @@ def register_resource(
     tags: set[str] | None = None,
     mime_type: str = JSON_MIME,
 ) -> Any:
-    """Register ``fn`` as an MCP resource (or template), run on the COM thread."""
-    return mcp.resource(uri, mime_type=mime_type, tags=tags)(on_com_thread(fn))
+    """Register ``fn`` as an MCP resource (or template), run on the COM thread.
+
+    Its JSON reply is converted to millimetres like a tool's.
+    """
+    return mcp.resource(uri, mime_type=mime_type, tags=tags)(
+        on_com_thread(resource_in_millimetres(fn))
+    )

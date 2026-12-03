@@ -117,7 +117,7 @@ def add_drawing_view(
     source_view_index: int = 0,
     section_type: int = 0,
 ) -> dict[str, Any]:
-    """Add a drawing view to the active draft. Positions/radii in meters.
+    """Add a drawing view to the active draft. Positions/radii in mm.
 
     x,y place the view on the sheet. part/sheet_metal/weldment and
     assembly/assembly_ex/with_config:
@@ -209,7 +209,7 @@ def manage_drawing_view(
     align: bool = True,
     force_update: bool = True,
 ) -> dict[str, Any]:
-    """Manage an existing drawing view (0-based view_index). Meters.
+    """Manage an existing drawing view (0-based view_index). Lengths in mm.
 
     show_tangent_edges/show_hidden_edges: show. set_scale: scale.
     move: x,y. set_display_mode: mode. set_orientation: orientation.
@@ -271,9 +271,9 @@ def add_annotation(
     leader_x: float | None = None,
     leader_y: float | None = None,
 ) -> dict[str, Any]:
-    """Add a text annotation to the active draft. Meters.
+    """Add a text annotation to the active draft. Lengths in mm.
 
-    text_box/note: x,y + text + height, the box height in meters, which
+    text_box/note: x,y + text + height, the box height in mm, which
     Solid Edge clamps upward to fit the text (the result reports what it
     actually holds, not what you asked for).
     leader: line (x1,y1)-(x2,y2) + text.
@@ -322,7 +322,7 @@ def add_dimension_annotation(
     origin_x: float = 0.0,
     origin_y: float = 0.0,
 ) -> dict[str, Any]:
-    """Add a dimension annotation to the active draft. All coordinates in meters.
+    """Add a dimension annotation to the active draft. All coordinates in mm.
 
     Solid Edge dimensions attach to a drawing element, so each coordinate is
     resolved to the nearest element on the sheet, the way a mouse pick would.
@@ -399,7 +399,7 @@ def add_symbol_annotation(
     weld_type: Literal["fillet", "groove", "plug", "spot", "seam"] = "fillet",
     tolerance_text: str = "",
 ) -> dict[str, Any]:
-    """Add a symbol annotation to the active draft. Positions in meters.
+    """Add a symbol annotation to the active draft. Positions in mm.
 
     center_mark: x,y. centerline: (x1,y1)-(x2,y2).
     surface_finish: x,y + symbol_type. weld_symbol: x,y + weld_type.
@@ -436,7 +436,7 @@ def add_2d_dimension(
     object_index: int = 0,
     object_type: Literal["circle", "arc"] = "circle",
 ) -> dict[str, Any]:
-    """Add a 2D dimension on the active draft sheet. Meters, in sheet space.
+    """Add a 2D dimension on the active draft sheet. Lengths in mm, in sheet space.
 
     distance: (x1,y1)-(x2,y2). Each end attaches to the nearest element.
     angle: a point on each of two lines, (x1,y1) and (x3,y3); (x2,y2) is the
@@ -494,7 +494,7 @@ def camera_control(
     Front and Right; Bottom, Back and Left report unsupported, so reach them
     by applying the opposite view and rotating 180 degrees.
     rotate: angle in DEGREES about the axis (axis_x,axis_y,axis_z) through
-    center_x/y/z (meters). pan: dx,dy pixels. zoom: factor >1 zooms in,
+    center_x/y/z (mm). pan: dx,dy pixels. zoom: factor >1 zooms in,
     <1 zooms out. begin_dynamics/end_dynamics bracket a burst of calls.
     """
     match action:
@@ -547,7 +547,7 @@ def set_camera(
     perspective: bool = False,
     scale_or_angle: float = 1.0,
 ) -> dict[str, Any]:
-    """Set the 3D camera eye, target, up vector, and projection. Meters.
+    """Set the 3D camera eye, target, up vector, and projection. Lengths in mm.
 
     scale_or_angle is the orthographic view scale when perspective=False, or
     the perspective field-of-view angle in RADIANS when perspective=True.
@@ -595,8 +595,8 @@ def display_control(
     """Control display settings and coordinate transforms.
 
     set_mode: mode. set_background: RGB 0-255.
-    model_to_screen: model x,y,z (meters) -> pixels.
-    screen_to_model: screen_x/screen_y pixels -> model meters.
+    model_to_screen: model x,y,z (mm) -> pixels.
+    screen_to_model: screen_x/screen_y pixels -> model mm.
     set_texture: 0-based face_index + texture_name.
     """
     match action:
@@ -675,7 +675,7 @@ def print_control(
     """Control printing for the active draft.
 
     print: copies + all_sheets. set_printer: printer_name.
-    set_paper_size: width/height in meters + orientation.
+    set_paper_size: width/height in mm + orientation.
     print_full: full DraftPrintUtility control - printer_name, num_copies,
     print_orientation/paper_size/print_range (raw COM ints), scale,
     print_to_file + output_file_name, sheets (e.g. '1-3'), color_as_black,
@@ -774,7 +774,7 @@ def draw_sheet_geometry(
     center_y: float = 0.0,
     radius: float = 0.0,
 ) -> dict[str, Any]:
-    """Draw 2D geometry on the active draft sheet. Meters, in sheet space.
+    """Draw 2D geometry on the active draft sheet. Lengths in mm, in sheet space.
 
     Draft annotation geometry, not a part sketch: use manage_sketch and draw
     for those. Read it back with query_sheet(type='lines2d'|'circles2d'|
@@ -815,7 +815,7 @@ def manage_annotation_data(
 ) -> dict[str, Any]:
     """Manage sheet symbols and PMI annotation data.
 
-    add_symbol: symbol file_path placed at x,y (meters) with insertion_type
+    add_symbol: symbol file_path placed at x,y (mm) with insertion_type
     (raw SymbolInsertTypeConstants int).
     set_pmi_visibility: show (all PMI) + show_dimensions + show_annotations.
     """
@@ -859,7 +859,7 @@ def add_smart_frame(
     left: float = 0.0,
     right: float = 0.0,
 ) -> dict[str, Any]:
-    """Add a smart frame (title block/border) to the sheet. Meters.
+    """Add a smart frame (title block/border) to the sheet. Lengths in mm.
 
     two_point: corners (x1,y1)-(x2,y2). by_origin: origin x,y + the
     top/bottom/left/right margins. style_name selects the frame style.
@@ -890,7 +890,7 @@ def draft_config(
     """Manage draft document configuration.
 
     get_global/set_global: parameter is a raw DraftGlobalConstants int;
-    set_global also takes value. set_origin: symbol file origin x,y in meters.
+    set_global also takes value. set_origin: symbol file origin x,y in mm.
     """
     match action:
         case "get_global":
@@ -920,7 +920,7 @@ def create_table(
 ) -> dict[str, Any]:
     """Create a table on the active draft sheet.
 
-    parts_list: placed at x,y (meters); auto_balloon also balloons the views.
+    parts_list: placed at x,y (mm); auto_balloon also balloons the views.
     bend: 0-based view_index of a flat-pattern view + optional saved_settings
     name (needs a sheet metal model).
     """

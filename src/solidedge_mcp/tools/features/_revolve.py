@@ -23,7 +23,7 @@ def create_revolve(
 ) -> dict[str, Any]:
     """Create a revolved protrusion around the sketch's revolve axis.
 
-    angle in degrees (used by all but by_keypoint*). wall_thickness in meters
+    angle in degrees (used by all but by_keypoint*). wall_thickness in mm
     (thin_wall). The revolve axis always comes from the sketch: set it with
     manage_sketch(action='set_axis') before closing. 'by_keypoint' and
     'by_keypoint_sync' are unsupported (they
