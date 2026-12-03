@@ -25,6 +25,10 @@ open a document. Solid features need a closed sketch: create_sketch ->
 draw_* -> close_sketch -> create_extrude / create_revolve / ... The closed
 profile is consumed by the next feature call.
 
+Draw an outline of lines and arcs with ONE draw_profile call rather than one
+draw call per element. Feature replies carry volume_mm3 and volume_change_mm3:
+read them, and treat a volume_warning as a failed step.
+
 Read model state through solidedge:// resources (feature list, mass
 properties, document info) instead of tools where one exists. Read
 solidedge://guide/workflows for step-by-step recipes and
@@ -46,6 +50,18 @@ All lengths in meters, angles in degrees. Plane indices 1-based
 6. create_extrude(method="finite", distance=0.05)
 7. manage_document(action="save", file_path="C:/temp/box.par")
 8. export_file(format="step", file_path="C:/temp/box.step")
+
+## Outline of lines and arcs in one call (plate 40 x 20 mm, arched top)
+1. manage_sketch(action="create", plane="Top")
+2. draw_profile(start=[0, 0], units="mm", segments=[
+     {"to": [40, 0]}, {"to": [40, 20]},
+     {"to": [0, 20], "through": [20, 30]}])
+   closed=true joins back to start. The loop is drawn counter-clockwise
+   whatever order it was given in, so a cutout removes the inside.
+3. manage_sketch(action="close")
+4. create_extrude(method="finite", distance=0.002)
+   -> volume_mm3 and volume_change_mm3 in the reply; a volume_warning means
+   the feature did not do what its kind of feature should.
 
 ## Revolved part
 1-2 as above, then create_sketch(plane="Front")
@@ -93,7 +109,13 @@ CONVENTIONS_GUIDE = """\
 
 ## Sketch and feature lifecycle
 - create_sketch opens a profile on a plane and makes it active.
-- draw_* tools add 2D geometry to the active profile.
+- draw_* tools add 2D geometry to the active profile. draw_profile adds a
+  whole connected outline (lines and arcs) in one call, accepts mm, and turns
+  a closed loop counter-clockwise.
+- Feature tools that change the solid report volume_mm3 and
+  volume_change_mm3, with a volume_warning when the change contradicts the
+  feature (nothing changed, a cutout added material, a cutout removed more
+  than half the body).
 - close_sketch validates the profile (must be closed for solids) and queues
   it for the next feature. Do not call close_sketch twice.
 - Solid features consume the queued profile. Loft/sweep consume several.

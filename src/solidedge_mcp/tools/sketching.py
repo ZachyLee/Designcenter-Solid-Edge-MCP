@@ -415,11 +415,40 @@ def draw_3d_line(
     return sketch_manager.draw_line_3d(x1, y1, z1, x2, y2, z2, new_sketch=new_sketch)
 
 
+# === draw_profile ===
+
+
+def draw_profile(
+    start: list[float],
+    segments: list[dict[str, Any]],
+    closed: bool = True,
+    units: Literal["m", "mm"] = "m",
+    winding: Literal["ccw", "as_given"] = "ccw",
+) -> dict[str, Any]:
+    """Draw a whole connected outline in the active sketch in ONE call.
+
+    start: [x, y]. segments continue from the previous end point, in order:
+    {"to":[x,y]} line; {"to":[x,y],"through":[x,y]} arc through a point on it;
+    {"to":[x,y],"center":[x,y],"ccw":true} arc about a centre (ccw default).
+    closed=true joins the last point back to start. units: 'm' (default, as
+    every other tool) or 'mm'. Validated completely before drawing: a bad
+    segment draws nothing. A closed loop is made counter-clockwise (reported
+    as reversed_to_ccw) so a cutout removes the inside; winding='as_given'
+    keeps the order. Replies with element counts and enclosed_area_mm2.
+    Example: start=[0,0], units='mm', segments=[{"to":[40,0]},{"to":[40,20]},
+    {"to":[0,20],"through":[20,30]}] is a 40x20 box with an arched top.
+    """
+    return sketch_manager.draw_profile(
+        start=start, segments=segments, closed=closed, units=units, winding=winding
+    )
+
+
 def register(mcp: Any) -> None:
     """Register sketching tools with the MCP server."""
     tags = {"sketch"}
     register_tool(mcp, manage_sketch, tags=tags)
     register_tool(mcp, draw, tags=tags)
+    register_tool(mcp, draw_profile, tags=tags)
     register_tool(mcp, sketch_modify, tags=tags)
     register_tool(mcp, sketch_advanced_modify, tags=tags, destructive=True)
     register_tool(mcp, sketch_constraint, tags=tags)

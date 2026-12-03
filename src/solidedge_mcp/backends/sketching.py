@@ -14,6 +14,7 @@ from .comutil import com_get
 from .constants import FaceQueryConstants, ProfileValidationConstants
 from .features._base import verifies_collection_growth
 from .logging import get_logger
+from .profile_path import ProfileError, plan_profile, reverse, signed_area
 
 _logger = get_logger(__name__)
 
@@ -646,6 +647,110 @@ class SketchManager:
                 "end": [end_x, end_y],
                 "method": "start_along_end",
             }
+        except Exception as e:
+            return error_result(e)
+
+    def draw_profile(
+        self,
+        start: Any,
+        segments: Any,
+        closed: bool = True,
+        units: str = "m",
+        winding: str = "ccw",
+    ) -> dict[str, Any]:
+        """
+        Draw a whole connected outline (lines and arcs) in the active sketch.
+
+        The path is validated completely before anything is drawn, so a bad
+        segment leaves the sketch untouched. Every element starts exactly where
+        the previous one ended. A closed loop is turned counter-clockwise
+        unless ``winding='as_given'``: a cutout made from a clockwise loop has
+        removed the outside of the profile instead of the inside (Solid Edge
+        2026), and a protrusion does not care either way.
+
+        Args:
+            start: [x, y] where the path begins.
+            segments: ordered list of {"to": [x, y]} lines,
+                {"to": ..., "through": [x, y]} arcs through a point, or
+                {"to": ..., "center": [x, y], "ccw": bool} arcs about a centre.
+            closed: join the last point back to ``start`` with a line if needed.
+            units: 'm' (as every other tool) or 'mm'.
+            winding: 'ccw' (default) or 'as_given'.
+
+        Returns:
+            Dict with the number of elements drawn, the winding, whether the
+            path was reversed, and the enclosed area in mm2.
+        """
+        try:
+            if not self.active_profile:
+                return {"error": "No active sketch. Call create_sketch() first"}
+            if units not in ("m", "mm"):
+                return {"error": f"units must be 'm' or 'mm', got {units!r}"}
+            if winding not in ("ccw", "as_given"):
+                return {"error": f"winding must be 'ccw' or 'as_given', got {winding!r}"}
+
+            try:
+                plan = plan_profile(
+                    start, segments, closed=closed, scale=0.001 if units == "mm" else 1.0
+                )
+            except ProfileError as e:
+                return {"error": f"Nothing was drawn: {e}"}
+
+            area: float | None = None
+            reversed_to_ccw = False
+            if closed:
+                area = signed_area(plan)
+                if winding == "ccw" and area < 0:
+                    plan = reverse(plan)
+                    area = -area
+                    reversed_to_ccw = True
+
+            lines = self.active_profile.Lines2d
+            arcs = self.active_profile.Arcs2d
+            drawn = 0
+            for prim in plan:
+                try:
+                    if prim.kind == "line":
+                        lines.AddBy2Points(prim.start[0], prim.start[1], prim.end[0], prim.end[1])
+                    else:
+                        along = prim.along or prim.end
+                        arcs.AddByStartAlongEnd(
+                            prim.start[0],
+                            prim.start[1],
+                            along[0],
+                            along[1],
+                            prim.end[0],
+                            prim.end[1],
+                        )
+                except Exception as e:
+                    return error_result(
+                        e,
+                        context=f"draw_profile stopped at element {drawn + 1} of {len(plan)}",
+                        elements_drawn=drawn,
+                    )
+                drawn += 1
+
+            arc_count = sum(1 for prim in plan if prim.kind == "arc")
+            result: dict[str, Any] = {
+                "status": "created",
+                "type": "profile",
+                "elements": drawn,
+                "lines": drawn - arc_count,
+                "arcs": arc_count,
+                "closed": closed,
+                "start": [plan[0].start[0], plan[0].start[1]],
+                "end": [plan[-1].end[0], plan[-1].end[1]],
+            }
+            if area is not None:
+                result["winding"] = "ccw" if area > 0 else "cw"
+                result["reversed_to_ccw"] = reversed_to_ccw
+                result["enclosed_area_mm2"] = round(abs(area) * 1e6, 6)
+                if area < 0:
+                    result["note"] = (
+                        "Clockwise loop kept as given: a cutout from it may remove "
+                        "the outside of the profile instead of the inside."
+                    )
+            return result
         except Exception as e:
             return error_result(e)
 
