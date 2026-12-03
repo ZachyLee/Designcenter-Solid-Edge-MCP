@@ -25,7 +25,7 @@ def create_server() -> FastMCP:
         "Solid Edge MCP Server",
         instructions=SERVER_INSTRUCTIONS,
         version=_package_version(),
-        website_url="https://github.com/tylerwagler/SolidEdge-MCP",
+        website_url="https://github.com/ZachyLee/Designcenter-Solid-Edge-MCP",
     )
     register_tools(server)
     return server

@@ -2,7 +2,20 @@
 
 AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotocol.io). Create, analyze, modify, and export Solid Edge models from Claude or any MCP client.
 
-**119 tools** · **53 resources + 2 guides** · **4 prompts** · Windows only (COM automation) · MIT
+> **This is a fork** of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEdge-MCP) at commit `49384d0` (0.1.0rc1), MIT licensed like the original. [`FORK_CHANGES.md`](FORK_CHANGES.md) describes what it changes:
+>
+> - **Millimetres** instead of metres in every tool argument and every reply (areas mm2, volumes mm3); STL export is converted to mm. Calls written for the original must multiply their lengths by 1000.
+> - `draw_profile`: a whole sketch outline of lines and arcs in one call.
+> - Every feature reply carries the body volume, its change and the bounding box, with a warning when the change contradicts the feature.
+> - `direction="Symmetric"` for extruded cutouts.
+> - A time limit on every call, and `manage_dialog` to answer the Solid Edge dialog a call is stuck behind.
+> - A feature call that builds nothing no longer leaves a dead feature in the tree.
+>
+> Verified live on Solid Edge 2026 (226.00.10.03) for part modelling: sketches, extrusions, cutouts, reference planes, rounds, holes, variables, queries and STL export. The assembly, draft and sheet metal tools have not been exercised since the change to millimetres.
+>
+> This is an independent, unofficial project. It is not a Siemens product and is not supported by Siemens. Solid Edge and Designcenter are trademarks of Siemens.
+
+**121 tools** · **53 resources + 2 guides** · **4 prompts** · Windows only (COM automation) · MIT
 
 ## What it does
 
@@ -16,6 +29,8 @@ AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotoco
 - **Export**: STEP, STL, IGES, JT, Parasolid, PDF, DXF, images
 
 ## How much of it works
+
+The figures in this section are the upstream author's, measured before the fork; the live sweep covers the 119 tools the original had.
 
 Every number here is measured, and [`reference/VERIFICATION_STATUS.md`](reference/VERIFICATION_STATUS.md) carries the commands that regenerate it.
 
@@ -33,8 +48,8 @@ Every number here is measured, and [`reference/VERIFICATION_STATUS.md`](referenc
 ## Install
 
 ```bash
-git clone https://github.com/tylerwagler/SolidEdge-MCP
-cd SolidEdge-MCP
+git clone https://github.com/ZachyLee/Designcenter-Solid-Edge-MCP
+cd Designcenter-Solid-Edge-MCP
 uv sync --all-extras
 ```
 

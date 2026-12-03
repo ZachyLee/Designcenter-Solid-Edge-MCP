@@ -25,8 +25,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tylerwagler/SolidEdge-MCP"
-Issues = "https://github.com/tylerwagler/SolidEdge-MCP/issues"
+Homepage = "https://github.com/ZachyLee/Designcenter-Solid-Edge-MCP"
+Issues = "https://github.com/ZachyLee/Designcenter-Solid-Edge-MCP/issues"
 
 [project.optional-dependencies]
 dev = [
