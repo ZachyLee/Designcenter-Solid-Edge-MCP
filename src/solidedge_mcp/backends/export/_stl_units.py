@@ -69,7 +69,7 @@ def _ascii_points(data: bytes) -> Any:
             yield float(match.group(2)), float(match.group(3)), float(match.group(4))
 
 
-def _binary_corners(data: bytes, count: int) -> array:
+def _binary_corners(data: bytes, count: int) -> array[float]:
     """The 9 corner floats of every triangle, in one flat array.
 
     Slicing and ``array`` keep the work in C: a per-triangle ``struct`` loop
