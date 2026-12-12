@@ -12,6 +12,7 @@ from solidedge_mcp.backends.volume_report import (
     active_body_volume,
     annotate_box,
     annotate_volume,
+    assembly_box,
 )
 from solidedge_mcp.tools import _registry
 
@@ -184,6 +185,38 @@ class TestActiveBodyBox:
     def test_a_mocked_document_is_not_measured(self):
         with _with_document(MagicMock()):
             assert active_body_box() is None
+
+
+class _RangeOccurrence:
+    def __init__(self, low, high):
+        self._box = (tuple(low), tuple(high))
+
+    def GetRangeBox(self, low, high):  # noqa: N802 - COM member name
+        return self._box
+
+
+class _AssemblyDoc:
+    def __init__(self, boxes):
+        occurrences = MagicMock()
+        occurrences.Count = len(boxes)
+        occurrences.Item.side_effect = lambda index: _RangeOccurrence(*boxes[index - 1])
+        self.Occurrences = occurrences
+
+
+class TestAssemblyBox:
+    def test_the_components_are_merged(self):
+        frame = ((-2.0, -8.2, -1.0), (2.0, 1.6, 3.6))
+        arm = ((0.0, 0.0, 0.0), (1.0, 1.7, 1.0))
+        with _with_document(_AssemblyDoc([frame, arm])):
+            assert assembly_box() == ((-2.0, -8.2, -1.0), (2.0, 1.7, 3.6))
+
+    def test_no_components_is_none(self):
+        with _with_document(_AssemblyDoc([])):
+            assert assembly_box() is None
+
+    def test_a_part_is_none(self):
+        with _with_document(_BoxDoc([PLATE])):
+            assert assembly_box() is None
 
 
 class TestAnnotateBox:

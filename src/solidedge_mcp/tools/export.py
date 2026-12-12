@@ -550,7 +550,7 @@ def set_camera(
     """Set the 3D camera eye, target, up vector, and projection. Lengths in mm.
 
     scale_or_angle is the orthographic view scale when perspective=False, or
-    the perspective field-of-view angle in RADIANS when perspective=True.
+    the perspective field-of-view angle in DEGREES when perspective=True.
     """
     return view_manager.set_camera(
         eye_x=eye_x,

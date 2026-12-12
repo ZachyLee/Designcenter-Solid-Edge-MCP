@@ -10,6 +10,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from . import placement_undo as _placement_undo
 from .comutil import com_get
 from .constants import DocumentTypeConstants
 from .features._base import verifies_collection_growth
@@ -17,6 +18,11 @@ from .logging import get_logger
 from .validation import guard_overwrite
 
 _logger = get_logger(__name__)
+
+_ASSEMBLIES = (
+    DocumentTypeConstants.igAssemblyDocument,
+    DocumentTypeConstants.igWeldmentAssemblyDocument,
+)
 
 
 def _missing_template(template: str) -> dict[str, Any]:
@@ -271,6 +277,7 @@ class DocumentManager:
             # blocks every later COM call until somebody clicks it. Saying
             # which is meant costs nothing and cannot be missed.
             self.active_document.Close(bool(save))
+            _placement_undo.forget(self.active_document)
             self.active_document = None
 
             # Clear sketch state since the document is gone
@@ -371,11 +378,16 @@ class DocumentManager:
         """
         Undo the last operation on the active document.
 
+        An assembly has no ``Undo``: there the last component move or turn
+        made through this server is undone (see ``placement_undo``).
+
         Returns:
             Dict with undo status
         """
         try:
             doc = self.get_active_document()
+            if com_get(doc, "Type", None) in _ASSEMBLIES:
+                return _placement_undo.undo(doc)
             doc.Undo()
             return {"status": "undone"}
         except Exception as e:
@@ -390,6 +402,8 @@ class DocumentManager:
         """
         try:
             doc = self.get_active_document()
+            if com_get(doc, "Type", None) in _ASSEMBLIES:
+                return _placement_undo.redo(doc)
             doc.Redo()
             return {"status": "redone"}
         except Exception as e:
@@ -637,6 +651,7 @@ class DocumentManager:
                     app.DisplayAlerts = True
 
             self.active_document = None
+            _placement_undo.forget()
 
             result = {"status": "closed_all", "closed": closed, "total": count}
             if errors:
