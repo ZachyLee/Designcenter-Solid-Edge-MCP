@@ -464,9 +464,8 @@ class FeatureManagerBase:
             names = [entry.get("name") for entry in self._enumerate_features(doc)]
         except Exception:
             return None
-        if not all(isinstance(name, str) for name in names):
-            return None
-        return names
+        strings = [name for name in names if isinstance(name, str)]
+        return strings if len(strings) == len(names) else None
 
     def _delete_features_added_since(self, names_before: list[str] | None) -> list[str]:
         """Delete the features that are in the tree now but were not before.

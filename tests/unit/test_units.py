@@ -573,7 +573,7 @@ class TestStlUnits:
         lines.append("endsolid part")
         path.write_text("\r\n".join(lines) + "\r\n")
         assert _stl_units.stl_to_millimetres(str(path), SOLID)["rescaled_from"] == "inch"
-        text = path.read_text(newline="")
+        text = path.read_bytes().decode()  # read_text(newline=...) needs Python 3.13
         assert text.count("\r\n") == len(lines)
         assert "facet normal 0 0 1" in text
         assert _stl_units.stl_extents(str(path))[1] == pytest.approx((50.8, 12.5, 50.9))
@@ -592,6 +592,12 @@ class TestStlUnits:
         reply = _stl_units.stl_to_millimetres(str(path), None)
         assert reply["units"] == "unverified"
         assert "units_warning" in reply
+
+    def test_an_assembly_mesh_short_on_a_smaller_axis_still_matches(self):
+        # The Straight Brake sample on Solid Edge 2026: inches, 15 % short in Z.
+        mesh = ((0.0, 0.0, 0.0), (157.485, 391.072, 155.191))
+        solid = ((-2.00108, -8.2575, -1.01165), (2.00108, 1.69534, 3.6011))
+        assert _stl_units.detect_unit(mesh, solid) == "inch"
 
     def test_a_coarse_mesh_of_a_round_part_still_matches(self):
         # A faceted cylinder is slightly smaller than the solid's box.

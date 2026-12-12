@@ -87,6 +87,38 @@ def active_body_box() -> Box | None:
     return (low[0], low[1], low[2]), (high[0], high[1], high[2])
 
 
+def assembly_box() -> Box | None:
+    """Bounding box of the active assembly's components, in metres, or None.
+
+    ``Occurrence.GetRangeBox`` takes two [in, out] buffers like
+    ``Body.GetRange``; without them it fails with "Type mismatch" (seen on
+    Solid Edge 2026). Not an assembly, or no components, is None.
+    """
+    try:
+        from solidedge_mcp.managers import doc_manager
+
+        doc = doc_manager.get_active_document()
+    except Exception:
+        return None
+    if type(doc).__module__.startswith("unittest.mock"):
+        return None
+    try:
+        occurrences = doc.Occurrences
+        count = occurrences.Count
+        if type(count) is not int or count < 1:
+            return None
+        low = [float("inf")] * 3
+        high = [float("-inf")] * 3
+        for index in range(1, count + 1):
+            box = occurrences.Item(index).GetRangeBox([0.0] * 3, [0.0] * 3)
+            for axis in range(3):
+                low[axis] = min(low[axis], float(box[0][axis]))
+                high[axis] = max(high[axis], float(box[1][axis]))
+    except Exception:
+        return None
+    return (low[0], low[1], low[2]), (high[0], high[1], high[2])
+
+
 def _box_mm(box: Box) -> list[list[float]]:
     return [[round(value * 1000.0, 4) for value in corner] for corner in box]
 

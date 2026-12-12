@@ -5,6 +5,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import placement_undo as _placement_undo
 from ..logging import get_logger
 
 _logger = get_logger(__name__)
@@ -44,6 +45,7 @@ class TransformsMixin:
                 current[13] = y
                 current[14] = z
                 # PutMatrix(Matrix as SAFEARRAY(VT_R8)*, Replace as VT_BOOL)
+                _placement_undo.remember(doc, occurrence)
                 occurrence.PutMatrix(current, True)
                 return {
                     "status": "position_updated",
@@ -94,6 +96,7 @@ class TransformsMixin:
                 }
 
             occurrence = occurrences.Item(component_index + 1)
+            _placement_undo.remember(doc, occurrence)
             occurrence.Move(dx, dy, dz)
 
             return {"status": "moved", "component_index": component_index, "delta": [dx, dy, dz]}
@@ -148,6 +151,7 @@ class TransformsMixin:
 
             occurrence = occurrences.Item(component_index + 1)
             angle_rad = math.radians(angle)
+            _placement_undo.remember(doc, occurrence)
             occurrence.Rotate(axis_x1, axis_y1, axis_z1, axis_x2, axis_y2, axis_z2, angle_rad)
 
             return {
@@ -211,6 +215,7 @@ class TransformsMixin:
             ax_rad = math.radians(angle_x)
             ay_rad = math.radians(angle_y)
             az_rad = math.radians(angle_z)
+            _placement_undo.remember(doc, occurrence)
             occurrence.PutTransform(origin_x, origin_y, origin_z, ax_rad, ay_rad, az_rad)
 
             return {
@@ -258,6 +263,7 @@ class TransformsMixin:
                 }
 
             occurrence = occurrences.Item(component_index + 1)
+            _placement_undo.remember(doc, occurrence)
             occurrence.PutOrigin(x, y, z)
 
             return {"status": "updated", "component_index": component_index, "origin": [x, y, z]}
@@ -350,6 +356,7 @@ class TransformsMixin:
             rx_rad = math.radians(rx)
             ry_rad = math.radians(ry)
             rz_rad = math.radians(rz)
+            _placement_undo.remember(doc, occurrence)
             occurrence.PutTransform(x, y, z, rx_rad, ry_rad, rz_rad)
 
             return {
@@ -390,6 +397,7 @@ class TransformsMixin:
             if err:
                 return err
 
+            _placement_undo.remember(doc, occurrence)
             occurrence.PutOrigin(x, y, z)
 
             return {

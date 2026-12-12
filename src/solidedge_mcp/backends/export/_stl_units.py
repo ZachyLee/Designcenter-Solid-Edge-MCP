@@ -4,9 +4,10 @@ An STL file carries no unit. Solid Edge writes it in whatever its STL export
 options say, which is inches on a default installation, and a slicer reads the
 numbers as millimetres: the part arrives 25.4 times too small. The export
 options live in a dialog, not in the automation API, so instead of trusting a
-setting this compares the file with the model: the solid's bounding box is
-known in metres, and the ratio between it and the mesh's extents says which
-unit the file is in. A file that is not millimetres is rescaled in place.
+setting this compares the file with the model: the solid's bounding box (or
+an assembly's, from its components) is known in metres, and the ratio between
+it and the mesh's extents says which unit the file is in. A file that is not
+millimetres is rescaled in place.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from __future__ import annotations
 import os
 import re
 import struct
+import sys
+from array import array
 from typing import Any
 
 Box = tuple[tuple[float, float, float], tuple[float, float, float]]
@@ -26,9 +29,9 @@ _UNITS_PER_METRE: dict[str, float] = {
     "inch": 1.0 / 0.0254,
     "ft": 1.0 / 0.3048,
 }
-#: How far a mesh extent may sit from the solid's, as a fraction of the
-#: largest extent. The candidate units differ by a factor of 2.5 or more.
-_TOLERANCE = 0.02
+#: How far the mesh may sit from the model along the model's largest axis, as
+#: a fraction of it. The candidate units differ by a factor of 2.5 or more.
+_TOLERANCE = 0.1
 
 _HEADER = 80
 _TRIANGLE = struct.Struct("<12fH")
@@ -59,13 +62,6 @@ def _extents(points: Any) -> Box | None:
     return (low[0], low[1], low[2]), (high[0], high[1], high[2])
 
 
-def _binary_points(data: bytes) -> Any:
-    for record in _TRIANGLE.iter_unpack(data[_HEADER + 4 :]):
-        yield record[3:6]
-        yield record[6:9]
-        yield record[9:12]
-
-
 def _ascii_points(data: bytes) -> Any:
     for line in data.splitlines():
         match = _VERTEX_LINE.match(line)
@@ -73,12 +69,37 @@ def _ascii_points(data: bytes) -> Any:
             yield float(match.group(2)), float(match.group(3)), float(match.group(4))
 
 
+def _binary_corners(data: bytes, count: int) -> array[float]:
+    """The 9 corner floats of every triangle, in one flat array.
+
+    Slicing and ``array`` keep the work in C: a per-triangle ``struct`` loop
+    took over a minute on a 4.3 million triangle assembly on the laptop.
+    """
+    start = _HEADER + 4 + 12
+    corners = array("f")
+    corners.frombytes(
+        b"".join(
+            data[at : at + 36]
+            for at in range(start, start + count * _TRIANGLE.size, _TRIANGLE.size)
+        )
+    )
+    if sys.byteorder != "little":
+        corners.byteswap()
+    return corners
+
+
 def stl_extents(path: str) -> Box | None:
     """Bounding box of the mesh in ``path``, in the file's own unit."""
     with open(path, "rb") as handle:
         data = handle.read()
-    if _binary_triangle_count(data) is not None:
-        return _extents(_binary_points(data))
+    count = _binary_triangle_count(data)
+    if count is not None:
+        if count == 0:
+            return None
+        corners = _binary_corners(data, count)
+        low = tuple(float(min(corners[axis::3])) for axis in range(3))
+        high = tuple(float(max(corners[axis::3])) for axis in range(3))
+        return (low[0], low[1], low[2]), (high[0], high[1], high[2])
     return _extents(_ascii_points(data))
 
 
@@ -86,12 +107,18 @@ def rescale_stl(path: str, factor: float) -> None:
     """Multiply every vertex in ``path`` by ``factor``; normals are untouched."""
     with open(path, "rb") as handle:
         data = handle.read()
-    if _binary_triangle_count(data) is not None:
-        out = bytearray(data[: _HEADER + 4])
-        for record in _TRIANGLE.iter_unpack(data[_HEADER + 4 :]):
-            scaled = [value * factor for value in record[3:12]]
-            out += _TRIANGLE.pack(*record[0:3], *scaled, record[12])
-        payload = bytes(out)
+    count = _binary_triangle_count(data)
+    if count is not None:
+        scaled = array("f", map(factor.__mul__, _binary_corners(data, count)))
+        if sys.byteorder != "little":
+            scaled.byteswap()
+        corners = scaled.tobytes()
+        size = _TRIANGLE.size
+        # Each record again: its normal, the scaled corners, its attribute.
+        payload = data[: _HEADER + 4] + b"".join(
+            data[at : at + 12] + corners[t * 36 : t * 36 + 36] + data[at + 48 : at + 50]
+            for t, at in enumerate(range(_HEADER + 4, _HEADER + 4 + count * size, size))
+        )
     else:
         lines = []
         for line in data.split(b"\n"):
@@ -111,15 +138,21 @@ def rescale_stl(path: str, factor: float) -> None:
 
 
 def detect_unit(mesh: Box, solid_metres: Box) -> str | None:
-    """The unit ``mesh`` is in, given the same solid's box in metres, or None."""
+    """The unit ``mesh`` is in, given the same model's box in metres, or None.
+
+    Only the model's largest axis is compared. An assembly's box can hold
+    things the mesh leaves out on a smaller axis: on the Straight Brake sample
+    (Solid Edge 2026) the mesh matched in X and Y within 0.2 % but was 15 %
+    short in Z.
+    """
     mesh_size = [mesh[1][axis] - mesh[0][axis] for axis in range(3)]
     solid_size = [solid_metres[1][axis] - solid_metres[0][axis] for axis in range(3)]
     largest = max(solid_size)
     if largest <= 0:
         return None
+    axis = solid_size.index(largest)
     for unit, per_metre in _UNITS_PER_METRE.items():
-        allowed = _TOLERANCE * largest * per_metre
-        if all(abs(mesh_size[axis] - solid_size[axis] * per_metre) <= allowed for axis in range(3)):
+        if abs(mesh_size[axis] - largest * per_metre) <= _TOLERANCE * largest * per_metre:
             return unit
     return None
 
@@ -136,7 +169,7 @@ def stl_to_millimetres(path: str, solid_metres: Box | None) -> dict[str, Any]:
         return {
             "units": "unverified",
             "units_warning": (
-                "No solid body to compare the mesh with, so the file's unit was not "
+                "No model box to compare the mesh with, so the file's unit was not "
                 "checked: Solid Edge writes STL in the unit of its STL export options."
             ),
         }

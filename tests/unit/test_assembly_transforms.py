@@ -382,7 +382,9 @@ class TestUpdateComponentPosition:
         # no argument raises "Parameter not optional" (0x8002000F). The buffer
         # is a plain list of 16 floats -- a VARIANT wrapper is rejected with
         # "Objects for SAFEARRAYS must be sequences".
-        assert occ.GetMatrix.call_count == 1
+        # Twice: once more for the undo record (placement_undo.remember).
+        assert occ.GetMatrix.call_count == 2
+        assert all(call.args == ([0.0] * 16,) for call in occ.GetMatrix.call_args_list)
         assert not occ.GetMatrix.call_args.kwargs
         assert occ.GetMatrix.call_args.args == ([0.0] * 16,)
         (buffer,) = occ.GetMatrix.call_args.args
