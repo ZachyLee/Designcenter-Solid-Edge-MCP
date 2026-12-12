@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 import re
 import struct
+import sys
+from array import array
 from typing import Any
 
 Box = tuple[tuple[float, float, float], tuple[float, float, float]]
@@ -60,13 +62,6 @@ def _extents(points: Any) -> Box | None:
     return (low[0], low[1], low[2]), (high[0], high[1], high[2])
 
 
-def _binary_points(data: bytes) -> Any:
-    for record in _TRIANGLE.iter_unpack(data[_HEADER + 4 :]):
-        yield record[3:6]
-        yield record[6:9]
-        yield record[9:12]
-
-
 def _ascii_points(data: bytes) -> Any:
     for line in data.splitlines():
         match = _VERTEX_LINE.match(line)
@@ -74,12 +69,37 @@ def _ascii_points(data: bytes) -> Any:
             yield float(match.group(2)), float(match.group(3)), float(match.group(4))
 
 
+def _binary_corners(data: bytes, count: int) -> array:
+    """The 9 corner floats of every triangle, in one flat array.
+
+    Slicing and ``array`` keep the work in C: a per-triangle ``struct`` loop
+    took over a minute on a 4.3 million triangle assembly on the laptop.
+    """
+    start = _HEADER + 4 + 12
+    corners = array("f")
+    corners.frombytes(
+        b"".join(
+            data[at : at + 36]
+            for at in range(start, start + count * _TRIANGLE.size, _TRIANGLE.size)
+        )
+    )
+    if sys.byteorder != "little":
+        corners.byteswap()
+    return corners
+
+
 def stl_extents(path: str) -> Box | None:
     """Bounding box of the mesh in ``path``, in the file's own unit."""
     with open(path, "rb") as handle:
         data = handle.read()
-    if _binary_triangle_count(data) is not None:
-        return _extents(_binary_points(data))
+    count = _binary_triangle_count(data)
+    if count is not None:
+        if count == 0:
+            return None
+        corners = _binary_corners(data, count)
+        low = tuple(float(min(corners[axis::3])) for axis in range(3))
+        high = tuple(float(max(corners[axis::3])) for axis in range(3))
+        return (low[0], low[1], low[2]), (high[0], high[1], high[2])
     return _extents(_ascii_points(data))
 
 
@@ -87,12 +107,18 @@ def rescale_stl(path: str, factor: float) -> None:
     """Multiply every vertex in ``path`` by ``factor``; normals are untouched."""
     with open(path, "rb") as handle:
         data = handle.read()
-    if _binary_triangle_count(data) is not None:
-        out = bytearray(data[: _HEADER + 4])
-        for record in _TRIANGLE.iter_unpack(data[_HEADER + 4 :]):
-            scaled = [value * factor for value in record[3:12]]
-            out += _TRIANGLE.pack(*record[0:3], *scaled, record[12])
-        payload = bytes(out)
+    count = _binary_triangle_count(data)
+    if count is not None:
+        scaled = array("f", map(factor.__mul__, _binary_corners(data, count)))
+        if sys.byteorder != "little":
+            scaled.byteswap()
+        corners = scaled.tobytes()
+        size = _TRIANGLE.size
+        # Each record again: its normal, the scaled corners, its attribute.
+        payload = data[: _HEADER + 4] + b"".join(
+            data[at : at + 12] + corners[t * 36 : t * 36 + 36] + data[at + 48 : at + 50]
+            for t, at in enumerate(range(_HEADER + 4, _HEADER + 4 + count * size, size))
+        )
     else:
         lines = []
         for line in data.split(b"\n"):
