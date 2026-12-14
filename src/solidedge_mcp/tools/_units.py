@@ -191,6 +191,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "query_edge": _names("param"),
     "query_face": _names("u", "v"),
     "rotate_component": _names("angle"),
+    "select_set": _names("path"),  # 0-based indexes down the assembly tree
     "set_appearance": _names("opacity", "reflectivity"),
     "set_camera": _names("up_x", "up_y", "up_z", "scale_or_angle"),
     "set_component_orientation": _names("angle_x", "angle_y", "angle_z", "rx", "ry", "rz"),

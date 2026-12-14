@@ -77,7 +77,9 @@ class SelectionMixin:
         except Exception as e:
             return error_result(e)
 
-    def select_add(self, object_type: str, index: int) -> dict[str, Any]:
+    def select_add(
+        self, object_type: str, index: int, path: list[int] | None = None
+    ) -> dict[str, Any]:
         """
         Add an object to the selection set programmatically.
 
@@ -86,8 +88,12 @@ class SelectionMixin:
         Type library: SelectSet.Add(Dispatch: VT_DISPATCH) -> VT_VOID.
 
         Args:
-            object_type: Type of object to select: 'feature', 'face', 'edge', 'plane'
+            object_type: Type of object to select: 'feature', 'face', 'plane',
+                'occurrence' (an assembly component; Solid Edge shows it highlighted)
             index: 0-based index of the object
+            path: for 'occurrence', 0-based indexes from the top level down, as in
+                query_component 'tree' ([2, 0] = first child of the third item);
+                without it, index names a top-level occurrence
 
         Returns:
             Dict with status and selection info
@@ -112,6 +118,18 @@ class SelectionMixin:
                 if index < 0 or index >= faces.Count:
                     return {"error": f"Invalid face index: {index}. Count: {faces.Count}"}
                 obj = faces.Item(index + 1)
+            elif object_type == "occurrence":
+                steps = list(path) if path else [index]
+                collection = doc.Occurrences
+                for depth, step in enumerate(steps):
+                    if step < 0 or step >= collection.Count:
+                        return {
+                            "error": f"Invalid occurrence path {steps}: "
+                            f"level {depth} has {collection.Count} item(s)"
+                        }
+                    obj = collection.Item(step + 1)
+                    if depth < len(steps) - 1:
+                        collection = obj.SubOccurrences
             elif object_type == "plane":
                 ref_planes = doc.RefPlanes
                 plane_idx = index + 1
@@ -122,7 +140,7 @@ class SelectionMixin:
                 return {
                     "error": f"Unsupported object type: "
                     f"{object_type}. Use 'feature', "
-                    "'face', or 'plane'."
+                    "'face', 'plane' or 'occurrence'."
                 }
 
             if obj is None:

@@ -245,6 +245,60 @@ class TestGetDocumentTree:
         assert len(result["tree"][0]["children"]) == 1
         assert result["tree"][0]["children"][0]["name"] == "SubPart_1"
 
+    def test_parts_are_not_asked_for_children_and_boxes_stop_at_level_two(self, asm_mgr):
+        am, doc = asm_mgr
+
+        def occ(name, children=()):
+            o = MagicMock()
+            o.Name = name
+            o.GetRangeBox.return_value = ([0.0, 0.0, 0.0], [0.1, 0.2, 0.3])
+            o.SubOccurrences.Count = len(children)
+            o.SubOccurrences.Item.side_effect = lambda i: children[i - 1]
+            return o
+
+        # A part is never asked, even if its collection would answer.
+        bolt = occ("bolt.par:1", [MagicMock()])
+        deep = occ("deep.psm:2", [MagicMock()])
+        inner = occ("inner.asm:1", [deep])
+        top = occ("top.asm:1", [inner, bolt])
+        doc.Occurrences.Count = 1
+        doc.Occurrences.Item.side_effect = lambda i: top
+
+        result = am.get_document_tree()
+
+        assert result["complete"] is True
+        assert result["nodes_read"] == 4
+        node = result["tree"][0]
+        assert node["max"] == [0.1, 0.2, 0.3]  # level one
+        assert node["children"][0]["min"] == [0.0, 0.0, 0.0]  # level two
+        assert "min" not in node["children"][0]["children"][0]  # level three
+        assert "file" not in node["children"][0]
+        bolt.SubOccurrences.Item.assert_not_called()
+        deep.SubOccurrences.Item.assert_not_called()
+
+    def test_walk_stops_at_the_time_limit_and_counts_what_it_left(self, asm_mgr, monkeypatch):
+        from solidedge_mcp.backends.assembly import _query
+
+        am, doc = asm_mgr
+        clock = iter(range(0, 1000, 25))  # every read of the clock is 25 s later
+        monkeypatch.setattr(_query.time, "monotonic", lambda: next(clock))
+
+        parts = []
+        for n in range(5):
+            o = MagicMock()
+            o.Name = f"p{n}.par:1"
+            parts.append(o)
+        doc.Occurrences.Count = 5
+        doc.Occurrences.Item.side_effect = lambda i: parts[i - 1]
+
+        result = am.get_document_tree()
+
+        # Deadline 60 s: reads at 25 and 50 s, the third check at 75 s stops.
+        assert result["complete"] is False
+        assert len(result["tree"]) == 2
+        assert result["more"] == 3
+        assert result["top_level_count"] == 5
+
     def test_not_assembly(self, asm_mgr):
         am, doc = asm_mgr
         doc.Type = IG_PART_DOCUMENT

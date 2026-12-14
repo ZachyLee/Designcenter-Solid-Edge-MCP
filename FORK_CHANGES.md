@@ -4,6 +4,27 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-14
+
+### `query_component` property `tree` — fast walk with a time limit
+
+On a real 1,200-part assembly the old walk ran for more than two minutes. Now:
+
+- It stops after 60 s. A node it did not finish carries `more` (direct children
+  not read); the reply carries `complete: false`, `nodes_read` and, when top-level
+  items were left, `more`.
+- Parts (`.par`/`.psm` names) are not asked for children.
+- Top-level nodes keep `file`, `visible`, `suppressed`. The top two levels carry
+  their range box `min`/`max` (mm, assembly coordinates). Deeper nodes carry
+  `name` and `children` only.
+
+### `select_set` — select an assembly component by its place in the tree
+
+`select_set` action `add` takes `object_type: "occurrence"` and `path`, 0-based
+indexes from the top level down as in the `tree` (`[2, 0]` = first child of the
+third top-level item). Solid Edge then shows that component highlighted.
+Without `path`, `index` names a top-level occurrence.
+
 ## 2026-12-02
 
 ### `draw_profile` — a whole outline in one call (tool 120)

@@ -3,6 +3,8 @@
 import contextlib
 import math
 import os
+import re
+import time
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
@@ -12,6 +14,17 @@ from ..logging import get_logger
 from ._base import com_get
 
 _logger = get_logger(__name__)
+
+#: How long get_document_tree may walk before it stops and reports what it
+#: left out. A 1,200-part assembly took more than two minutes to walk whole.
+TREE_SECONDS = 60.0
+
+#: Range boxes are read for the top level and the level under it only: one
+#: more COM call per node would double the walk on a big assembly.
+BOX_DEPTH = 1
+
+#: A part occurrence ("bolt.par:1", "plate.psm:3") has no children to read.
+_PART_NAME = re.compile(r"\.(par|psm)(:\d+)?$", re.IGNORECASE)
 
 
 class QueryMixin:
@@ -891,8 +904,15 @@ class QueryMixin:
         """
         Get the hierarchical document tree of the active assembly.
 
-        Recursively traverses occurrences and sub-occurrences to build
-        a nested tree structure showing the full assembly hierarchy.
+        Walks occurrences and sub-occurrences, top level first. Big assemblies
+        have thousands of occurrences and every COM read is slow, so the walk
+        stops after TREE_SECONDS: an occurrence it did not finish carries
+        ``more``, the number of direct children it did not read, and the reply
+        carries ``complete: false``. Top-level nodes keep their file, visible
+        and suppressed flags. The top two levels carry their range box
+        (``min``/``max``, assembly coordinates). Other nodes carry only their
+        name, which ends in the file name and ":n". Parts (.par/.psm) are not
+        asked for children.
 
         Returns:
             Dict with nested tree of components
@@ -904,60 +924,57 @@ class QueryMixin:
             if err:
                 return err
 
-            def traverse_occurrence(occ: Any, depth: int = 0) -> dict[str, Any]:
-                """Recursively build tree from an occurrence."""
-                node = {}
+            deadline = time.monotonic() + TREE_SECONDS
+            state = {"complete": True, "nodes": 0}
 
-                try:
-                    node["name"] = occ.Name
-                except Exception:
-                    node["name"] = "Unknown"
+            def read_children(collection: Any, depth: int) -> tuple[list[dict[str, Any]], int]:
+                """Read a collection's items; returns (nodes, how many were left unread)."""
+                count = com_get(collection, "Count", 0) or 0
+                nodes: list[dict[str, Any]] = []
+                for j in range(1, count + 1):
+                    if time.monotonic() > deadline:
+                        state["complete"] = False
+                        return nodes, count - len(nodes)
+                    try:
+                        nodes.append(traverse(collection.Item(j), depth))
+                    except Exception:
+                        nodes.append({"name": f"Occurrence_{j}", "error": "could not read"})
+                return nodes, 0
 
-                try:
-                    node["file"] = occ.OccurrenceFileName
-                except Exception:
-                    node["file"] = "Unknown"
-
-                with contextlib.suppress(Exception):
-                    node["visible"] = occ.Visible
-
-                with contextlib.suppress(Exception):
+            def traverse(occ: Any, depth: int) -> dict[str, Any]:
+                state["nodes"] += 1
+                node: dict[str, Any] = {"name": com_get(occ, "Name", "Unknown")}
+                if depth == 0:
+                    node["file"] = com_get(occ, "OccurrenceFileName", "Unknown")
+                    with contextlib.suppress(Exception):
+                        node["visible"] = occ.Visible
                     node["suppressed"] = com_get(occ, "IsSuppressed", False)
-
-                # Recurse into sub-occurrences
-                children = []
-                try:
-                    sub_occs = occ.SubOccurrences
-                    if sub_occs and com_get(sub_occs, "Count", 0):
-                        for j in range(1, sub_occs.Count + 1):
-                            try:
-                                child = sub_occs.Item(j)
-                                children.append(traverse_occurrence(child, depth + 1))
-                            except Exception:
-                                children.append({"name": f"SubOcc_{j}", "error": "could not read"})
-                except Exception:
-                    pass
-
-                if children:
-                    node["children"] = children
-
+                if depth <= BOX_DEPTH:
+                    with contextlib.suppress(Exception):
+                        low, high = occ.GetRangeBox([0.0] * 3, [0.0] * 3)
+                        node["min"] = [low[0], low[1], low[2]]
+                        node["max"] = [high[0], high[1], high[2]]
+                if _PART_NAME.search(str(node["name"])):
+                    return node
+                with contextlib.suppress(Exception):
+                    children, more = read_children(occ.SubOccurrences, depth + 1)
+                    if children:
+                        node["children"] = children
+                    if more:
+                        node["more"] = more
                 return node
 
-            occurrences = doc.Occurrences
-            tree = []
-
-            for i in range(1, occurrences.Count + 1):
-                try:
-                    occ = occurrences.Item(i)
-                    tree.append(traverse_occurrence(occ))
-                except Exception:
-                    tree.append({"name": f"Occurrence_{i}", "error": "could not read"})
-
-            return {
+            tree, more = read_children(doc.Occurrences, 0)
+            result: dict[str, Any] = {
                 "tree": tree,
-                "top_level_count": len(tree),
+                "top_level_count": len(tree) + more,
+                "nodes_read": state["nodes"],
+                "complete": state["complete"],
                 "document": com_get(doc, "Name", "Unknown"),
             }
+            if more:
+                result["more"] = more
+            return result
         except Exception as e:
             return error_result(e)
 
