@@ -235,19 +235,23 @@ def select_set(
         "resume_display",
         "refresh_display",
     ],
-    object_type: Literal["feature", "face", "plane"] = "feature",
+    object_type: Literal["feature", "face", "plane", "occurrence"] = "feature",
     index: int = 0,
+    path: list[int] | None = None,
 ) -> dict[str, Any]:
     """Manipulate the document SelectSet.
 
-    add: object_type + 0-based index. remove: 0-based index within the
-    selection. cut/delete remove the selected objects from the model.
+    add: object_type + 0-based index. An occurrence (assembly component) can
+    also be named by path, 0-based indexes from the top level down as in
+    query_component 'tree'; Solid Edge shows it highlighted. remove: 0-based
+    index within the selection. cut/delete remove the selected objects from
+    the model.
     """
     match action:
         case "clear":
             return query_manager.clear_select_set()
         case "add":
-            return query_manager.select_add(object_type=object_type, index=index)
+            return query_manager.select_add(object_type=object_type, index=index, path=path)
         case "remove":
             return query_manager.select_remove(index=index)
         case "all":

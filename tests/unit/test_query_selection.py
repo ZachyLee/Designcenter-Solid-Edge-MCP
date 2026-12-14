@@ -112,6 +112,33 @@ class TestSelectAdd:
         assert result["selection_count"] == 1
         select_set.Add.assert_called_once_with(feat)
 
+    def test_add_occurrence_by_path(self, query_mgr):
+        qm, doc = query_mgr
+        select_set = MagicMock()
+        select_set.Count = 1
+        doc.SelectSet = select_set
+        leaf = MagicMock()
+        sub = MagicMock()
+        sub.SubOccurrences.Count = 2
+        sub.SubOccurrences.Item.side_effect = lambda i: [None, MagicMock(), leaf][i]
+        doc.Occurrences.Count = 3
+        doc.Occurrences.Item.side_effect = lambda i: [None, MagicMock(), MagicMock(), sub][i]
+
+        result = qm.select_add("occurrence", 0, path=[2, 1])
+
+        assert result["status"] == "added"
+        select_set.Add.assert_called_once_with(leaf)
+
+    def test_add_occurrence_bad_path(self, query_mgr):
+        qm, doc = query_mgr
+        doc.SelectSet = MagicMock()
+        doc.Occurrences.Count = 1
+
+        result = qm.select_add("occurrence", 0, path=[4])
+
+        assert "error" in result
+        doc.SelectSet.Add.assert_not_called()
+
     def test_add_face(self, query_mgr):
         qm, doc = query_mgr
         select_set = MagicMock()

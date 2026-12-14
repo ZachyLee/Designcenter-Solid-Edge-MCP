@@ -18,6 +18,13 @@ On a real 1,200-part assembly the old walk ran for more than two minutes. Now:
   their range box `min`/`max` (mm, assembly coordinates). Deeper nodes carry
   `name` and `children` only.
 
+### `select_set` — select an assembly component by its place in the tree
+
+`select_set` action `add` takes `object_type: "occurrence"` and `path`, 0-based
+indexes from the top level down as in the `tree` (`[2, 0]` = first child of the
+third top-level item). Solid Edge then shows that component highlighted.
+Without `path`, `index` names a top-level occurrence.
+
 ## 2026-12-02
 
 ### `draw_profile` — a whole outline in one call (tool 120)

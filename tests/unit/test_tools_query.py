@@ -291,7 +291,7 @@ class TestSelectSet:
     def test_add_passes_args(self, mock_mgr):
         mock_mgr.select_add.return_value = {"status": "ok"}
         select_set(action="add", object_type="Face", index=3)
-        mock_mgr.select_add.assert_called_once_with(object_type="Face", index=3)
+        mock_mgr.select_add.assert_called_once_with(object_type="Face", index=3, path=None)
 
     def test_unknown(self, mock_mgr):
         result = select_set(action="bogus")
