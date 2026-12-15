@@ -1361,6 +1361,7 @@ class TestManageFeature:
         "disc, method",
         [
             ("delete", "delete_feature"),
+            ("delete_last", "delete_last_feature"),
             ("suppress", "feature_suppress"),
             ("unsuppress", "feature_unsuppress"),
             ("reorder", "feature_reorder"),

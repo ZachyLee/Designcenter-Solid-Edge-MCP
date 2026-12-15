@@ -346,7 +346,9 @@ def simplify(
 
 
 def manage_feature(
-    action: Literal["delete", "suppress", "unsuppress", "reorder", "rename", "convert"] = "delete",
+    action: Literal[
+        "delete", "delete_last", "suppress", "unsuppress", "reorder", "rename", "convert"
+    ] = "delete",
     index: int = 0,
     target_index: int = 0,
     after: bool = True,
@@ -361,10 +363,15 @@ def manage_feature(
     behind the target). rename uses new_name. convert selects the feature by
     feature_name and needs target_type: 'cutout' or 'protrusion'.
     Deleting a feature is destructive and removes its geometry.
+    delete_last deletes the newest feature and refuses to delete the first
+    one: it takes back the last edit that made a feature (a hole, a cut, a
+    round, a filled hole) without any risk to the body of an imported part.
     """
     match action:
         case "delete":
             return feature_manager.delete_feature(index=index)
+        case "delete_last":
+            return feature_manager.delete_last_feature()
         case "suppress":
             return feature_manager.feature_suppress(index=index)
         case "unsuppress":

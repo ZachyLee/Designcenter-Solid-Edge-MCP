@@ -39,6 +39,12 @@ Found on Solid Edge 2026, and built in:
 - **Stale faces.** A face object is dead after any edit, so every try looks the face up
   again.
 
+### `manage_feature` action `delete_last`
+
+Deletes the newest feature and refuses to delete the first one. On an imported part the
+first feature is the whole body, so a caller can take back its last hole, cut, round or
+filled hole without ever being able to delete the part itself by a wrong index.
+
 Not in this change: changing the diameter of a cylinder or hole (`FaceOffsets.Add`,
 `ResizeHoles.Add` and a cylinder-face move did not do it), and deleting arbitrary faces.
 

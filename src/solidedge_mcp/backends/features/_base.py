@@ -750,6 +750,26 @@ class FeatureManagerBase:
             _logger.error(f"Delete feature failed: {e}")
             return error_result(e)
 
+    def delete_last_feature(self) -> dict[str, Any]:
+        """Delete the newest feature, never the first one.
+
+        The way to take back an edit that made a feature (a hole, a cut, a
+        round, a deleted hole) on a part whose first feature is the whole
+        imported body: that body must not be deletable by a wrong index.
+        """
+        try:
+            entries = self._enumerate_features(self.doc_manager.get_active_document())
+            if len(entries) < 2:
+                return {
+                    "error": (
+                        "Nothing to delete: the part has no feature after its first one, "
+                        "and the first one is the body itself."
+                    )
+                }
+            return self.delete_feature(len(entries) - 1)
+        except Exception as e:
+            return error_result(e)
+
     def feature_suppress(self, index: int) -> dict[str, Any]:
         """Suppress a feature by 0-based index."""
         try:
