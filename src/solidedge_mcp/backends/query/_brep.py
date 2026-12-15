@@ -6,6 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import sync_edits
 from ..comutil import OWNED_STYLE_PREFIX, com_get, face_style_named
 from ..logging import get_logger
 from ._base import (
@@ -100,6 +101,16 @@ class BRepMixin:
                     with contextlib.suppress(Exception):
                         face_info["edge_count"] = face.Edges.Count
                     face_info["geometry"] = self._geometry_form_name(face)
+                    # What a caller needs to choose a face to edit: an id that
+                    # survives an edit, where the face is, and which way it looks.
+                    with contextlib.suppress(Exception):
+                        face_info["id"] = face.ID
+                    with contextlib.suppress(Exception):
+                        low, high = sync_edits.face_box(face)
+                        face_info["min"], face_info["max"] = list(low), list(high)
+                    if face_info["geometry"] == "plane":
+                        with contextlib.suppress(Exception):
+                            face_info["normal"] = list(sync_edits.face_normal(face))
                     face_list.append(face_info)
                 except Exception:
                     face_list.append({"index": i - 1})

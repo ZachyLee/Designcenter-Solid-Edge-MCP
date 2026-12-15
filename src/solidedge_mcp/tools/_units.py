@@ -115,6 +115,9 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
     "draw_3d_line": _names(*_XYZ2),
     "draw_sheet_geometry": _names(*_XY3, "center_x", "center_y", "radius"),
     "edit_feature_extent": _names("distance", "thickness", "offset", "crown_radius_or_offset"),
+    "face_operation": _names(
+        "distance", "radius", "axis_x1", "axis_y1", "axis_z1", "axis_x2", "axis_y2", "axis_z2"
+    ),
     "manage_annotation_data": _names("x", "y"),
     "manage_component": _names("spacing"),
     "manage_drawing_view": _names("x", "y"),
@@ -180,7 +183,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "draw": _names("start_angle", "end_angle", "angle"),
     "draw_profile": _names("start", "segments"),  # the backend reads them as mm
     "edit_feature_extent": _names("body_indices", "draft_angle", "crown_takeoff_angle"),
-    "face_operation": _names("angle"),
+    "face_operation": _names("angle", "direction_x", "direction_y", "direction_z"),
     "manage_drawing_view": _names("scale"),
     "manage_material": _names("density"),  # kg/m3
     "manage_relation": _names("angle"),

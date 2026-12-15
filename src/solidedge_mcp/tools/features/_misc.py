@@ -183,22 +183,98 @@ def create_mirror(
 
 
 def face_operation(
-    type: Literal["rotate_by_points", "rotate_by_edge"] = "rotate_by_points",
+    type: Literal[
+        "move",
+        "rotate_about_axis",
+        "resize_round",
+        "make_synchronous",
+        "rotate_by_points",
+        "rotate_by_edge",
+    ] = "rotate_by_points",
     face_index: int = 0,
+    face_id: int = -1,
+    distance: float = 0.0,
+    direction_x: float = 0.0,
+    direction_y: float = 0.0,
+    direction_z: float = 0.0,
+    axis_x1: float = 0.0,
+    axis_y1: float = 0.0,
+    axis_z1: float = 0.0,
+    axis_x2: float = 0.0,
+    axis_y2: float = 0.0,
+    axis_z2: float = 0.0,
+    radius: float = 0.0,
+    only_this_face: bool = False,
     vertex1_index: int = 0,
     vertex2_index: int = 0,
     edge_index: int = 0,
     angle: float = 0.0,
 ) -> dict[str, Any]:
-    """Rotate a face of the solid body about an axis.
+    """Move, turn or resize a face of the solid body (synchronous editing).
 
-    angle in degrees. All indices are 0-based. rotate_by_points takes the axis
-    from vertex1_index/vertex2_index; rotate_by_edge takes it from edge_index.
+    move, rotate_about_axis and resize_round also work on a part with no
+    history, such as an imported one: the faces next to the edited face follow.
+    Pick the face by face_index (0-based, as query_body lists them; indexes can
+    change after an edit) or by face_id (from query_body; stays the same after
+    an edit and wins when 0 or more).
+
+    move: distance in mm along direction_x/y/z (any length; all zero = the
+    face's own outward normal, so a plus distance makes the part longer there
+    and a minus distance shorter). rotate_about_axis: angle in degrees about
+    the axis from axis_x1/y1/z1 to axis_x2/y2/z2 (mm). Both leave no feature in
+    the tree; undo_redo undoes them. resize_round: radius in mm for the round
+    on that face; it leaves a feature, and deleting that feature undoes it.
+    make_synchronous: moves the ordered features of the part to synchronous;
+    the three above do this themselves when needed (made_synchronous: true).
+
+    By default Solid Edge keeps symmetric and equal faces together (move one
+    of four equal holes and all four move). only_this_face=true switches that
+    off for this one edit.
+
+    rotate_by_points / rotate_by_edge: the ordered face rotate; axis from
+    vertex1_index/vertex2_index, or from edge_index (0-based).
     """
-    err = validate_numerics(angle=angle)
+    err = validate_numerics(
+        angle=angle,
+        distance=distance,
+        radius=radius,
+        direction_x=direction_x,
+        direction_y=direction_y,
+        direction_z=direction_z,
+        axis_x1=axis_x1,
+        axis_y1=axis_y1,
+        axis_z1=axis_z1,
+        axis_x2=axis_x2,
+        axis_y2=axis_y2,
+        axis_z2=axis_z2,
+    )
     if err:
         return err
     match type:
+        case "move":
+            direction = (direction_x, direction_y, direction_z)
+            return feature_manager.move_face(
+                face_index=face_index,
+                distance=distance,
+                direction=direction if any(direction) else None,
+                only_this_face=only_this_face,
+                face_id=face_id,
+            )
+        case "rotate_about_axis":
+            return feature_manager.rotate_face_about_axis(
+                face_index=face_index,
+                axis_point1=(axis_x1, axis_y1, axis_z1),
+                axis_point2=(axis_x2, axis_y2, axis_z2),
+                angle=angle,
+                only_this_face=only_this_face,
+                face_id=face_id,
+            )
+        case "resize_round":
+            return feature_manager.resize_round(
+                face_index=face_index, radius=radius, face_id=face_id
+            )
+        case "make_synchronous":
+            return feature_manager.make_synchronous()
         case "rotate_by_points":
             return feature_manager.create_face_rotate_by_points(
                 face_index=face_index,

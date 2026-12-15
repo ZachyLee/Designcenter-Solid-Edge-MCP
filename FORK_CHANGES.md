@@ -4,6 +4,48 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-15
+
+### `face_operation` — synchronous edits on a part without history
+
+A part that came from another CAD system opens as one body with no feature history. Solid
+Edge's synchronous technology can still edit it, and `face_operation` now reaches that:
+
+- `type="move"`: `Model.SyncLinearMove` moves one face by `distance` mm along
+  `direction_x/y/z`, or along the face's own outward normal when no direction is given.
+  The faces next to it extend or trim, so a shaft gets longer, a plate wider, a hole moves.
+- `type="rotate_about_axis"`: `Model.SyncRotate` turns one face by `angle` degrees about
+  the axis through two points.
+- `type="resize_round"`: `ResizeRounds.Add` gives the round on a face a new radius.
+- `type="make_synchronous"`: `PartDocument.MoveToSynchronous` on the ordered features of
+  the first body. The three above call it themselves when Solid Edge refuses the edit on a
+  body that is still ordered, and say so with `made_synchronous: true`.
+
+Pick the face by `face_index`, or by `face_id`, which stays the same after an edit (a face
+index can change). `query_body(property="faces")` now also gives each face's `id`, its box
+(`min`, `max`) and, for a flat face, its `normal`, so a caller can choose "the end face at
+the largest x" without a ray.
+
+Found on Solid Edge 2026, and built in:
+
+- **Undo.** `doc.Undo()` and Edit Undo do nothing after a face move or turn, and neither
+  leaves a feature in the tree. The server keeps its own record per document and
+  `undo_redo` makes the opposite move (`backends/sync_edits.py`). A resized round does
+  leave a feature; deleting that feature undoes it.
+- **Live rules.** By default Solid Edge keeps symmetric and equal faces together: move one
+  of four equal holes and all four move. `only_this_face=true` calls
+  `SuspendLiveRules(True)` for the one edit and always `SuspendLiveRules(False)` after it,
+  because the switch otherwise stays on for the whole Solid Edge session.
+- **Stale faces.** A face object is dead after any edit, so every try looks the face up
+  again.
+
+Not in this change: changing the diameter of a cylinder or hole (`FaceOffsets.Add`,
+`ResizeHoles.Add` and a cylinder-face move did not do it), and deleting arbitrary faces.
+
+Files: `backends/sync_edits.py` (new), `backends/features/_misc.py`,
+`backends/documents.py`, `backends/query/_brep.py`, `tools/features/_misc.py`,
+`tools/_units.py`. Tests: `tests/unit/test_sync_edits.py`, `tests/unit/test_tools_features.py`.
+
 ## 2026-12-14
 
 ### `query_component` property `tree` — fast walk with a time limit
