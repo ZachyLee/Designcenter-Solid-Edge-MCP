@@ -36,6 +36,15 @@ Found on Solid Edge 2026, and built in:
   of four equal holes and all four move. `only_this_face=true` calls
   `SuspendLiveRules(True)` for the one edit and always `SuspendLiveRules(False)` after it,
   because the switch otherwise stays on for the whole Solid Edge session.
+- **Sign of the distance.** `SyncLinearMove` ignores a minus distance (-10 mm moved the
+  face +10 mm), so a minus distance is sent as a plus distance the other way.
+- **`Face.GetRange`** takes two 3-element buffers; one 6-element buffer gives
+  DISP_E_TYPEMISMATCH.
+- **Already synchronous.** `MoveToSynchronous` answers E_INVALIDARG for a body that is
+  synchronous already, and nothing tells the two cases apart, so `make_synchronous`
+  replies `not_converted` with the reason instead of an error.
+- **Face ids and reopen.** A face id held across save, close and reopen no longer named
+  the same face. Read the faces again after opening a part.
 - **Stale faces.** A face object is dead after any edit, so every try looks the face up
   again.
 

@@ -10,7 +10,8 @@ raises E_INVALIDARG; setting ``ModelingMode`` is refused and not needed).
 Three things the caller must know, all verified on Solid Edge 2026:
 
 * A face object is stale after every edit, so a face is looked up again by its
-  ``Face.ID`` (``Body.GetFaceByFaceID``), which survives an edit.
+  ``Face.ID`` (``Body.GetFaceByFaceID``), which survives an edit. It did not
+  survive a save, close and reopen: read the faces again after opening a part.
 * A move or a turn leaves no feature in the tree and Solid Edge's own undo does
   not see it (``doc.Undo`` and Edit Undo both do nothing). So this module keeps
   its own record and undoes one by making the opposite edit.
@@ -89,7 +90,9 @@ def _flat(values: Any) -> list[float]:
 
 def face_box(face: Any) -> tuple[Vector, Vector]:
     """A face's range box: (min corner, max corner)."""
-    flat = _flat(face.GetRange([0.0] * 6))
+    # Face.GetRange(MinRangePoint, MaxRangePoint): two 3-element [in, out] arrays, answered
+    # as two tuples. One 6-element array gives DISP_E_TYPEMISMATCH (Solid Edge 2026).
+    flat = _flat(face.GetRange([0.0] * 3, [0.0] * 3))
     if len(flat) < 6:
         raise ValueError("Solid Edge gave no range box for the face.")
     return (flat[0], flat[1], flat[2]), (flat[3], flat[4], flat[5])
@@ -149,6 +152,11 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
 
 
 def _move(doc: Any, face: Any, direction: Vector, distance: float) -> None:
+    # SyncLinearMove ignores the sign of the distance (Solid Edge 2026: -10 mm moved the
+    # face +10 mm), so a minus distance turns the direction round.
+    if distance < 0:
+        direction = (-direction[0], -direction[1], -direction[2])
+        distance = -distance
     low, high = face_box(face)
     x, y, z = ((low[axis] + high[axis]) / 2 for axis in range(3))
     # SyncLinearMove(count, faces, connected faces, precedence, from point object,

@@ -19,11 +19,12 @@ class _Face:
         self.normal = normal
         self.stale = False
 
-    def GetRange(self, buffer):  # noqa: N802 - COM member name
-        assert buffer == [0.0] * 6
+    def GetRange(self, low, high):  # noqa: N802 - COM member name
+        # Two 3-element buffers, as the real Solid Edge 2026 demands.
+        assert low == [0.0] * 3 and high == [0.0] * 3
         if self.stale:
             raise RuntimeError("E_FAIL")
-        return tuple(self.box)
+        return (tuple(self.box[:3]), tuple(self.box[3:]))
 
     def GetNormal(self, count, params, buffer):  # noqa: N802 - COM member name
         assert count == 1 and len(params) == 2 and buffer == [0.0] * 3
@@ -86,7 +87,8 @@ class _Doc:
         _, x, y, z, dx, dy, dz, _, distance, copy, detach = rest
         assert (count, connected, precedence, copy, detach) == (1, 0, 1, False, False)
         self.calls.append(("move", faces[0].ID, (x, y, z), (dx, dy, dz), distance, self.rules_off))
-        self.length += distance * dx * (1 if faces[0].ID == 7 else 0)
+        # As the real Solid Edge 2026: the sign of the distance is ignored.
+        self.length += abs(distance) * dx * (1 if faces[0].ID == 7 else 0)
 
     def _rotate(self, count, faces, connected, precedence, *rest):
         self._check(faces)
@@ -131,6 +133,8 @@ def test_a_synchronous_body_is_not_converted_again():
     doc = _Doc(ordered=False)
     assert sync_edits.move_face(doc, 1, -0.02)["made_synchronous"] is False
     assert doc.length == pytest.approx(0.48)
+    # A minus distance reaches Solid Edge as a plus distance the other way.
+    assert doc.calls[-1][3:5] == ((-1.0, 0.0, 0.0), 0.02)
 
 
 def test_a_given_direction_is_made_a_unit_vector_and_face_id_wins():

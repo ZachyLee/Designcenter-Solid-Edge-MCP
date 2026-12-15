@@ -570,10 +570,23 @@ class MiscFeaturesMixin:
     def make_synchronous(self) -> dict[str, Any]:
         """Move the ordered features of the active part to synchronous."""
         try:
-            moved = sync_edits.make_synchronous(self.doc_manager.get_active_document())
-            return {"status": "made_synchronous", "features_moved": moved}
+            doc = self.doc_manager.get_active_document()
         except Exception as e:
             return error_result(e)
+        try:
+            moved = sync_edits.make_synchronous(doc)
+        except Exception as e:
+            # Solid Edge 2026 answers E_INVALIDARG for a body that is synchronous already,
+            # and gives no property that tells the two cases apart.
+            return {
+                "status": "not_converted",
+                "note": (
+                    "Solid Edge refused to convert the part. It does that when the part is "
+                    "synchronous already, so carry on with the edit: a real problem shows there."
+                ),
+                "reason": error_result(e).get("error", str(e)),
+            }
+        return {"status": "made_synchronous", "features_moved": moved}
 
     def move_face(
         self,

@@ -216,11 +216,13 @@ def face_operation(
     history, such as an imported one: the faces next to the edited face follow.
     Pick the face by face_index (0-based, as query_body lists them; indexes can
     change after an edit) or by face_id (from query_body; stays the same after
-    an edit and wins when 0 or more).
+    an edit and wins when 0 or more). Read the faces again after a part is
+    closed and opened: the ids can be different then.
 
     move: distance in mm along direction_x/y/z (any length; all zero = the
     face's own outward normal, so a plus distance makes the part longer there
-    and a minus distance shorter). rotate_about_axis: angle in degrees about
+    and a minus distance shorter; a minus distance goes against the direction).
+    rotate_about_axis: angle in degrees about
     the axis from axis_x1/y1/z1 to axis_x2/y2/z2 (mm). Both leave no feature in
     the tree; undo_redo undoes them. resize_round: radius in mm for the round
     on that face; it leaves a feature, and deleting that feature undoes it.
