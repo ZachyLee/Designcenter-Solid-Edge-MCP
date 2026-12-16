@@ -237,6 +237,7 @@ extent_type
 face1_index
 face2_index
 face_count
+face_id
 face_index
 face_index1
 face_index2
@@ -258,6 +259,7 @@ feature_control_frames
 feature_indices
 feature_name
 features
+features_moved
 file
 file_name
 file_path
@@ -336,10 +338,12 @@ lines
 lines_after
 lines_before
 linked
+live_rules
 locatable
 loop_count
 loops
 m
+made_synchronous
 mass
 matches
 mated
@@ -482,6 +486,7 @@ readOnlyHint
 read_only
 readable
 reads_back
+reason
 red
 reflectivity
 relation_index
@@ -606,6 +611,7 @@ truncated
 type
 type_code
 type_name
+undo
 unique_parts
 units
 units_type

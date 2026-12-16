@@ -1262,6 +1262,10 @@ class TestFaceOperation:
         [
             ("rotate_by_points", "create_face_rotate_by_points"),
             ("rotate_by_edge", "create_face_rotate_by_edge"),
+            ("move", "move_face"),
+            ("rotate_about_axis", "rotate_face_about_axis"),
+            ("resize_round", "resize_round"),
+            ("make_synchronous", "make_synchronous"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -1269,6 +1273,15 @@ class TestFaceOperation:
         result = face_operation(type=disc)
         getattr(mock_mgr, method).assert_called_once()
         assert result == {"status": "ok"}
+
+    def test_move_without_a_direction_goes_along_the_normal(self, mock_mgr):
+        face_operation(type="move", face_id=7, distance=0.01)
+        mock_mgr.move_face.assert_called_once_with(
+            face_index=0, distance=0.01, direction=None, only_this_face=False, face_id=7
+        )
+        face_operation(type="move", distance=0.01, direction_z=-1.0, only_this_face=True)
+        assert mock_mgr.move_face.call_args.kwargs["direction"] == (0.0, 0.0, -1.0)
+        assert mock_mgr.move_face.call_args.kwargs["only_this_face"] is True
 
     def test_unknown(self, mock_mgr):
         result = face_operation(type="bogus")
@@ -1348,6 +1361,7 @@ class TestManageFeature:
         "disc, method",
         [
             ("delete", "delete_feature"),
+            ("delete_last", "delete_last_feature"),
             ("suppress", "feature_suppress"),
             ("unsuppress", "feature_unsuppress"),
             ("reorder", "feature_reorder"),

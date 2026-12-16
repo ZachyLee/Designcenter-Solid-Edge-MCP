@@ -6,6 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import sync_edits
 from ..comutil import com_get
 from ..constants import (
     DirectionConstants,
@@ -560,6 +561,81 @@ class MiscFeaturesMixin:
             models.AddBodyByTag(tag)
 
             return {"status": "created", "type": "body_by_tag", "tag": tag}
+        except Exception as e:
+            return error_result(e)
+
+    # The four below work on a body without history (an imported part); see
+    # ``backends/sync_edits.py`` for what was verified on Solid Edge 2026.
+
+    def make_synchronous(self) -> dict[str, Any]:
+        """Move the ordered features of the active part to synchronous."""
+        try:
+            doc = self.doc_manager.get_active_document()
+        except Exception as e:
+            return error_result(e)
+        try:
+            moved = sync_edits.make_synchronous(doc)
+        except Exception as e:
+            # Solid Edge 2026 answers E_INVALIDARG for a body that is synchronous already,
+            # and gives no property that tells the two cases apart.
+            return {
+                "status": "not_converted",
+                "note": (
+                    "Solid Edge refused to convert the part. It does that when the part is "
+                    "synchronous already, so carry on with the edit: a real problem shows there."
+                ),
+                "reason": error_result(e).get("error", str(e)),
+            }
+        return {"status": "made_synchronous", "features_moved": moved}
+
+    def move_face(
+        self,
+        face_index: int,
+        distance: float,
+        direction: tuple[float, float, float] | None = None,
+        only_this_face: bool = False,
+        face_id: int = -1,
+    ) -> dict[str, Any]:
+        """Move a face (metres) along ``direction``, or along its normal when None."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return sync_edits.move_face(
+                doc, face_index, distance, direction, only_this_face, face_id
+            )
+        except Exception as e:
+            return error_result(e)
+
+    def rotate_face_about_axis(
+        self,
+        face_index: int,
+        axis_point1: tuple[float, float, float],
+        axis_point2: tuple[float, float, float],
+        angle: float,
+        only_this_face: bool = False,
+        face_id: int = -1,
+    ) -> dict[str, Any]:
+        """Turn a face by ``angle`` degrees about the axis through two points (metres)."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            reply = sync_edits.rotate_face(
+                doc,
+                face_index,
+                axis_point1,
+                axis_point2,
+                math.radians(angle),
+                only_this_face,
+                face_id,
+            )
+            del reply["angle_radians"]
+            return {**reply, "angle_degrees": angle}
+        except Exception as e:
+            return error_result(e)
+
+    def resize_round(self, face_index: int, radius: float, face_id: int = -1) -> dict[str, Any]:
+        """Give the round on a face a new radius (metres)."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return sync_edits.resize_round(doc, face_index, radius, face_id)
         except Exception as e:
             return error_result(e)
 

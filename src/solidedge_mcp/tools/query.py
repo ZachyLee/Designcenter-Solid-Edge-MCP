@@ -541,6 +541,10 @@ def query_body(
     spatial_context: body count, bounding box with center, whether the body
     sits on the origin, the open sketch's plane, and the plane-to-axis map.
 
+    faces: each face has index, id (stays the same after an edit; use it as
+    face_id in face_operation), area, geometry, its box (min, max) and, for a
+    flat face, its outward normal.
+
     faces / edges / vertices / shells are PAGED: they walk the collection one
     COM call per entity, so they return at most `limit` items starting at the
     0-based `offset` (default 200, hard ceiling 2000). The reply is

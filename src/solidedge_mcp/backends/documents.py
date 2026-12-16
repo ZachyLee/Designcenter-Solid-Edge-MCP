@@ -11,6 +11,7 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from . import placement_undo as _placement_undo
+from . import sync_edits as _sync_edits
 from .comutil import com_get
 from .constants import DocumentTypeConstants
 from .features._base import verifies_collection_growth
@@ -276,6 +277,8 @@ class DocumentManager:
             # the modal "This file exists. Do you want to overwrite it?", which
             # blocks every later COM call until somebody clicks it. Saying
             # which is meant costs nothing and cannot be missed.
+            # Before the close: a closed document no longer gives its name.
+            _sync_edits.forget(self.active_document)
             self.active_document.Close(bool(save))
             _placement_undo.forget(self.active_document)
             self.active_document = None
@@ -379,7 +382,9 @@ class DocumentManager:
         Undo the last operation on the active document.
 
         An assembly has no ``Undo``: there the last component move or turn
-        made through this server is undone (see ``placement_undo``).
+        made through this server is undone (see ``placement_undo``). A part
+        with face moves or turns made through this server undoes the last of
+        those (see ``sync_edits``); Solid Edge's own undo does not see them.
 
         Returns:
             Dict with undo status
@@ -388,6 +393,8 @@ class DocumentManager:
             doc = self.get_active_document()
             if com_get(doc, "Type", None) in _ASSEMBLIES:
                 return _placement_undo.undo(doc)
+            if _sync_edits.has_record(doc):
+                return _sync_edits.undo(doc)
             doc.Undo()
             return {"status": "undone"}
         except Exception as e:
@@ -404,6 +411,8 @@ class DocumentManager:
             doc = self.get_active_document()
             if com_get(doc, "Type", None) in _ASSEMBLIES:
                 return _placement_undo.redo(doc)
+            if _sync_edits.has_record(doc):
+                return _sync_edits.redo(doc)
             doc.Redo()
             return {"status": "redone"}
         except Exception as e:
@@ -652,6 +661,7 @@ class DocumentManager:
 
             self.active_document = None
             _placement_undo.forget()
+            _sync_edits.forget()
 
             result = {"status": "closed_all", "closed": closed, "total": count}
             if errors:

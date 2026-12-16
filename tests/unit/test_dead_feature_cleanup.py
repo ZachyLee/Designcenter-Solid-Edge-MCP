@@ -119,3 +119,19 @@ class TestVerifiesGeometry:
         result = _Verified([same, same], removed=[]).create_extruded_cutout_through_all()
         assert result["removed_features"] == []
         assert "was deleted" not in result["error"]
+
+
+class TestDeleteLastFeature:
+    def test_deletes_the_newest_feature(self):
+        body, hole = _Feature(), _Feature()
+        hole.Name = "Hole 1"
+        manager = _manager(["Body", "Hole 1"], {"Body": body, "Hole 1": hole})
+        reply = manager.delete_last_feature()
+        assert reply == {"status": "deleted", "feature_name": "Hole 1", "index": 1}
+        assert hole.deleted and not body.deleted
+
+    def test_never_deletes_the_first_feature(self):
+        body = _Feature()
+        reply = _manager(["Body"], {"Body": body}).delete_last_feature()
+        assert "Nothing to delete" in reply["error"]
+        assert not body.deleted
