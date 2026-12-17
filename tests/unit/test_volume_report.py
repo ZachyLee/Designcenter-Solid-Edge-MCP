@@ -40,6 +40,11 @@ class TestAnnotateVolume:
         result = annotate_volume({"status": "created"}, 5e-6, 5e-6, expect)
         assert "did not change" in result["volume_warning"]
 
+    def test_a_tool_that_says_it_changed_nothing_is_not_flagged(self):
+        result = annotate_volume({"status": "unchanged"}, 5e-6, 5e-6, "change")
+        assert result["volume_change_mm3"] == 0
+        assert "volume_warning" not in result
+
     def test_report_never_warns(self):
         result = annotate_volume({"status": "deleted"}, 5e-6, 5e-6, "report")
         assert result["volume_change_mm3"] == 0

@@ -169,6 +169,9 @@ def annotate_volume(
     warning: str | None = None
     if expect == "report":
         warning = None
+    elif result.get("status") == "unchanged":
+        # The tool itself says it changed nothing (the size asked for is the size it has).
+        warning = None
     elif unchanged:
         warning = "The body volume did not change: the feature may have had no effect."
     elif expect == "add" and change < 0:

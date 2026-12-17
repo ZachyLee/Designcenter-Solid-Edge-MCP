@@ -165,6 +165,28 @@ class TestGetBodyFaces:
         result = qm.get_body_faces()
         assert result["items"][0]["geometry"] == "plane"
 
+    def test_a_round_face_lists_its_radius_and_a_flat_one_does_not(self, query_mgr):
+        qm, doc = query_mgr
+        model = MagicMock()
+        doc.Models.Count = 1
+        doc.Models.Item.return_value = model
+
+        round_face = MagicMock()
+        round_face.Geometry.Type = -114972029  # GNTTypePropertyConstants.igCylinder
+        round_face.Geometry.Radius = 0.0127
+        flat_face = MagicMock()
+        flat_face.Geometry.Type = -1909484335  # GNTTypePropertyConstants.igPlane
+        flat_face.Geometry.Radius = 0.5
+
+        faces = MagicMock()
+        faces.Count = 2
+        faces.Item.side_effect = lambda i: [None, round_face, flat_face][i]
+        model.Body.Faces.return_value = faces
+
+        items = qm.get_body_faces()["items"]
+        assert items[0]["radius"] == 0.0127
+        assert "radius" not in items[1]
+
     def test_geometry_form_is_the_fallback(self, query_mgr):
         # When Geometry.Type is unreadable, GeometryForm is still consulted.
         qm, doc = query_mgr

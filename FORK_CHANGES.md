@@ -49,6 +49,13 @@ Called through `IDispatch.InvokeTypes` with a type per parameter
   half-round faces, so "only this face" can leave it out of round. The reply says
   `faces_changed` and `face_ids_changed`.
 - Leaves no feature; `undo_redo` makes the opposite change, like a face move.
+- `query_body` property `faces` now gives a round face its `radius` (mm), so the caller
+  knows what the resize starts from. A reply with `status: "unchanged"` (the radius asked
+  for is the radius it has) no longer carries a `volume_warning`.
+- Checked through the MCP server on Solid Edge 2026 after the build: clash check 17 of 17
+  with volumes in 1.9 s; an ordered shaft resized in 1.4 s with no message box; undo,
+  redo, save and reopen exact; 4 of 4 equal holes with the rules on, 1 with
+  `only_this_face`.
 
 Files: `backends/invoke.py` (new), `backends/sync_edits.py`, `backends/assembly/_query.py`,
 `backends/features/_misc.py`, `tools/features/_misc.py`, `tools/assembly.py`,
