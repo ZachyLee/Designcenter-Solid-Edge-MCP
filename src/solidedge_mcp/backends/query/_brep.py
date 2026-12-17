@@ -111,6 +111,11 @@ class BRepMixin:
                     if face_info["geometry"] == "plane":
                         with contextlib.suppress(Exception):
                             face_info["normal"] = list(sync_edits.face_normal(face))
+                    else:
+                        # A round face: the radius a resize_cylinder starts from.
+                        radius = com_get(com_get(face, "Geometry"), "Radius")
+                        if isinstance(radius, (int, float)):
+                            face_info["radius"] = float(radius)
                     face_list.append(face_info)
                 except Exception:
                     face_list.append({"index": i - 1})

@@ -106,6 +106,7 @@ adjustable_note
 after
 all_attributes
 all_sheets
+analysis
 angle
 applied
 arc
@@ -144,6 +145,7 @@ child_count
 children
 circle
 circles
+clashes
 closed
 closure_type
 cm
@@ -155,6 +157,8 @@ complete
 component
 component1
 component2
+component_a
+component_b
 component_checked
 component_index
 component_type
@@ -238,6 +242,7 @@ face1_index
 face2_index
 face_count
 face_id
+face_ids_changed
 face_index
 face_index1
 face_index2
@@ -248,6 +253,7 @@ face_style_note
 faces
 faces_after
 faces_before
+faces_changed
 faces_thickened
 faces_unreadable
 facet_count

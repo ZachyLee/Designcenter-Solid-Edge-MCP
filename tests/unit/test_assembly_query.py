@@ -468,25 +468,176 @@ class TestGetSubOccurrences:
 # ============================================================================
 
 
-class TestCheckInterference:
-    def test_reports_unsupported_without_calling_com(self, asm_mgr):
-        """CheckInterference cannot be driven from pywin32.
+def _named(name):
+    occurrence = MagicMock()
+    occurrence.Name = name
+    return occurrence
 
-        Status is an [out] enum pointer and NumInterferences an
-        [out, optional] variant, with six more optionals behind them. Every
-        argument shape tried against Solid Edge 2026 failed: supplying buffers
-        gave a buffer-parse error, omitting them DISP_E_TYPEMISMATCH.
-        """
+
+def _clashing_doc(doc, answer, report=None):
+    """Three parts; ``answer`` is what Solid Edge fills into the out parameters."""
+    parts = [_named("shaft.par:1"), _named("plate.par:1"), _named("screw.par:1")]
+    doc.Occurrences.Count = len(parts)
+    doc.Occurrences.Item.side_effect = lambda i: parts[i - 1]
+    doc._oleobj_.GetIDsOfNames.return_value = 24579
+
+    def invoke(dispid, lcid, flags, result, types, *args):
+        if isinstance(args[7], str):  # the report call: argument 8 is the file path
+            if report is None:
+                raise RuntimeError("E_FAIL")
+            with open(args[7], "w", encoding="utf-8-sig") as out:
+                out.write(report)
+            return (answer[0], answer[1])
+        return answer
+
+    doc._oleobj_.InvokeTypes.side_effect = invoke
+    return parts
+
+
+REPORT = """Report Name: clashes.txt
+Select Set #1:
+    shaft.par:1
+    plate.par:1
+
+Interferences:
+    1 of 2
+    shaft.par:1
+    Located at:     0.00 mm     -430.25 mm     400.05 mm
+
+    plate.par:1
+    Located at:     0.00 mm     -496.96 mm     400.05 mm
+
+    Interference Volume 21291.413 mm^3
+    Located at:     0.00 mm     -309.56 mm     400.05 mm
+
+    2 of 2
+    plate.par:1
+    screw.par:1
+    Interference Volume 352.326 mm^3
+"""
+
+
+def _answers(pairs, report):
+    def invoke(dispid, lcid, flags, result, types, *args):
+        if isinstance(args[7], str):
+            if report is None:
+                raise RuntimeError("E_FAIL")
+            with open(args[7], "w", encoding="utf-8-sig") as out:
+                out.write(report)
+            return pairs[:2]
+        return pairs
+
+    return invoke
+
+
+class TestCheckInterference:
+    @pytest.fixture(autouse=True)
+    def _plain_objects(self, monkeypatch):
+        # The fakes are plain objects already; win32com is not there to wrap them.
+        from solidedge_mcp.backends.assembly import _query
+
+        monkeypatch.setattr(_query, "_late_bound", lambda item: item)
+
+    def test_every_pair_is_checked_with_the_types_solid_edge_accepts(self, asm_mgr):
         am, doc = asm_mgr
-        occurrences = MagicMock()
-        occurrences.Count = 2
-        occurrences.Item.side_effect = lambda i: MagicMock()
-        doc.Occurrences = occurrences
+        parts = _clashing_doc(doc, (1, 0, (), ()))
 
         result = am.check_interference()
-        assert result["unsupported"] is True
-        assert "bounding_box" in result["error"]
-        doc.CheckInterference.assert_not_called()
+
+        assert result == {
+            "status": "no_interference",
+            "analysis": "no interference",
+            "count": 0,
+            "clashes": [],
+            "component_checked": None,
+        }
+        doc._oleobj_.GetIDsOfNames.assert_called_once_with(0, "CheckInterference")
+        # Verified on Solid Edge 2026: set 1 as an array of objects by value, the
+        # status by reference, six plain fillers that are 0, the count by reference
+        # and the two result arrays as in/out arrays of objects, given empty.
+        doc._oleobj_.InvokeTypes.assert_called_once_with(
+            24579,
+            0,
+            1,
+            (24, 0),
+            (
+                (3, 1),
+                (0x2009, 1),
+                (0x4003, 2),
+                (12, 1),
+                (12, 1),
+                (12, 1),
+                (12, 1),
+                (12, 1),
+                (12, 1),
+                (0x400C, 2),
+                (0x6009, 3),
+                (0x6009, 3),
+            ),
+            3,
+            parts,
+            0,
+            4,  # seInterferenceComparisonSet1vsItself
+            0,
+            0,
+            False,
+            0,
+            0,
+            0,
+            [],
+            [],
+        )
+
+    def test_one_component_is_checked_against_all_others(self, asm_mgr):
+        am, doc = asm_mgr
+        parts = _clashing_doc(doc, (1, 0, None, None))
+
+        result = am.check_interference(component_index=1)
+
+        assert result["status"] == "no_interference"
+        args = doc._oleobj_.InvokeTypes.call_args.args[5:]
+        assert args[:4] == (1, [parts[1]], 0, 2)  # seInterferenceComparisonSet1vsAllOther
+
+    def test_clashes_are_named_and_get_the_volume_from_the_report(self, asm_mgr):
+        am, doc = asm_mgr
+        parts = _clashing_doc(doc, (2, 2, (), ()), report=REPORT)
+        # A part inside a subassembly comes back as a Reference: no Name, an Object.
+        reference = MagicMock(spec=["Object"])
+        reference.Object = parts[2]
+        doc._oleobj_.InvokeTypes.side_effect = _answers(
+            (2, 2, (parts[0], parts[1]), (parts[1], reference)), REPORT
+        )
+
+        result = am.check_interference()
+
+        assert result["status"] == "interference"
+        assert result["analysis"] == "confirmed interference"
+        assert result["count"] == 2
+        assert result["clashes"] == [
+            {"component_a": "shaft.par:1", "component_b": "plate.par:1", "volume_mm3": 21291.413},
+            {"component_a": "plate.par:1", "component_b": "screw.par:1", "volume_mm3": 352.326},
+        ]
+        report_call = doc._oleobj_.InvokeTypes.call_args_list[1].args
+        assert len(report_call[4]) == 10
+        assert report_call[12].endswith("clashes.txt") and report_call[13] == 9
+
+    def test_clashes_are_still_listed_when_the_report_fails(self, asm_mgr):
+        am, doc = asm_mgr
+        parts = _clashing_doc(doc, None)
+        doc._oleobj_.InvokeTypes.side_effect = _answers((2, 1, (parts[0],), (parts[1],)), None)
+
+        result = am.check_interference()
+
+        assert result["clashes"] == [{"component_a": "shaft.par:1", "component_b": "plate.par:1"}]
+
+    def test_a_report_in_other_words_gives_no_volumes(self):
+        from solidedge_mcp.backends.assembly._query import clash_volumes
+
+        assert clash_volumes("1 von 2\n a\n b\n Volumen 3,5 mm^3") == []
+        assert clash_volumes(REPORT) == [
+            (frozenset({"shaft.par:1", "plate.par:1"}), 21291.413),
+            (frozenset({"plate.par:1", "screw.par:1"}), 352.326),
+        ]
 
     def test_invalid_index_still_validated(self, asm_mgr):
         am, doc = asm_mgr

@@ -19,6 +19,14 @@ Three things the caller must know, all verified on Solid Edge 2026:
   one hole of four equal ones moves all four. ``only_this_face`` suspends the
   rules for the one edit. ``SuspendLiveRules(True)`` stays on for the whole
   Solid Edge session, so it is always switched back.
+* The radius of a cylinder (a shaft or a hole) is changed with
+  ``Model.SyncRadiate``. Moving the round face slides the whole shaft sideways,
+  ``FaceOffsets.Add`` changes nothing and ``ResizeHoles.Add`` fails on a shaft.
+  SyncRadiate on a body that is still ordered does not raise: Solid Edge shows a
+  modal "The requested modification cannot be made." box, the call waits until
+  somebody clicks OK (it sat for 522 s) and then returns with nothing changed.
+  So the body is always made synchronous first, the box is clicked away if it
+  still comes, and the radius is read back.
 
 All lengths here are metres and all angles radians, as in every backend.
 """
@@ -31,14 +39,39 @@ from typing import Any
 
 from .comutil import com_get
 from .constants import FaceQueryConstants
+from .dialogs import dismiss_informational_dialog
+from .invoke import IN, VT_ARRAY, VT_BOOL, VT_BYREF, VT_DISPATCH, VT_I4, VT_R8, invoke_method
 
 #: SyncLinearMove / SyncRotate: the faces next to the moved one extend or trim.
 _CONNECTED_EXTEND_TRIM = 0
 #: SyncLinearMove / SyncRotate: the selected face wins over the rest of the model.
 _PRECEDENCE_SELECTED = 1
 
+#: ModelingModeConstants: seModelingModeSynchronous, seModelingModeOrdered.
+_SYNCHRONOUS = 1
+_ORDERED = 2
+#: Model.SyncRadiate(NumOfObjects, psaObjects, RadiateValue, bRadiateAllCoAxialFaces,
+#:   nNumberOfMovingGroups, MovingGroupPositions, NumberOfEntitiesInEachMovingGroup,
+#:   MovingGroupEntities). All eight must be given, with these types (Solid Edge 2026):
+#: four arguments give DISP_E_TYPEMISMATCH, and the fifth as VT_INT, as the type
+#: library declares it, is refused by pywin32.
+_RADIATE_TYPES = (
+    (VT_I4, IN),
+    (VT_ARRAY | VT_DISPATCH, IN),
+    (VT_R8, IN),
+    (VT_BOOL, IN),
+    (VT_BYREF | VT_I4, IN),
+    (VT_BYREF | VT_ARRAY | VT_R8, IN),
+    (VT_BYREF | VT_ARRAY | VT_I4, IN),
+    (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN),
+)
+#: How the text of the box starts that Solid Edge shows when it refuses a radiate.
+_RADIATE_REFUSED = "The requested modification cannot be made."
+#: Two radii closer than this (metres) are the same radius.
+_SAME_RADIUS = 1e-9
+
 NOTHING_TO_UNDO = (
-    "Nothing to undo on this part. Only face moves and turns made through this "
+    "Nothing to undo on this part. Only face moves, turns and cylinder resizes made through this "
     "server since the part was opened can be undone here; an edit that made a "
     "feature (a hole, a round, a cut, a deleted hole) is undone by deleting that feature."
 )
@@ -48,6 +81,7 @@ Vector = tuple[float, float, float]
 # Per entry: the document's full name, then what to run again.
 #   ("move", face_id, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
+#   ("radiate", face_id, radius_change, only_this_face)
 _Entry = tuple[Any, ...]
 _undo: list[_Entry] = []
 _redo: list[_Entry] = []
@@ -122,6 +156,21 @@ def make_synchronous(doc: Any) -> int:
         #   dVolumeDifference). The arguments are the ones that worked on Solid Edge 2026.
         doc.MoveToSynchronous(features.Item(index), True, False, 0, None, 0, None, 0.0)
         moved += 1
+    return moved
+
+
+def ensure_synchronous(doc: Any) -> bool:
+    """Move every feature that is still ordered to synchronous. True when one was moved."""
+    features = com_get(_model(doc), "Features")
+    moved = False
+    for index in range(int(com_get(features, "Count", 0) or 0), 0, -1):
+        feature = features.Item(index)
+        if com_get(feature, "ModelingModeType") == _ORDERED:
+            doc.MoveToSynchronous(feature, True, False, 0, None, 0, None, 0.0)
+            moved = True
+    # Refused (0x807B008C) while a feature is still ordered, accepted after the move.
+    if com_get(doc, "ModelingMode") == _ORDERED:
+        doc.ModelingMode = _SYNCHRONOUS
     return moved
 
 
@@ -295,6 +344,94 @@ def resize_round(doc: Any, face_index: int, radius: float, face_id: int = -1) ->
     }
 
 
+def _radius(face: Any) -> float | None:
+    """The radius of a round face, or None for a face that has none (a flat one)."""
+    radius = com_get(com_get(face, "Geometry"), "Radius")
+    return float(radius) if isinstance(radius, (int, float)) else None
+
+
+def _radii(doc: Any) -> dict[Any, float]:
+    """Face id -> radius, for every round face of the body."""
+    faces = _model(doc).Body.Faces(FaceQueryConstants.igQueryAll)
+    found: dict[Any, float] = {}
+    for index in range(1, int(faces.Count) + 1):
+        face = faces.Item(index)
+        radius = _radius(face)
+        if radius is not None:
+            found[com_get(face, "ID")] = radius
+    return found
+
+
+def _radiate(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
+    """Change the radius of ``face`` by ``change`` (plus = bigger, for a shaft and a hole)."""
+    if only_this_face:
+        doc.SuspendLiveRules(True)
+    try:
+        with dismiss_informational_dialog(_RADIATE_REFUSED) as watcher:
+            invoke_method(
+                _model(doc), "SyncRadiate", _RADIATE_TYPES, 1, [face], change, False, 0, [], [], []
+            )
+        if watcher.dismissed:
+            raise RuntimeError(
+                "Solid Edge refused the change: " + _RADIATE_REFUSED + " Nothing was changed."
+            )
+    finally:
+        if only_this_face:
+            doc.SuspendLiveRules(False)
+
+
+def resize_cylinder(
+    doc: Any, face_index: int, radius: float, only_this_face: bool = False, face_id: int = -1
+) -> dict[str, Any]:
+    """Give the round face of a shaft or a hole a new radius. Leaves no feature in the tree."""
+    if radius <= 0:
+        raise ValueError("The radius must be more than zero.")
+    face = _face(_model(doc), face_index, face_id)
+    kept_id = com_get(face, "ID")
+    old = _radius(face)
+    if old is None:
+        raise ValueError(
+            "That face is not round, so it has no radius to change. "
+            "Pick the round face of the shaft or hole (query_body lists the faces)."
+        )
+    change = radius - old
+    if abs(change) < _SAME_RADIUS:
+        return {"status": "unchanged", "type": "resize_cylinder", "face_id": kept_id, "radius": old}
+    made = ensure_synchronous(doc)
+    before = _radii(doc)
+    # Looked up again: making the body synchronous can stale the face.
+    _radiate(doc, _face(_model(doc), face_index, face_id), change, only_this_face)
+    after = _radii(doc)
+    changed = [
+        each
+        for each, value in after.items()
+        if each in before and abs(value - before[each]) > _SAME_RADIUS
+    ]
+    new = after.get(kept_id)
+    if new is None or abs(new - radius) > 1e-6:
+        raise RuntimeError(
+            "Solid Edge did not give the face the new radius "
+            f"(asked {radius * 1000:g} mm, it reads "
+            f"{'nothing' if new is None else format(new * 1000, 'g') + ' mm'})."
+        )
+    if kept_id is not None:
+        _remember(doc, ("radiate", kept_id, change, only_this_face))
+    return {
+        "status": "resized",
+        "type": "resize_cylinder",
+        "face_index": face_index,
+        "face_id": kept_id,
+        "old_radius": old,
+        "radius": new,
+        "diameter": new * 2,
+        "faces_changed": len(changed),
+        "face_ids_changed": changed,
+        "made_synchronous": made,
+        "live_rules": _rules(only_this_face),
+        "undo": "undo_redo, action undo, gives the old radius back.",
+    }
+
+
 def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
     """Run a recorded edit forwards (sign 1) or backwards (sign -1)."""
     kind, face_id = entry[0], entry[1]
@@ -306,6 +443,10 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
         _, _, along, distance, only = entry
         _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
         return {"type": "face_move", "face_id": face_id, "distance": sign * distance}
+    if kind == "radiate":
+        _, _, change, only = entry
+        _radiate(doc, face(), sign * change, only)
+        return {"type": "resize_cylinder", "face_id": face_id, "radius": _radius(face())}
     _, _, point1, point2, angle, only = entry
     _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
     return {"type": "face_rotate_synchronous", "face_id": face_id, "angle_radians": sign * angle}
@@ -327,7 +468,7 @@ def _step(
 
 
 def has_record(doc: Any) -> bool:
-    """True when ``doc`` has a face move or turn that this module can undo or redo."""
+    """True when ``doc`` has a move, turn or resize that this module can undo or redo."""
     key = _key(doc)
     return any(entry[0] == key for entry in (*_undo, *_redo))
 

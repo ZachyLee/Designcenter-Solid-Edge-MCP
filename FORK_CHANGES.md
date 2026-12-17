@@ -4,6 +4,64 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-17
+
+### `query_component` property `interference` — the clash check works
+
+It used to answer "not reachable through COM automation". It is reachable:
+`AssemblyDocument.CheckInterference` only refuses the argument types pywin32 guesses.
+Called through `IDispatch.InvokeTypes` with a type per parameter
+(`backends/invoke.py`, new) it answers in 0.3 s for an 86-part assembly (Solid Edge 2026).
+
+- No `component_index`: every top-level component against every other
+  (`seInterferenceComparisonSet1vsItself`). With one: that component against all others.
+- Reply: `status` (`no_interference` / `interference`), `analysis` (Solid Edge's own
+  status by name), `count`, and `clashes`: `component_a`, `component_b` and, when Solid
+  Edge's report names the same two parts, `volume_mm3`. The volume comes from a second
+  call that writes Solid Edge's text report to a temporary file; when that fails, or the
+  report is not in English or not in mm^3, the clashes are listed without a volume.
+- A part inside a subassembly comes back as a Reference; its name is read from
+  `Reference.Object`.
+- Verified live: a shaft moved 5 mm into its neighbours went from 0 to 3 clashes and back
+  to 0. The imported SolidWorks sample has 17 on its own: 16 screws in threaded holes
+  (352 mm3 each) and one real one. The thread options of `CheckInterference` and
+  `CheckInterference2` are accepted and change nothing on imported parts, so the tool does
+  not offer them; the volume is what tells a screw from a real clash.
+- Not reachable: the "confirmed" flags (argument 13) and the clash bodies (argument 14)
+  answer E_INVALIDARG in every shape tried. Neither is needed.
+
+### `face_operation` type `resize_cylinder` — a new diameter for a shaft or a hole
+
+`radius` is the new radius of the round face. `Model.SyncRadiate` does it, again through
+`InvokeTypes` (all eight parameters typed; four give a type mismatch).
+
+- Verified live on parts translated from SolidWorks: a shaft 25.4 -> 30.0 mm and
+  25.4 -> 20.8 mm (length kept, still 3 faces, volume as the maths says), a bore and a
+  bolt hole made bigger. Each held after save, close and reopen.
+- **The body is made synchronous first, always.** On a body that is still ordered
+  SyncRadiate does not raise: Solid Edge shows a modal "The requested modification cannot
+  be made." box and the call waits until somebody clicks OK (522 s in the probe), then
+  returns with nothing changed. So `ensure_synchronous` moves every ordered feature and
+  sets `ModelingMode`, the call runs under `dismiss_informational_dialog` for exactly that
+  box, and the radius is read back: a radius that did not change is an error.
+- **Live rules.** With the rules on, equal faces change together (one bolt-hole face
+  asked, 4 of 4 changed); `only_this_face=true` changes one. A hole can be made of two
+  half-round faces, so "only this face" can leave it out of round. The reply says
+  `faces_changed` and `face_ids_changed`.
+- Leaves no feature; `undo_redo` makes the opposite change, like a face move.
+- `query_body` property `faces` now gives a round face its `radius` (mm), so the caller
+  knows what the resize starts from. A reply with `status: "unchanged"` (the radius asked
+  for is the radius it has) no longer carries a `volume_warning`.
+- Checked through the MCP server on Solid Edge 2026 after the build: clash check 17 of 17
+  with volumes in 1.9 s; an ordered shaft resized in 1.4 s with no message box; undo,
+  redo, save and reopen exact; 4 of 4 equal holes with the rules on, 1 with
+  `only_this_face`.
+
+Files: `backends/invoke.py` (new), `backends/sync_edits.py`, `backends/assembly/_query.py`,
+`backends/features/_misc.py`, `tools/features/_misc.py`, `tools/assembly.py`,
+`tools/_units.py`. Tests: `tests/unit/test_sync_edits.py`,
+`tests/unit/test_assembly_query.py`, `tests/unit/test_tools_features.py`.
+
 ## 2026-12-15
 
 ### `face_operation` — synchronous edits on a part without history
