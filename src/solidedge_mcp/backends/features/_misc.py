@@ -564,7 +564,7 @@ class MiscFeaturesMixin:
         except Exception as e:
             return error_result(e)
 
-    # The four below work on a body without history (an imported part); see
+    # The five below work on a body without history (an imported part); see
     # ``backends/sync_edits.py`` for what was verified on Solid Edge 2026.
 
     def make_synchronous(self) -> dict[str, Any]:
@@ -636,6 +636,16 @@ class MiscFeaturesMixin:
         try:
             doc = self.doc_manager.get_active_document()
             return sync_edits.resize_round(doc, face_index, radius, face_id)
+        except Exception as e:
+            return error_result(e)
+
+    def resize_cylinder(
+        self, face_index: int, radius: float, only_this_face: bool = False, face_id: int = -1
+    ) -> dict[str, Any]:
+        """Give the round face of a shaft or a hole a new radius (metres)."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return sync_edits.resize_cylinder(doc, face_index, radius, only_this_face, face_id)
         except Exception as e:
             return error_result(e)
 

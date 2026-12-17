@@ -187,6 +187,7 @@ def face_operation(
         "move",
         "rotate_about_axis",
         "resize_round",
+        "resize_cylinder",
         "make_synchronous",
         "rotate_by_points",
         "rotate_by_edge",
@@ -212,7 +213,7 @@ def face_operation(
 ) -> dict[str, Any]:
     """Move, turn or resize a face of the solid body (synchronous editing).
 
-    move, rotate_about_axis and resize_round also work on a part with no
+    move, rotate_about_axis, resize_round and resize_cylinder also work on a part with no
     history, such as an imported one: the faces next to the edited face follow.
     Pick the face by face_index (0-based, as query_body lists them; indexes can
     change after an edit) or by face_id (from query_body; stays the same after
@@ -226,8 +227,13 @@ def face_operation(
     the axis from axis_x1/y1/z1 to axis_x2/y2/z2 (mm). Both leave no feature in
     the tree; undo_redo undoes them. resize_round: radius in mm for the round
     on that face; it leaves a feature, and deleting that feature undoes it.
+    resize_cylinder: radius in mm = the NEW radius (half the new diameter) of
+    the round face of a shaft or a hole; the length and the axis stay. It
+    leaves no feature; undo_redo undoes it. faces_changed says how many round
+    faces got a new radius: equal holes change together, and a hole can be
+    made of two half-round faces, so use only_this_face only when asked.
     make_synchronous: moves the ordered features of the part to synchronous;
-    the three above do this themselves when needed (made_synchronous: true).
+    the four above do this themselves when needed (made_synchronous: true).
 
     By default Solid Edge keeps symmetric and equal faces together (move one
     of four equal holes and all four move). only_this_face=true switches that
@@ -274,6 +280,13 @@ def face_operation(
         case "resize_round":
             return feature_manager.resize_round(
                 face_index=face_index, radius=radius, face_id=face_id
+            )
+        case "resize_cylinder":
+            return feature_manager.resize_cylinder(
+                face_index=face_index,
+                radius=radius,
+                only_this_face=only_this_face,
+                face_id=face_id,
             )
         case "make_synchronous":
             return feature_manager.make_synchronous()

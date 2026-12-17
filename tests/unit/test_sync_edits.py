@@ -12,9 +12,21 @@ from solidedge_mcp.backends import sync_edits
 E_INVALIDARG = "The parameter is incorrect."
 
 
+class _Round:
+    def __init__(self, radius):
+        self.Radius = radius
+
+
+class _Flat:
+    @property
+    def Radius(self):  # noqa: N802 - COM member name
+        raise RuntimeError("a plane has no radius")
+
+
 class _Face:
-    def __init__(self, face_id, box, normal):
+    def __init__(self, face_id, box, normal, radius=None):
         self.ID = face_id
+        self.Geometry = _Flat() if radius is None else _Round(radius)
         self.box = list(box)
         self.normal = normal
         self.stale = False
@@ -51,7 +63,13 @@ class _Doc:
         self.rules_off = False
         self.rules_log = []
         self.calls = []
-        self.features = [object()] if ordered else []
+        self.radius = 0.0127
+        self.holes = {11: 0.005, 12: 0.005}
+        self.refuses_radiate = False
+        self.ModelingMode = 2 if ordered else 1
+        feature = MagicMock()
+        feature.ModelingModeType = 2
+        self.features = [feature] if ordered else []
         model = MagicMock()
         model.Features.Count = len(self.features)
         model.Features.Item.side_effect = lambda index: self.features[index - 1]
@@ -62,6 +80,8 @@ class _Doc:
         model.SyncLinearMove.side_effect = self._linear_move
         model.SyncRotate.side_effect = self._rotate
         model.ResizeRounds.Add.side_effect = self._resize
+        model._oleobj_.GetIDsOfNames.return_value = 182
+        model._oleobj_.InvokeTypes.side_effect = self._radiate
         self.model = model
         self.Models = MagicMock()
         self.Models.Count = 1
@@ -72,8 +92,38 @@ class _Doc:
         # New objects on every read, like Solid Edge after an edit.
         end = _Face(7, (self.length, -0.01, -0.01, self.length, 0.01, 0.01), (1.0, 0.0, 0.0))
         start = _Face(3, (0.0, -0.01, -0.01, 0.0, 0.01, 0.01), (-1.0, 0.0, 0.0))
-        self._made = [start, end]
+        side = _Face(5, (0.0, -0.01, -0.01, self.length, 0.01, 0.01), (0.0, 1.0, 0.0), self.radius)
+        holes = [
+            _Face(face_id, (0.1, 0.0, 0.0, 0.1, 0.0, 0.0), (0.0, 1.0, 0.0), radius)
+            for face_id, radius in self.holes.items()
+        ]
+        self._made = [start, end, side, *holes]
         return self._made
+
+    def _radiate(self, dispid, lcid, flags, result, types, count, faces, change, coaxial, *rest):
+        # The eight typed arguments that worked on Solid Edge 2026.
+        assert (dispid, lcid, flags, result) == (182, 0, 1, (24, 0))
+        assert types == (
+            (3, 1),
+            (0x2009, 1),
+            (5, 1),
+            (11, 1),
+            (0x4003, 1),
+            (0x6005, 1),
+            (0x6003, 1),
+            (0x6009, 1),
+        )
+        assert (count, coaxial, rest) == (1, False, (0, [], [], []))
+        assert not self.ordered, "a radiate on an ordered body hangs on a message box"
+        assert len(faces) == 1 and not faces[0].stale
+        self.calls.append(("radiate", faces[0].ID, change, self.rules_off))
+        if self.refuses_radiate:
+            return
+        if faces[0].ID == 5:
+            self.radius += change
+        else:
+            for face_id in self.holes if not self.rules_off else [faces[0].ID]:
+                self.holes[face_id] += change
 
     def _check(self, faces):
         if self.ordered:
@@ -103,6 +153,7 @@ class _Doc:
         assert feature is self.features[0]
         assert rest == (True, False, 0, None, 0, None, 0.0)
         self.ordered = False
+        feature.ModelingModeType = 1
 
     def SuspendLiveRules(self, off):  # noqa: N802 - COM member name
         self.rules_off = off
@@ -244,3 +295,58 @@ def test_when_the_convert_itself_fails_the_first_error_is_the_one_reported():
     doc.model.SyncLinearMove.side_effect = RuntimeError("first")
     with pytest.raises(RuntimeError, match="first"):
         sync_edits.move_face(doc, 1, 0.01)
+
+
+def test_resize_cylinder_makes_the_body_synchronous_first_and_changes_the_radius():
+    doc = _Doc()
+    reply = sync_edits.resize_cylinder(doc, 0, 0.015, face_id=5)
+    assert not doc.ordered and doc.ModelingMode == 1
+    assert doc.calls == [("radiate", 5, pytest.approx(0.0023), False)]
+    assert reply["status"] == "resized" and reply["made_synchronous"] is True
+    assert reply["old_radius"] == pytest.approx(0.0127)
+    assert reply["radius"] == pytest.approx(0.015) and reply["diameter"] == pytest.approx(0.03)
+    assert reply["faces_changed"] == 1 and reply["face_ids_changed"] == [5]
+
+
+def test_resize_cylinder_reports_equal_holes_that_changed_together():
+    doc = _Doc(ordered=False)
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11)
+    assert reply["faces_changed"] == 2 and reply["live_rules"] == "on"
+    assert reply["made_synchronous"] is False
+
+
+def test_resize_cylinder_only_this_face_switches_the_live_rules_back_on():
+    doc = _Doc(ordered=False)
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, only_this_face=True, face_id=11)
+    assert reply["faces_changed"] == 1 and doc.holes == {11: pytest.approx(0.006), 12: 0.005}
+    assert doc.rules_log == [True, False]
+
+
+def test_resize_cylinder_undo_and_redo():
+    doc = _Doc(ordered=False)
+    sync_edits.resize_cylinder(doc, 0, 0.0104, face_id=5)
+    assert sync_edits.undo(doc)["radius"] == pytest.approx(0.0127)
+    assert sync_edits.redo(doc)["radius"] == pytest.approx(0.0104)
+    assert [call[2] for call in doc.calls] == [
+        pytest.approx(-0.0023),
+        pytest.approx(0.0023),
+        pytest.approx(-0.0023),
+    ]
+
+
+def test_resize_cylinder_says_so_when_solid_edge_changes_nothing():
+    doc = _Doc(ordered=False)
+    doc.refuses_radiate = True
+    with pytest.raises(RuntimeError, match="did not give the face the new radius"):
+        sync_edits.resize_cylinder(doc, 0, 0.015, face_id=5)
+    assert not sync_edits.has_record(doc)
+
+
+def test_resize_cylinder_refuses_a_flat_face_and_a_same_radius():
+    doc = _Doc(ordered=False)
+    with pytest.raises(ValueError, match="not round"):
+        sync_edits.resize_cylinder(doc, 0, 0.015, face_id=7)
+    assert sync_edits.resize_cylinder(doc, 0, 0.0127, face_id=5)["status"] == "unchanged"
+    with pytest.raises(ValueError, match="more than zero"):
+        sync_edits.resize_cylinder(doc, 0, 0.0, face_id=5)
+    assert doc.calls == []

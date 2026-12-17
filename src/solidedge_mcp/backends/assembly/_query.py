@@ -4,12 +4,25 @@ import contextlib
 import math
 import os
 import re
+import shutil
+import tempfile
 import time
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import describe_document_type
+from ..invoke import (
+    IN,
+    IN_OUT,
+    OUT,
+    VT_ARRAY,
+    VT_BYREF,
+    VT_DISPATCH,
+    VT_I4,
+    VT_VARIANT,
+    invoke_method,
+)
 from ..logging import get_logger
 from ._base import com_get
 
@@ -25,6 +38,94 @@ BOX_DEPTH = 1
 
 #: A part occurrence ("bolt.par:1", "plate.psm:3") has no children to read.
 _PART_NAME = re.compile(r"\.(par|psm)(:\d+)?$", re.IGNORECASE)
+
+
+#: AssemblyDocument.CheckInterference(NumElementsSet1, Set1, Status, ComparisonMethod,
+#:   NumElementsSet2, Set2, AddInterferenceAsOccurrence, ReportFilename, ReportType,
+#:   NumInterferences, InterferingPartsSet1, InterferingPartsOtherSet, ...).
+#: The types that work on Solid Edge 2026. The late-bound call fails with every
+#: argument shape; the two result arrays only work as in/out arrays of objects.
+_CHECK_TYPES = (
+    (VT_I4, IN),
+    (VT_ARRAY | VT_DISPATCH, IN),
+    (VT_BYREF | VT_I4, OUT),
+    *((VT_VARIANT, IN),) * 6,
+    (VT_BYREF | VT_VARIANT, OUT),
+    (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN_OUT),
+    (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN_OUT),
+)
+#: InterferenceComparisonConstants.
+_SET1_VS_ALL_OTHER = 2
+_SET1_VS_ITSELF = 4
+#: InterferenceReportConstants: seInterferenceReportPartNames | ...InterferenceVolume.
+_REPORT_NAMES_AND_VOLUMES = 1 | 8
+#: InterferenceStatusConstants.
+_STATUS_NAMES = {
+    1: "no interference",
+    2: "confirmed interference",
+    3: "probable interference",
+    4: "confirmed and probable interference",
+    5: "incomplete analysis",
+}
+
+_REPORT_ENTRY = re.compile(r"^\s*\d+ of \d+\s*$")
+_REPORT_VOLUME = re.compile(r"(\d+(?:\.\d+)?)\s*mm\^3")
+
+
+def _late_bound(item: Any) -> Any:
+    """A raw dispatch object as a proxy whose members can be read."""
+    with contextlib.suppress(Exception):
+        from win32com.client import dynamic
+
+        return dynamic.Dispatch(item)
+    return item
+
+
+def _clash_name(item: Any) -> str:
+    """The name of one side of a clash.
+
+    Solid Edge hands the two sides back as raw dispatch objects. Most are
+    occurrences; a part inside a subassembly comes as a Reference, whose
+    ``Object`` is the occurrence.
+    """
+    obj = _late_bound(item)
+    name = com_get(obj, "Name") or com_get(com_get(obj, "Object"), "Name")
+    return str(name) if name else "unknown"
+
+
+def clash_volumes(report: str) -> list[tuple[frozenset[str], float]]:
+    """Read (the two part names, the clash volume in mm3) per clash from a report.
+
+    Each clash is a block: "3 of 17", the two part names, "Interference Volume
+    352.326 mm^3". A report in other words or units gives an empty list.
+    """
+    found: list[tuple[frozenset[str], float]] = []
+    names: list[str] | None = None
+    for raw in report.splitlines():
+        line = raw.strip()
+        if _REPORT_ENTRY.match(line):
+            names = []
+        elif names is not None and line:
+            volume = _REPORT_VOLUME.search(line)
+            if volume:
+                if len(names) == 2:
+                    found.append((frozenset(names), float(volume.group(1))))
+                names = None
+            elif not line.startswith("Located at"):
+                names.append(line)
+    return found
+
+
+def _add_volumes(clashes: list[dict[str, Any]], report: str) -> None:
+    """Give each clash its ``volume_mm3`` when the report names the same two parts."""
+    volumes = clash_volumes(report)
+    for clash in clashes:
+        pair = frozenset((clash["component_a"], clash["component_b"]))
+        for at, (names, volume) in enumerate(volumes):
+            if names == pair:
+                clash["volume_mm3"] = volume
+                del volumes[at]
+                break
 
 
 class QueryMixin:
@@ -755,28 +856,78 @@ class QueryMixin:
             ):
                 return {"error": f"Invalid component index: {component_index}"}
 
-            # AssemblyDocument.CheckInterference declares Status as an [out]
-            # InterferenceStatusConstants* and NumInterferences as an
-            # [out, optional] VT_VARIANT*, with six more [in,out] optionals
-            # after them. pywin32 gives every parameter a positional slot and
-            # cannot synthesise the enum out-pointer, so every argument shape
-            # tried against Solid Edge 2026 fails: passing the buffers gives a
-            # buffer-parse error, omitting them gives DISP_E_TYPEMISMATCH.
+            if component_index is None:
+                set1 = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
+                method = _SET1_VS_ITSELF
+            else:
+                set1 = [occurrences.Item(component_index + 1)]
+                method = _SET1_VS_ALL_OTHER
+
+            # The fillers for the optional arguments must be 0: None gives a type
+            # mismatch and Missing fails once NumInterferences is in the call.
+            status, count, first, other = invoke_method(
+                doc,
+                "CheckInterference",
+                _CHECK_TYPES,
+                len(set1),
+                set1,
+                0,
+                method,
+                0,
+                0,
+                False,
+                0,
+                0,
+                0,
+                [],
+                [],
+            )
+            clashes = [
+                {"component_a": _clash_name(a), "component_b": _clash_name(b)}
+                for a, b in zip(first or (), other or (), strict=False)
+            ]
+            if clashes:
+                _add_volumes(clashes, self._clash_report(doc, set1, method))
             return {
-                "error": (
-                    "Interference checking is not reachable through COM automation. "
-                    "AssemblyDocument.CheckInterference returns its result through an "
-                    "out-parameter that pywin32 cannot supply, and every argument form "
-                    "fails with a type mismatch. Use Inspect > Check Interference in "
-                    "Solid Edge, or compare component bounding boxes with "
-                    "query_component(property='bounding_box') for a rough overlap test."
-                ),
-                "unsupported": True,
+                "status": "no_interference" if int(count) == 0 else "interference",
+                "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
+                "count": int(count),
+                "clashes": clashes,
                 "component_checked": component_index,
             }
 
         except Exception as e:
             return error_result(e)
+
+    @staticmethod
+    def _clash_report(doc: Any, set1: list[Any], method: int) -> str:
+        """The text of Solid Edge's own clash report (part names and volumes), or ""."""
+        folder = tempfile.mkdtemp(prefix="solidedge-mcp-")
+        # A new folder, so the file cannot exist: Solid Edge asks before it overwrites.
+        path = os.path.join(folder, "clashes.txt")
+        try:
+            invoke_method(
+                doc,
+                "CheckInterference",
+                _CHECK_TYPES[:10],
+                len(set1),
+                set1,
+                0,
+                method,
+                0,
+                0,
+                False,
+                path,
+                _REPORT_NAMES_AND_VOLUMES,
+                0,
+            )
+            with open(path, encoding="utf-8-sig", errors="replace") as report:
+                return report.read()
+        except Exception as e:
+            _logger.info(f"No clash report, so no clash volumes: {e}")
+            return ""
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def get_bom(self) -> dict[str, Any]:
         """
