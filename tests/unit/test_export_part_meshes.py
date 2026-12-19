@@ -130,3 +130,29 @@ class TestExportPartMeshes:
         em, doc, _saves = assembly
         doc.Type = DocumentTypeConstants.igPartDocument
         assert "error" in em.export_part_meshes(str(tmp_path))
+
+    def test_part_keys_sharing_a_file_save_it_once(self, assembly, tmp_path):
+        em, _doc, saves = assembly
+        result = em.export_part_meshes(str(tmp_path), part_keys=["1/0", "1/1"])
+        assert [name for name, _ in saves] == ["b"]
+        assert [part["stl"] for part in result["parts"]] == ["p0.stl", "p0.stl"]
+
+    def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, tmp_path):
+        em, doc, saves = assembly
+        old = doc.Occurrences.items[1]
+        reads: list[int] = []
+
+        class Counted(SimpleNamespace):
+            @property
+            def SubOccurrences(self):  # noqa: N802 - COM name; counts the walks into it
+                reads.append(1)
+                return old.SubOccurrences
+
+        doc.Occurrences.items[1] = Counted(
+            **{k: v for k, v in vars(old).items() if k != "SubOccurrences"}
+        )
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
+        assert [part["key"] for part in result["parts"]] == ["0"]
+        assert reads == [] and [name for name, _ in saves] == ["a"]
+        em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
+        assert reads == [1]

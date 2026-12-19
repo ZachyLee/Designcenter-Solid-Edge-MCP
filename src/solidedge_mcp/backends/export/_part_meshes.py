@@ -89,6 +89,7 @@ class PartMeshesMixin:
             deadline = time.monotonic() + PARTS_SECONDS
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
+            resaved: set[str] = set()
             failed: list[dict[str, str]] = []
             parts: list[dict[str, Any]] = []
 
@@ -132,16 +133,20 @@ class PartMeshesMixin:
                         occurrence.OccurrenceFileName if top else occurrence.SubOccurrenceFileName
                     )
                     if not _PART_FILE.search(file_name):
-                        with contextlib.suppress(Exception):
-                            walk(occurrence.SubOccurrences, f"{key}/", False)
+                        # With part_keys only the sub-assemblies holding one are walked:
+                        # the Straight Brake's whole walk took 25 s, too slow after each edit.
+                        if not wanted or any(k.startswith(f"{key}/") for k in wanted):
+                            with contextlib.suppress(Exception):
+                                walk(occurrence.SubOccurrences, f"{key}/", False)
                         continue
                     if wanted and key not in wanted:
                         continue
                     document = (
                         occurrence.OccurrenceDocument if top else occurrence.SubOccurrenceDocument
                     )
-                    if wanted:
-                        files.pop(file_name, None)  # save it again: it may have changed
+                    if wanted and file_name not in resaved:
+                        resaved.add(file_name)
+                        files.pop(file_name, None)  # save it again, once: it may have changed
                     entry: dict[str, Any] = {
                         "key": key,
                         "name": str(occurrence.Name),
