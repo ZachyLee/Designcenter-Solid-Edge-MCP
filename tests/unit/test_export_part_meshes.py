@@ -1,0 +1,132 @@
+"""export_file(format="stl_parts"): one STL per part file plus parts.json."""
+
+import json
+import struct
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from solidedge_mcp.backends.constants import DocumentTypeConstants
+from solidedge_mcp.backends.export import _stl_units
+
+
+def _write_stl(path: str, size: float) -> None:
+    """A binary STL of one triangle spanning size x size x size."""
+    triangle = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, size, 0, 0, 0, size, size, 0)
+    with open(path, "wb") as out:
+        out.write(b"\0" * 80 + struct.pack("<I", 1) + triangle)
+
+
+class FakeCollection:
+    def __init__(self, items):
+        self.items = items
+        self.Count = len(items)
+
+    def Item(self, index):  # noqa: N802 - COM name
+        return self.items[index - 1]
+
+
+def _part_document(saves, name, metres, inch=True):
+    """A part document whose STL is written in inches unless inch=False."""
+    document = MagicMock()
+
+    def save_copy_as(path):
+        saves.append((name, path))
+        _write_stl(path, metres / 0.0254 if inch else metres * 1000.0)
+
+    document.SaveCopyAs.side_effect = save_copy_as
+    document.Models.Item.return_value.Body.GetRange.return_value = ((0, 0, 0), (metres,) * 3)
+    document.Models.Item.return_value.Body.Style.GetDiffuse.return_value = (0.5, 0.25, 1.0)
+    return document
+
+
+def _occurrence(name, file_name, document=None, children=None, x=0.0, top=True):
+    occurrence = SimpleNamespace(
+        Name=name,
+        Visible=True,
+        HasBodyOverride=False,
+        FaceStyle=None,
+        GetMatrix=lambda _buffer: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
+    )
+    if top:
+        occurrence.OccurrenceFileName = file_name
+        occurrence.OccurrenceDocument = document
+    else:
+        occurrence.SubOccurrenceFileName = file_name
+        occurrence.SubOccurrenceDocument = document
+    if children is not None:
+        occurrence.SubOccurrences = FakeCollection(children)
+    return occurrence
+
+
+@pytest.fixture
+def assembly():
+    """Top: a.par, then s.asm holding two copies of b.par (the second has a body override)."""
+    from solidedge_mcp.backends.export import ExportManager
+
+    saves: list[tuple[str, str]] = []
+    a = _part_document(saves, "a", 0.1)
+    b = _part_document(saves, "b", 0.02)
+    second = _occurrence("b.par:2", r"C:\m\b.par", b, x=0.5, top=False)
+    second.HasBodyOverride = True
+    doc = MagicMock()
+    doc.Type = DocumentTypeConstants.igAssemblyDocument
+    doc.Occurrences = FakeCollection(
+        [
+            _occurrence("a.par:1", r"C:\m\a.par", a, x=0.25),
+            _occurrence(
+                "s.asm:1",
+                r"C:\m\s.asm",
+                children=[_occurrence("b.par:1", r"C:\m\b.par", b, top=False), second],
+            ),
+        ]
+    )
+    dm = MagicMock()
+    dm.get_active_document.return_value = doc
+    return ExportManager(dm), doc, saves
+
+
+class TestExportPartMeshes:
+    def test_every_placed_part_once_per_file_in_mm(self, assembly, tmp_path):
+        em, _doc, saves = assembly
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported"
+        assert (result["part_count"], result["file_count"], result["failed"]) == (3, 2, [])
+        assert [name for name, _ in saves] == ["a", "b"]  # b.par saved once for two copies
+        manifest = json.loads((tmp_path / "parts.json").read_text())
+        parts = manifest["parts"]
+        assert [part["key"] for part in parts] == ["0", "1/0", "1/1"]
+        assert parts[1]["stl"] == parts[2]["stl"]
+        assert parts[0]["matrix"][12] == 250.0  # metres to mm in the file
+        assert parts[2]["override"] is True and "override" not in parts[1]
+        assert parts[0]["colour"] == [0.5, 0.25, 1.0]
+        low, high = _stl_units.stl_extents(str(tmp_path / parts[0]["stl"]))
+        assert high[0] == pytest.approx(100.0, rel=1e-4)  # inches rescaled to mm
+
+    def test_part_keys_save_only_those_again_and_reply_in_metres(self, assembly, tmp_path):
+        em, _doc, saves = assembly
+        em.export_part_meshes(str(tmp_path))
+        saves.clear()
+        result = em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
+        assert [name for name, _ in saves] == ["b"]
+        assert [part["key"] for part in result["parts"]] == ["1/1"]
+        assert result["parts"][0]["matrix"][12] == 0.5  # the tool layer converts the reply
+
+    def test_a_part_with_no_solid_is_listed_not_fatal(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        doc.Occurrences.items[0].OccurrenceDocument.SaveCopyAs.side_effect = lambda path: None
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["failed"] == [{"file": r"C:\m\a.par", "error": "no STL written (no solid?)"}]
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert parts[0]["stl"] is None
+
+    def test_an_existing_manifest_is_kept_without_overwrite(self, assembly, tmp_path):
+        em, _doc, _saves = assembly
+        (tmp_path / "parts.json").write_text("{}")
+        assert "error" in em.export_part_meshes(str(tmp_path))
+
+    def test_not_an_assembly(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        doc.Type = DocumentTypeConstants.igPartDocument
+        assert "error" in em.export_part_meshes(str(tmp_path))

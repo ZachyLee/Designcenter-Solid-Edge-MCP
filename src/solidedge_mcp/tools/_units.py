@@ -160,6 +160,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "add_drawing_view": _names("scale"),
     "app_config": _names("value"),  # raw ApplicationGlobalConstants value
     "assembly_feature": _names("scope_parts", "angle", "feature_indices"),
+    "export_file": _names("part_keys"),
     "camera_control": _names("angle", "axis_x", "axis_y", "axis_z", "factor"),
     "create_bend": _names("bend_angle"),
     "create_chamfer": _names("angle"),

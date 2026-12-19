@@ -84,6 +84,13 @@ class TestExportFile:
             file_path="out.png", width=1920, height=1080, overwrite=False
         )
 
+    def test_stl_parts_passes_folder_and_keys(self, mock_export, mock_view):
+        mock_export.export_part_meshes.return_value = {"status": "ok"}
+        export_file(format="stl_parts", file_path="out", part_keys=["1/0"], overwrite=True)
+        mock_export.export_part_meshes.assert_called_once_with(
+            folder="out", part_keys=["1/0"], overwrite=True
+        )
+
     def test_unknown(self, mock_export, mock_view):
         result = export_file(format="bogus")
         assert "error" in result

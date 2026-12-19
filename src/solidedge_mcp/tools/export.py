@@ -34,12 +34,14 @@ def export_file(
         "prc",
         "plmxml",
         "image",
+        "stl_parts",
     ] = "step",
     file_path: str = "",
     ini_file_path: str = "",
     width: int = 800,
     height: int = 600,
     overwrite: bool = False,
+    part_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """Export the active document to file_path.
 
@@ -47,6 +49,10 @@ def export_file(
     answers one with a modal prompt that blocks every later call.
     plmxml: also ini_file_path. image: screenshot at width x height pixels.
     flat_dxf needs a sheet metal part; pdf/dxf work best on drafts.
+    stl_parts (assembly): file_path is a folder; one mm STL per part file plus
+    parts.json (every placed part: key = 0-based index path "2/0", file, stl,
+    4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only
+    those parts' files again and return their matrices, after an edit or move.
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=False)
@@ -74,6 +80,10 @@ def export_file(
         case "plmxml":
             return export_manager.export_to_plmxml(
                 file_path=file_path, ini_file_path=ini_file_path, overwrite=overwrite
+            )
+        case "stl_parts":
+            return export_manager.export_part_meshes(
+                folder=file_path, part_keys=part_keys, overwrite=overwrite
             )
         case "image":
             return export_manager.capture_screenshot(
