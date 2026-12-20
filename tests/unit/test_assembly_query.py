@@ -614,8 +614,21 @@ class TestCheckInterference:
         assert result["analysis"] == "confirmed interference"
         assert result["count"] == 2
         assert result["clashes"] == [
-            {"component_a": "shaft.par:1", "component_b": "plate.par:1", "volume_mm3": 21291.413},
-            {"component_a": "plate.par:1", "component_b": "screw.par:1", "volume_mm3": 352.326},
+            {
+                "component_a": "shaft.par:1",
+                "component_b": "plate.par:1",
+                "volume_mm3": 21291.413,
+                "path_a": [0],
+                "path_b": [1],
+            },
+            # The screw is said to sit in a subassembly, and no subassembly holds one: no place.
+            {
+                "component_a": "plate.par:1",
+                "component_b": "screw.par:1",
+                "volume_mm3": 352.326,
+                "path_a": [1],
+                "path_b": None,
+            },
         ]
         report_call = doc._oleobj_.InvokeTypes.call_args_list[1].args
         assert len(report_call[4]) == 10
@@ -628,7 +641,70 @@ class TestCheckInterference:
 
         result = am.check_interference()
 
-        assert result["clashes"] == [{"component_a": "shaft.par:1", "component_b": "plate.par:1"}]
+        assert result["clashes"] == [
+            {
+                "component_a": "shaft.par:1",
+                "component_b": "plate.par:1",
+                "path_a": [0],
+                "path_b": [1],
+            }
+        ]
+
+    def _nested(self, doc, places, clash_place):
+        """A shaft, then one slide.asm per place, each holding a plate; one of them clashes."""
+
+        def collection(items):
+            found = MagicMock()
+            found.Count = len(items)
+            found.Item.side_effect = lambda i: items[i - 1]
+            return found
+
+        shaft = _named("shaft.par:1")
+        slides = []
+        for n, place in enumerate(places, 1):
+            plate = _named("plate.par:1")
+            plate.GetMatrix.return_value = place
+            slide = _named(f"slide.asm:{n}")
+            slide.SubOccurrences = collection([_named("rail.par:1"), plate])
+            slides.append(slide)
+        _clashing_doc(doc, None)
+        doc.Occurrences = collection([shaft, *slides])
+        reference = MagicMock(spec=["Object", "GetMatrix"])
+        reference.Object = _named("plate.par:1")
+        reference.GetMatrix.return_value = clash_place
+        doc._oleobj_.InvokeTypes.side_effect = _answers((2, 1, (shaft,), (reference,)), None)
+
+    def test_a_part_inside_a_subassembly_gets_the_path_select_set_takes(self, asm_mgr):
+        am, doc = asm_mgr
+        self._nested(doc, [[0.0] * 16], [0.0] * 16)
+
+        clash = am.check_interference()["clashes"][0]
+
+        assert (clash["path_a"], clash["path_b"]) == ([0], [1, 1])
+
+    def test_a_subassembly_used_twice_is_told_apart_by_its_place(self, asm_mgr):
+        am, doc = asm_mgr
+        self._nested(doc, [[0.0] * 16, [2.0] * 16], [2.0] * 16)
+
+        assert am.check_interference()["clashes"][0]["path_b"] == [2, 1]
+
+    def test_an_unclear_place_is_null(self, asm_mgr):
+        am, doc = asm_mgr
+        self._nested(doc, [[0.0] * 16, [0.0] * 16], [0.0] * 16)
+
+        assert am.check_interference()["clashes"][0]["path_b"] is None
+
+    def test_a_walk_that_runs_out_of_time_says_so(self, asm_mgr, monkeypatch):
+        from solidedge_mcp.backends.assembly import _query
+
+        am, doc = asm_mgr
+        self._nested(doc, [[0.0] * 16], [0.0] * 16)
+        monkeypatch.setattr(_query, "PLACES_SECONDS", -1.0)
+
+        result = am.check_interference()
+
+        assert result["places_complete"] is False
+        assert result["count"] == 1 and result["clashes"][0]["path_b"] is None
 
     def test_a_report_in_other_words_gives_no_volumes(self):
         from solidedge_mcp.backends.assembly._query import clash_volumes

@@ -32,6 +32,10 @@ _logger = get_logger(__name__)
 #: left out. A 1,200-part assembly took more than two minutes to walk whole.
 TREE_SECONDS = 60.0
 
+#: How long check_interference may look for where the clashing parts sit. The
+#: walk of a 5,598-part assembly took 25 s on Solid Edge 2026.
+PLACES_SECONDS = 30.0
+
 #: Range boxes are read for the top level and the level under it only: one
 #: more COM call per node would double the walk on a big assembly.
 BOX_DEPTH = 1
@@ -126,6 +130,72 @@ def _add_volumes(clashes: list[dict[str, Any]], report: str) -> None:
                 clash["volume_mm3"] = volume
                 del volumes[at]
                 break
+
+
+def _matrix(item: Any) -> list[float] | None:
+    """Where an occurrence sits in the top assembly, or None when it does not say."""
+    with contextlib.suppress(Exception):
+        return [float(v) for v in item.GetMatrix([0.0] * 16)]
+    return None
+
+
+def _add_paths(doc: Any, clashes: list[dict[str, Any]], sides: list[tuple[Any, Any]]) -> bool:
+    """Give each clash ``path_a`` and ``path_b``, the places select_set takes.
+
+    A clash side says its name, not its place. Names are unique within one
+    level, so a top-level part is found by name. A part inside a subassembly
+    (a Reference) is looked up by name in the whole tree; when a subassembly is
+    used more than once, the copy with the same matrix is the one. A place that
+    stays unclear is None. Returns False when the walk ran out of time.
+    """
+    deadline = time.monotonic() + PLACES_SECONDS
+    top: dict[str, list[int]] = {}
+    nested: dict[str, list[tuple[list[int], Any]]] = {}
+    complete = True
+
+    def walk(collection: Any, above: list[int]) -> None:
+        nonlocal complete
+        for at in range(com_get(collection, "Count", 0) or 0):
+            if time.monotonic() > deadline:
+                complete = False
+                return
+            with contextlib.suppress(Exception):
+                item = collection.Item(at + 1)
+                name, path = str(item.Name), [*above, at]
+                if above:
+                    nested.setdefault(name, []).append((path, item))
+                else:
+                    top[name] = path
+                if inside and not _PART_NAME.search(name):
+                    walk(item.SubOccurrences, path)
+
+    objects = [(_late_bound(a), _late_bound(b)) for a, b in sides]
+    # Only a part inside a subassembly needs the walk below the top level.
+    inside = any(com_get(obj, "Name") is None for pair in objects for obj in pair)
+    walk(doc.Occurrences, [])
+    for clash, pair in zip(clashes, objects, strict=True):
+        for side, obj in zip(("a", "b"), pair, strict=True):
+            name = clash[f"component_{side}"]
+            if com_get(obj, "Name") is not None:
+                path = top.get(name)
+            else:
+                found = nested.get(name, [])
+                if len(found) > 1:
+                    place = _matrix(obj)
+                    found = [
+                        (at, item)
+                        for at, item in found
+                        if place
+                        and (other := _matrix(item))
+                        and all(
+                            math.isclose(x, y, abs_tol=1e-6)
+                            for x, y in zip(place, other, strict=True)
+                        )
+                    ]
+                # A walk that was cut off may have missed another copy.
+                path = found[0][0] if len(found) == 1 and complete else None
+            clash[f"path_{side}"] = path
+    return complete
 
 
 class QueryMixin:
@@ -882,18 +952,21 @@ class QueryMixin:
                 [],
                 [],
             )
-            clashes = [
-                {"component_a": _clash_name(a), "component_b": _clash_name(b)}
-                for a, b in zip(first or (), other or (), strict=False)
+            sides = list(zip(first or (), other or (), strict=False))
+            clashes: list[dict[str, Any]] = [
+                {"component_a": _clash_name(a), "component_b": _clash_name(b)} for a, b in sides
             ]
+            places_complete = True
             if clashes:
                 _add_volumes(clashes, self._clash_report(doc, set1, method))
+                places_complete = _add_paths(doc, clashes, sides)
             return {
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
                 "count": int(count),
                 "clashes": clashes,
                 "component_checked": component_index,
+                **({} if places_complete else {"places_complete": False}),
             }
 
         except Exception as e:
