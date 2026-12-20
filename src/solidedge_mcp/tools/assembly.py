@@ -232,8 +232,8 @@ def query_component(
     components, volume_mm3 when Solid Edge reports it, and path_a/path_b:
     where each sits, also inside a subassembly (null when unclear). Give
     such a path to select_set (add, object_type 'occurrence') to highlight
-    that part. A
-    screw in a threaded hole of an imported model shows as a small clash.
+    that part. A screw in a threaded hole of an imported model shows as a
+    small clash.
     """
     idx = component_index if component_index is not None else 0
     match property:
