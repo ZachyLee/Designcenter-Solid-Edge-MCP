@@ -621,7 +621,7 @@ class TestCheckInterference:
                 "path_a": [0],
                 "path_b": [1],
             },
-            # The screw is said to sit in a subassembly, and no subassembly holds one: no place.
+            # This Reference does not say where it sits.
             {
                 "component_a": "plate.par:1",
                 "component_b": "screw.par:1",
@@ -650,8 +650,8 @@ class TestCheckInterference:
             }
         ]
 
-    def _nested(self, doc, places, clash_place):
-        """A shaft, then one slide.asm per place, each holding a plate; one of them clashes."""
+    def _nested(self, doc, slides, clash_in, chain_is_whole=True):
+        """A shaft, then slides slide.asm copies, each with a plate; the one in clash_in clashes."""
 
         def collection(items):
             found = MagicMock()
@@ -660,51 +660,35 @@ class TestCheckInterference:
             return found
 
         shaft = _named("shaft.par:1")
-        slides = []
-        for n, place in enumerate(places, 1):
-            plate = _named("plate.par:1")
-            plate.GetMatrix.return_value = place
+        tops = []
+        for n in range(1, slides + 1):
             slide = _named(f"slide.asm:{n}")
-            slide.SubOccurrences = collection([_named("rail.par:1"), plate])
-            slides.append(slide)
+            slide.SubOccurrences = collection([_named("rail.par:1"), _named("plate.par:1")])
+            tops.append(slide)
         _clashing_doc(doc, None)
-        doc.Occurrences = collection([shaft, *slides])
-        reference = MagicMock(spec=["Object", "GetMatrix"])
+        doc.Occurrences = collection([shaft, *tops])
+        reference = MagicMock(spec=["Object", "GetOccurrencesInPath"])
         reference.Object = _named("plate.par:1")
-        reference.GetMatrix.return_value = clash_place
+        # Solid Edge 2026: the top occurrence, how many below it, how many it found, and those.
+        below = (_named("plate.par:1"),) if chain_is_whole else ()
+        reference.GetOccurrencesInPath.return_value = (tops[clash_in - 1], 1, len(below), below)
         doc._oleobj_.InvokeTypes.side_effect = _answers((2, 1, (shaft,), (reference,)), None)
 
     def test_a_part_inside_a_subassembly_gets_the_path_select_set_takes(self, asm_mgr):
         am, doc = asm_mgr
-        self._nested(doc, [[0.0] * 16], [0.0] * 16)
+        self._nested(doc, slides=2, clash_in=2)
 
         clash = am.check_interference()["clashes"][0]
 
-        assert (clash["path_a"], clash["path_b"]) == ([0], [1, 1])
-
-    def test_a_subassembly_used_twice_is_told_apart_by_its_place(self, asm_mgr):
-        am, doc = asm_mgr
-        self._nested(doc, [[0.0] * 16, [2.0] * 16], [2.0] * 16)
-
-        assert am.check_interference()["clashes"][0]["path_b"] == [2, 1]
+        assert (clash["path_a"], clash["path_b"]) == ([0], [2, 1])
 
     def test_an_unclear_place_is_null(self, asm_mgr):
         am, doc = asm_mgr
-        self._nested(doc, [[0.0] * 16, [0.0] * 16], [0.0] * 16)
+        self._nested(doc, slides=1, clash_in=1, chain_is_whole=False)
 
-        assert am.check_interference()["clashes"][0]["path_b"] is None
+        clash = am.check_interference()["clashes"][0]
 
-    def test_a_walk_that_runs_out_of_time_says_so(self, asm_mgr, monkeypatch):
-        from solidedge_mcp.backends.assembly import _query
-
-        am, doc = asm_mgr
-        self._nested(doc, [[0.0] * 16], [0.0] * 16)
-        monkeypatch.setattr(_query, "PLACES_SECONDS", -1.0)
-
-        result = am.check_interference()
-
-        assert result["places_complete"] is False
-        assert result["count"] == 1 and result["clashes"][0]["path_b"] is None
+        assert clash["component_b"] == "plate.par:1" and clash["path_b"] is None
 
     def test_a_report_in_other_words_gives_no_volumes(self):
         from solidedge_mcp.backends.assembly._query import clash_volumes

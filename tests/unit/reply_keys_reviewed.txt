@@ -442,6 +442,8 @@ part
 part_filename
 partial_failures
 path
+path_a
+path_b
 path_directions
 path_indices
 path_profile_index
@@ -452,7 +454,6 @@ perspective
 physical
 pivot_plane_index
 placed_names
-places_complete
 planar
 plane
 plane1_index
