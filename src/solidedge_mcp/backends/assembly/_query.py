@@ -32,6 +32,11 @@ _logger = get_logger(__name__)
 #: left out. A 1,200-part assembly took more than two minutes to walk whole.
 TREE_SECONDS = 60.0
 
+#: check_interference checks every pair only up to this many placed parts. On
+#: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
+#: and answered nothing else, after several minutes.
+MAX_PARTS_EVERY_PAIR = 1000
+
 #: Range boxes are read for the top level and the level under it only: one
 #: more COM call per node would double the walk on a big assembly.
 BOX_DEPTH = 1
@@ -126,6 +131,18 @@ def _add_volumes(clashes: list[dict[str, Any]], report: str) -> None:
                 clash["volume_mm3"] = volume
                 del volumes[at]
                 break
+
+
+def _parts_up_to(collection: Any, limit: int) -> int:
+    """How many parts are placed, at every level; stops counting at ``limit``."""
+    found = 0
+    for at in range(collection.Count):
+        if found >= limit:
+            break
+        item = collection.Item(at + 1)
+        inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
+        found += _parts_up_to(inside, limit - found) if inside is not None else 1
+    return found
 
 
 def _add_paths(doc: Any, clashes: list[dict[str, Any]], sides: list[tuple[Any, Any]]) -> None:
@@ -895,6 +912,12 @@ class QueryMixin:
                 return {"error": f"Invalid component index: {component_index}"}
 
             if component_index is None:
+                most = MAX_PARTS_EVERY_PAIR
+                if _parts_up_to(occurrences, most + 1) > most:
+                    return {
+                        "error": f"More than {most} parts: checking every pair would block "
+                        "Solid Edge for many minutes. Give component_index to check one part."
+                    }
                 set1 = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
                 method = _SET1_VS_ITSELF
             else:
@@ -927,6 +950,12 @@ class QueryMixin:
             if clashes:
                 _add_volumes(clashes, self._clash_report(doc, set1, method))
                 _add_paths(doc, clashes, sides)
+            if int(status) not in _STATUS_NAMES and int(count) == 0:
+                # Seen on a 5,598-part assembly: a status outside Solid Edge's own list.
+                return {
+                    "error": f"Solid Edge gave no valid result (status {status}), so this does "
+                    "not show that there are no clashes."
+                }
             return {
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),

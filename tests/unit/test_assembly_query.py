@@ -690,6 +690,25 @@ class TestCheckInterference:
 
         assert clash["component_b"] == "plate.par:1" and clash["path_b"] is None
 
+    def test_a_very_big_assembly_is_not_checked_whole(self, asm_mgr, monkeypatch):
+        from solidedge_mcp.backends.assembly import _query
+
+        am, doc = asm_mgr
+        self._nested(doc, slides=2, clash_in=2)  # a shaft and two slides of two parts: 5 parts
+        monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 4)
+
+        assert "component_index" in am.check_interference()["error"]
+        doc._oleobj_.InvokeTypes.assert_not_called()
+        assert am.check_interference(component_index=0)["count"] == 1
+        monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 5)
+        assert am.check_interference()["count"] == 1
+
+    def test_a_nonsense_status_is_not_reported_as_no_clashes(self, asm_mgr):
+        am, doc = asm_mgr
+        _clashing_doc(doc, (14663344, 0, (), ()))
+
+        assert "does not show" in am.check_interference()["error"]
+
     def test_a_report_in_other_words_gives_no_volumes(self):
         from solidedge_mcp.backends.assembly._query import clash_volumes
 
