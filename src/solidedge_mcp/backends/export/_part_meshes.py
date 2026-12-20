@@ -28,6 +28,7 @@ from typing import Any
 
 from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES
 from ..errors import error_result
+from ._step_colour import step_colour
 from ._stl_units import _UNITS_PER_METRE, rescale_stl, stl_to_millimetres
 
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
@@ -40,8 +41,9 @@ MANIFEST = "parts.json"
 def _colour(occurrence: Any, document: Any) -> list[float] | None:
     """The part's diffuse colour (0-1 each), from the copy's face style, else its body's.
 
-    Verified readable for 304 of 735 Straight Brake parts; empty for the
-    SolidWorks sample, so None is a normal answer (the viewer shows grey).
+    Verified readable for 304 of 735 Straight Brake parts; empty for every
+    part of the SolidWorks sample, whose colours no style call gives (see
+    ``_step_colour``), so None is a normal answer here.
     """
     for owner, member in ((occurrence, "FaceStyle"), (document, "Models")):
         with contextlib.suppress(Exception):
@@ -53,6 +55,29 @@ def _colour(occurrence: Any, document: Any) -> list[float] | None:
             red, green, blue = style.GetDiffuse()[:3]
             return [round(float(red), 4), round(float(green), 4), round(float(blue), 4)]
     return None
+
+
+def _colour_from_step(document: Any, path: str) -> list[float] | None:
+    """The part's colour from a STEP copy saved to path and deleted again, or None.
+
+    ``SaveCopyAs`` to .stp works from the open assembly with no window, about
+    0.2 s per part file (7 files of the SolidWorks sample, Solid Edge 2026).
+    Never raises: a part with no colour stays grey in the viewer.
+    """
+    log = os.path.splitext(path)[0] + ".log"
+    try:
+        for stale in (path, log):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(stale)  # never hand Solid Edge an existing path
+        document.SaveCopyAs(path)
+        with open(path, encoding="utf-8", errors="replace") as step:
+            return step_colour(step.read())
+    except Exception:
+        return None
+    finally:
+        for left in (path, log):
+            with contextlib.suppress(OSError):
+                os.remove(left)
 
 
 def _body_box(document: Any) -> Any:
@@ -89,6 +114,7 @@ class PartMeshesMixin:
             deadline = time.monotonic() + PARTS_SECONDS
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
+            step_colours: dict[str, list[float] | None] = {}
             resaved: set[str] = set()
             failed: list[dict[str, str]] = []
             parts: list[dict[str, Any]] = []
@@ -120,6 +146,18 @@ class PartMeshesMixin:
                     rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
                 files[file_name] = stl
                 return stl
+
+            def colour_of(occurrence: Any, document: Any, file_name: str) -> list[float] | None:
+                """The copy's or the body's style colour, else the file's STEP colour, read once."""
+                colour = _colour(occurrence, document)
+                # Not on the refresh after an edit (part_keys): the viewer keeps the colours
+                # it has, and the refresh must stay quick. Not once the time is up.
+                if colour is not None or wanted or time.monotonic() > deadline:
+                    return colour
+                if file_name not in step_colours:
+                    path = os.path.join(folder, f"c{len(step_colours)}.stp")
+                    step_colours[file_name] = _colour_from_step(document, path)
+                return step_colours[file_name]
 
             def walk(collection: Any, prefix: str, top: bool) -> None:
                 count = collection.Count
@@ -154,7 +192,7 @@ class PartMeshesMixin:
                         "stl": save(document, file_name),
                         "matrix": [float(v) for v in occurrence.GetMatrix([0.0] * 16)],
                         "visible": bool(occurrence.Visible),
-                        "colour": _colour(occurrence, document),
+                        "colour": colour_of(occurrence, document, file_name),
                     }
                     with contextlib.suppress(Exception):
                         if occurrence.HasBodyOverride:

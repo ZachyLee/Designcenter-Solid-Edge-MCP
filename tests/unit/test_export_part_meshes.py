@@ -156,3 +156,58 @@ class TestExportPartMeshes:
         assert reads == [] and [name for name, _ in saves] == ["a"]
         em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
         assert reads == [1]
+
+    def test_a_part_with_no_style_gets_its_colour_from_a_step_copy_once_per_file(
+        self, assembly, tmp_path
+    ):
+        """A SolidWorks part: every style call answers None; the STEP copy carries the colour."""
+        em, doc, saves = assembly
+        step_saves: list[str] = []
+        for occurrence in (doc.Occurrences.Item(1), doc.Occurrences.Item(2).SubOccurrences.Item(1)):
+            document = (
+                occurrence.OccurrenceDocument
+                if hasattr(occurrence, "OccurrenceDocument")
+                else occurrence.SubOccurrenceDocument
+            )
+            document.Models.Item.return_value.Body.Style = None
+            write_stl = document.SaveCopyAs.side_effect
+
+            def save_copy_as(path, write_stl=write_stl):
+                if not path.endswith(".stp"):
+                    return write_stl(path)
+                assert not __import__("os").path.exists(path)  # never an existing path
+                step_saves.append(path)
+                with open(path, "w", encoding="utf-8") as out:
+                    out.write(
+                        "#1=ADVANCED_FACE('',(#5),#6,.T.);\n#2=MANIFOLD_SOLID_BREP('',#3);\n"
+                        "#10=COLOUR_RGB('',1.,0.502,0.251);\n#11=FILL_AREA_STYLE_COLOUR('',#10);\n"
+                        "#12=PRESENTATION_STYLE_ASSIGNMENT((#11));\n#13=STYLED_ITEM('',(#12),#2);\n"
+                    )
+
+            document.SaveCopyAs.side_effect = save_copy_as
+        em.export_part_meshes(str(tmp_path))
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["colour"] for part in parts] == [[1.0, 0.502, 0.251]] * 3
+        assert len(step_saves) == 2  # a.par and b.par once each, not once per copy
+        assert list(tmp_path.glob("*.stp")) == []  # the copies are deleted again
+
+        # The refresh after an edit keeps it quick: no STEP copy, the viewer keeps its colours.
+        step_saves.clear()
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
+        assert step_saves == [] and result["parts"][0]["colour"] is None
+
+    def test_a_step_copy_that_fails_leaves_the_part_without_colour(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        document = doc.Occurrences.Item(1).OccurrenceDocument
+        document.Models.Item.return_value.Body.Style = None
+        write_stl = document.SaveCopyAs.side_effect
+
+        def save_copy_as(path):
+            if path.endswith(".stp"):
+                raise RuntimeError("no STEP translator")
+            write_stl(path)
+
+        document.SaveCopyAs.side_effect = save_copy_as
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported" and result["failed"] == []
+        assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] is None
