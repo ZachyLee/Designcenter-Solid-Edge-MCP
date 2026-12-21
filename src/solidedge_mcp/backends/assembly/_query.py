@@ -397,7 +397,7 @@ class QueryMixin:
 
             steps = list(path) if path else [component_index]
             collection = doc.Occurrences
-            occurrence = None
+            occurrence: Any = None  # steps is never empty
             for depth, step in enumerate(steps):
                 if step < 0 or step >= collection.Count:
                     if path:
