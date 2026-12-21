@@ -168,6 +168,16 @@ class PartMeshesMixin:
 
             def save(document: Any, file_name: str) -> str | None:
                 """Save a part file's STL; the STL's name, or None when it has no solid."""
+                models = None
+                with contextlib.suppress(Exception):
+                    models = document.Models.Count
+                if models == 0:
+                    # Seven Straight Brake part files hold only planes, sketches or copied
+                    # surfaces (laptop, 21 Dec 2026): SaveCopyAs to STL and Parasolid raises
+                    # "Error!", and to STEP writes a file with no shape. Say what it is.
+                    failed.append({"file": file_name, "error": "the file has no solid in it"})
+                    files[file_name] = None
+                    return None
                 stl = f"p{len(files)}.stl"
                 path = os.path.join(folder, stl)
                 with contextlib.suppress(FileNotFoundError):
@@ -225,7 +235,9 @@ class PartMeshesMixin:
                             else occurrence.SubOccurrenceDocument
                         )
                         save(document, file_name)
-                        body_colours[file_name] = _body_colour(document)
+                        body_colours[file_name] = (
+                            _body_colour(document) if files[file_name] else None
+                        )
                         if body_colours[file_name] is None and files[file_name]:
                             uncoloured[file_name] = document
                     entry: dict[str, Any] = {

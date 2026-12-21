@@ -117,6 +117,15 @@ class TestExportPartMeshes:
         assert [part["key"] for part in result["parts"]] == ["1/1"]
         assert result["parts"][0]["matrix"][12] == 0.5  # the tool layer converts the reply
 
+    def test_a_part_file_with_no_solid_model_is_not_saved_and_says_why(self, assembly, tmp_path):
+        em, doc, saves = assembly
+        doc.Occurrences.items[0].OccurrenceDocument.Models.Count = 0
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["failed"] == [{"file": r"C:\m\a.par", "error": "the file has no solid in it"}]
+        assert [name for name, _ in saves] == ["b"]  # no save of a.par attempted
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert parts[0]["stl"] is None and parts[0]["colour"] is None
+
     def test_a_part_with_no_solid_is_listed_not_fatal(self, assembly, tmp_path):
         em, doc, _saves = assembly
         doc.Occurrences.items[0].OccurrenceDocument.SaveCopyAs.side_effect = lambda path: None
