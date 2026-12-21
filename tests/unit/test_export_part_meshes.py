@@ -1,0 +1,288 @@
+"""export_file(format="stl_parts"): one STL per part file plus parts.json."""
+
+import json
+import struct
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from solidedge_mcp.backends.constants import DocumentTypeConstants
+from solidedge_mcp.backends.export import _stl_units
+
+
+def _write_stl(path: str, size: float) -> None:
+    """A binary STL of one triangle spanning size x size x size."""
+    triangle = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, size, 0, 0, 0, size, size, 0)
+    with open(path, "wb") as out:
+        out.write(b"\0" * 80 + struct.pack("<I", 1) + triangle)
+
+
+class FakeCollection:
+    def __init__(self, items):
+        self.items = items
+        self.Count = len(items)
+
+    def Item(self, index):  # noqa: N802 - COM name
+        return self.items[index - 1]
+
+
+def _part_document(saves, name, metres, inch=True):
+    """A part document whose STL is written in inches unless inch=False."""
+    document = MagicMock()
+
+    def save_copy_as(path):
+        saves.append((name, path))
+        _write_stl(path, metres / 0.0254 if inch else metres * 1000.0)
+
+    document.SaveCopyAs.side_effect = save_copy_as
+    document.Models.Item.return_value.Body.GetRange.return_value = ((0, 0, 0), (metres,) * 3)
+    document.Models.Item.return_value.Body.Style.GetDiffuse.return_value = (0.5, 0.25, 1.0)
+    return document
+
+
+def _occurrence(name, file_name, document=None, children=None, x=0.0, top=True):
+    occurrence = SimpleNamespace(
+        Name=name,
+        Visible=True,
+        HasBodyOverride=False,
+        FaceStyle=None,
+        GetMatrix=lambda _buffer: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
+    )
+    if top:
+        occurrence.OccurrenceFileName = file_name
+        occurrence.OccurrenceDocument = document
+    else:
+        occurrence.SubOccurrenceFileName = file_name
+        occurrence.SubOccurrenceDocument = document
+    if children is not None:
+        occurrence.SubOccurrences = FakeCollection(children)
+    return occurrence
+
+
+@pytest.fixture
+def assembly():
+    """Top: a.par, then s.asm holding two copies of b.par (the second has a body override)."""
+    from solidedge_mcp.backends.export import ExportManager
+
+    saves: list[tuple[str, str]] = []
+    a = _part_document(saves, "a", 0.1)
+    b = _part_document(saves, "b", 0.02)
+    second = _occurrence("b.par:2", r"C:\m\b.par", b, x=0.5, top=False)
+    second.HasBodyOverride = True
+    doc = MagicMock()
+    doc.Type = DocumentTypeConstants.igAssemblyDocument
+    doc.Occurrences = FakeCollection(
+        [
+            _occurrence("a.par:1", r"C:\m\a.par", a, x=0.25),
+            _occurrence(
+                "s.asm:1",
+                r"C:\m\s.asm",
+                children=[_occurrence("b.par:1", r"C:\m\b.par", b, top=False), second],
+            ),
+        ]
+    )
+    dm = MagicMock()
+    dm.get_active_document.return_value = doc
+    return ExportManager(dm), doc, saves
+
+
+class TestExportPartMeshes:
+    def test_every_placed_part_once_per_file_in_mm(self, assembly, tmp_path):
+        em, doc, saves = assembly
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported"
+        assert (result["part_count"], result["file_count"], result["failed"]) == (3, 2, [])
+        assert [name for name, _ in saves] == ["a", "b"]  # b.par saved once for two copies
+        # Its body is read once per file too (the box, then the style), not once per copy:
+        # per copy, that reading took longer than saving the Straight Brake's shapes.
+        b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
+        assert b.Models.Item.call_count == 2
+        manifest = json.loads((tmp_path / "parts.json").read_text())
+        parts = manifest["parts"]
+        assert [part["key"] for part in parts] == ["0", "1/0", "1/1"]
+        assert parts[1]["stl"] == parts[2]["stl"]
+        assert parts[0]["matrix"][12] == 250.0  # metres to mm in the file
+        assert parts[2]["override"] is True and "override" not in parts[1]
+        assert parts[0]["colour"] == [0.5, 0.25, 1.0]
+        low, high = _stl_units.stl_extents(str(tmp_path / parts[0]["stl"]))
+        assert high[0] == pytest.approx(100.0, rel=1e-4)  # inches rescaled to mm
+
+    def test_part_keys_save_only_those_again_and_reply_in_metres(self, assembly, tmp_path):
+        em, _doc, saves = assembly
+        em.export_part_meshes(str(tmp_path))
+        saves.clear()
+        result = em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
+        assert [name for name, _ in saves] == ["b"]
+        assert [part["key"] for part in result["parts"]] == ["1/1"]
+        assert result["parts"][0]["matrix"][12] == 0.5  # the tool layer converts the reply
+
+    def test_a_part_with_no_solid_is_listed_not_fatal(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        doc.Occurrences.items[0].OccurrenceDocument.SaveCopyAs.side_effect = lambda path: None
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["failed"] == [{"file": r"C:\m\a.par", "error": "no STL written (no solid?)"}]
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert parts[0]["stl"] is None
+
+    def test_an_existing_manifest_is_kept_without_overwrite(self, assembly, tmp_path):
+        em, _doc, _saves = assembly
+        (tmp_path / "parts.json").write_text("{}")
+        assert "error" in em.export_part_meshes(str(tmp_path))
+
+    def test_not_an_assembly(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        doc.Type = DocumentTypeConstants.igPartDocument
+        assert "error" in em.export_part_meshes(str(tmp_path))
+
+    def test_part_keys_sharing_a_file_save_it_once(self, assembly, tmp_path):
+        em, _doc, saves = assembly
+        result = em.export_part_meshes(str(tmp_path), part_keys=["1/0", "1/1"])
+        assert [name for name, _ in saves] == ["b"]
+        assert [part["stl"] for part in result["parts"]] == ["p0.stl", "p0.stl"]
+
+    def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, tmp_path):
+        em, doc, saves = assembly
+        old = doc.Occurrences.items[1]
+        reads: list[int] = []
+
+        class Counted(SimpleNamespace):
+            @property
+            def SubOccurrences(self):  # noqa: N802 - COM name; counts the walks into it
+                reads.append(1)
+                return old.SubOccurrences
+
+        doc.Occurrences.items[1] = Counted(
+            **{k: v for k, v in vars(old).items() if k != "SubOccurrences"}
+        )
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
+        assert [part["key"] for part in result["parts"]] == ["0"]
+        assert reads == [] and [name for name, _ in saves] == ["a"]
+        em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
+        assert reads == [1]
+
+    def test_a_part_with_no_style_gets_its_colour_from_a_step_copy_once_per_file(
+        self, assembly, tmp_path
+    ):
+        """A SolidWorks part: every style call answers None; the STEP copy carries the colour."""
+        em, doc, saves = assembly
+        step_saves: list[str] = []
+        for occurrence in (doc.Occurrences.Item(1), doc.Occurrences.Item(2).SubOccurrences.Item(1)):
+            document = (
+                occurrence.OccurrenceDocument
+                if hasattr(occurrence, "OccurrenceDocument")
+                else occurrence.SubOccurrenceDocument
+            )
+            document.Models.Item.return_value.Body.Style = None
+            write_stl = document.SaveCopyAs.side_effect
+
+            def save_copy_as(path, write_stl=write_stl):
+                if not path.endswith(".stp"):
+                    return write_stl(path)
+                assert not __import__("os").path.exists(path)  # never an existing path
+                step_saves.append(path)
+                with open(path, "w", encoding="utf-8") as out:
+                    out.write(
+                        "#1=ADVANCED_FACE('',(#5),#6,.T.);\n#2=MANIFOLD_SOLID_BREP('',#3);\n"
+                        "#10=COLOUR_RGB('',1.,0.502,0.251);\n#11=FILL_AREA_STYLE_COLOUR('',#10);\n"
+                        "#12=PRESENTATION_STYLE_ASSIGNMENT((#11));\n#13=STYLED_ITEM('',(#12),#2);\n"
+                    )
+
+            document.SaveCopyAs.side_effect = save_copy_as
+        em.export_part_meshes(str(tmp_path))
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["colour"] for part in parts] == [[1.0, 0.502, 0.251]] * 3
+        assert len(step_saves) == 2  # a.par and b.par once each, not once per copy
+        assert list(tmp_path.glob("*.stp")) == []  # the copies are deleted again
+
+        # The refresh after an edit keeps it quick: no STEP copy, the viewer keeps its colours.
+        step_saves.clear()
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
+        assert step_saves == [] and result["parts"][0]["colour"] is None
+
+    def test_colours_come_after_every_shape_and_stop_at_the_time_limit(
+        self, assembly, tmp_path, monkeypatch
+    ):
+        """Read in the walk, the copies cut the Straight Brake's shapes at the time limit."""
+        from solidedge_mcp.backends.export import _part_meshes
+
+        em, doc, saves = assembly
+        clock = [0.0]
+        monkeypatch.setattr(_part_meshes.time, "monotonic", lambda: clock[0])
+        order: list[str] = []
+        a = doc.Occurrences.Item(1).OccurrenceDocument
+        b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
+        for name, document in (("a", a), ("b", b)):
+            document.Models.Item.return_value.Body.Style = None
+            write_stl = document.SaveCopyAs.side_effect
+
+            def save_copy_as(path, name=name, write_stl=write_stl):
+                order.append(f"{name}{path[-4:]}")
+                if path.endswith(".stl"):
+                    return write_stl(path)
+                assert not __import__("os").path.exists(path)  # never an existing path
+                clock[0] += _part_meshes.PARTS_SECONDS + 1  # one copy uses up the time
+                with open(path, "w", encoding="utf-8") as out:
+                    # One colour, its second number cut by a line break as Parasolid cuts them.
+                    out.write(
+                        "**END_OF_HEADER****\nT51 : TRANSMIT FILE 83 3 14 1 .46666666\n"
+                        "8653488 .2 81 1 15\n"
+                    )
+
+            document.SaveCopyAs.side_effect = save_copy_as
+        result = em.export_part_meshes(str(tmp_path))
+        # Both shapes first; then b.par (placed twice) before a.par, which the limit leaves grey.
+        # A part of one colour needs the quick Parasolid copy only, no STEP copy.
+        assert order == ["a.stl", "b.stl", "b.x_t"]
+        assert result["complete"] is True and result["file_count"] == 2
+        assert result["colour_seconds"] == _part_meshes.PARTS_SECONDS + 1
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["colour"] for part in parts] == [None, [1.0, 0.4667, 0.2], [1.0, 0.4667, 0.2]]
+        assert sorted(path.name for path in tmp_path.iterdir()) == [
+            "p0.stl",
+            "p1.stl",
+            "parts.json",
+        ]
+
+    def test_a_part_of_several_colours_asks_the_step_copy_which_covers_most_faces(
+        self, assembly, tmp_path
+    ):
+        em, doc, _saves = assembly
+        document = doc.Occurrences.Item(1).OccurrenceDocument
+        document.Models.Item.return_value.Body.Style = None
+        write_stl = document.SaveCopyAs.side_effect
+        copies = {
+            # Parasolid: grey twice, red once; it cannot say which covers more faces.
+            ".x_t": "**END_OF_HEADER**\nT51 83 3 7 .5 .5 .5 83 3 8 .5 .5 .5 83 3 9 1 0 0 1\n",
+            # STEP: three faces, the solid red, one face grey: red covers two.
+            ".stp": "#1=ADVANCED_FACE('',(#5),#6,.T.);\n#2=ADVANCED_FACE('',(#5),#6,.T.);\n"
+            "#3=ADVANCED_FACE('',(#5),#6,.T.);\n#4=MANIFOLD_SOLID_BREP('',#7);\n"
+            "#10=COLOUR_RGB('',1.,0.,0.);\n#11=COLOUR_RGB('',0.5,0.5,0.5);\n"
+            "#12=STYLED_ITEM('',(#10),#4);\n#13=OVER_RIDING_STYLED_ITEM('',(#11),#1,#12);\n",
+        }
+
+        def save_copy_as(path):
+            if path.endswith(".stl"):
+                return write_stl(path)
+            with open(path, "w", encoding="utf-8") as out:
+                out.write(copies[path[-4:]])
+
+        document.SaveCopyAs.side_effect = save_copy_as
+        em.export_part_meshes(str(tmp_path))
+        assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] == [1, 0, 0]
+
+    def test_a_step_copy_that_fails_leaves_the_part_without_colour(self, assembly, tmp_path):
+        em, doc, _saves = assembly
+        document = doc.Occurrences.Item(1).OccurrenceDocument
+        document.Models.Item.return_value.Body.Style = None
+        write_stl = document.SaveCopyAs.side_effect
+
+        def save_copy_as(path):
+            if path.endswith(".stp"):
+                raise RuntimeError("no STEP translator")
+            write_stl(path)
+
+        document.SaveCopyAs.side_effect = save_copy_as
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported" and result["failed"] == []
+        assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] is None

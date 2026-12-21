@@ -151,6 +151,8 @@ closure_type
 cm
 collection
 collection_count
+colour
+colour_seconds
 com_error
 command_id
 complete
@@ -258,6 +260,7 @@ faces_thickened
 faces_unreadable
 facet_count
 factor
+failed
 failures
 family_member
 feature
@@ -267,6 +270,7 @@ feature_name
 features
 features_moved
 file
+file_count
 file_name
 file_path
 filename
@@ -275,6 +279,7 @@ fillet
 fillet_count
 finite
 fold_direction
+folder
 force_update
 format
 formula
@@ -332,6 +337,7 @@ items_cut
 items_deleted
 items_removed
 jog_angle
+key
 keypoint_type
 kind
 layers
@@ -350,6 +356,7 @@ loop_count
 loops
 m
 made_synchronous
+manifest
 mass
 matches
 mated
@@ -439,8 +446,10 @@ parent_plane
 parent_plane_index
 parent_view_index
 part
+part_count
 part_filename
 partial_failures
+parts
 path
 path_a
 path_b
@@ -523,6 +532,7 @@ screen_updating_error
 screen_x
 screen_y
 seam
+seconds
 section_cuts
 section_type
 section_view_name
@@ -563,6 +573,7 @@ start_angle
 status
 status_code
 status_ex
+stl
 style
 style_name
 style_note
@@ -621,6 +632,7 @@ type_code
 type_name
 undo
 unique_parts
+unit
 units
 units_type
 units_warning
