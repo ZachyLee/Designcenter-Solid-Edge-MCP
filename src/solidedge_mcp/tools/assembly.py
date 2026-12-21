@@ -228,9 +228,12 @@ def query_component(
     Per-component properties use 0-based component_index (default 0).
     'occurrence' looks up by internal_id instead.
     'interference' checks component_index against all others, or every
-    pair when component_index is omitted: count, and per clash the two
-    components and volume_mm3 when Solid Edge reports it. A screw in a
-    threaded hole of an imported model shows as a small clash.
+    pair when component_index is omitted (up to 1,000 parts): count, and
+    per clash the two components, volume_mm3 when Solid Edge reports it, and
+    path_a/path_b: where each sits, also inside a subassembly (null when
+    unclear). Give such a path to select_set (add, object_type 'occurrence')
+    to highlight that part. A screw in a threaded hole of an imported model
+    shows as a small clash.
     """
     idx = component_index if component_index is not None else 0
     match property:

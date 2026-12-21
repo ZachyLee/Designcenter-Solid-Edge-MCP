@@ -32,6 +32,11 @@ _logger = get_logger(__name__)
 #: left out. A 1,200-part assembly took more than two minutes to walk whole.
 TREE_SECONDS = 60.0
 
+#: check_interference checks every pair only up to this many placed parts. On
+#: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
+#: and answered nothing else, after several minutes.
+MAX_PARTS_EVERY_PAIR = 1000
+
 #: Range boxes are read for the top level and the level under it only: one
 #: more COM call per node would double the walk on a big assembly.
 BOX_DEPTH = 1
@@ -126,6 +131,56 @@ def _add_volumes(clashes: list[dict[str, Any]], report: str) -> None:
                 clash["volume_mm3"] = volume
                 del volumes[at]
                 break
+
+
+def _parts_up_to(collection: Any, limit: int) -> int:
+    """How many parts are placed, at every level; stops counting at ``limit``."""
+    found = 0
+    for at in range(collection.Count):
+        if found >= limit:
+            break
+        item = collection.Item(at + 1)
+        inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
+        found += _parts_up_to(inside, limit - found) if inside is not None else 1
+    return found
+
+
+def _add_paths(doc: Any, clashes: list[dict[str, Any]], sides: list[tuple[Any, Any]]) -> None:
+    """Give each clash ``path_a`` and ``path_b``, the places select_set takes.
+
+    A top-level part says its name, which is unique on its level. A part inside
+    a subassembly comes as a Reference, whose ``GetOccurrencesInPath`` gives the
+    occurrences from the top level down, also when the subassembly is used more
+    than once (verified on Solid Edge 2026). A place that stays unclear is None.
+    """
+    levels: dict[tuple[int, ...], dict[str, int]] = {}
+
+    def step(above: tuple[int, ...], collection: Any, name: str) -> tuple[int, ...]:
+        """The place of the item with this name; each level is read once."""
+        if above not in levels:
+            levels[above] = {
+                str(collection.Item(at + 1).Name): at for at in range(collection.Count)
+            }
+        return (*above, levels[above][name])
+
+    def place(item: Any) -> list[int] | None:
+        with contextlib.suppress(Exception):
+            obj = _late_bound(item)
+            name = com_get(obj, "Name")
+            if name:
+                return list(step((), doc.Occurrences, str(name)))
+            top, count, _, below = obj.GetOccurrencesInPath()
+            chain = [_late_bound(part) for part in (top, *below)]
+            if len(chain) != count + 1:
+                return None
+            path = step((), doc.Occurrences, str(chain[0].Name))
+            for parent, child in zip(chain, chain[1:], strict=False):
+                path = step(path, parent.SubOccurrences, str(child.Name))
+            return list(path)
+        return None
+
+    for clash, (a, b) in zip(clashes, sides, strict=True):
+        clash["path_a"], clash["path_b"] = place(a), place(b)
 
 
 class QueryMixin:
@@ -857,6 +912,12 @@ class QueryMixin:
                 return {"error": f"Invalid component index: {component_index}"}
 
             if component_index is None:
+                most = MAX_PARTS_EVERY_PAIR
+                if _parts_up_to(occurrences, most + 1) > most:
+                    return {
+                        "error": f"More than {most} parts: checking every pair would block "
+                        "Solid Edge for many minutes. Give component_index to check one part."
+                    }
                 set1 = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
                 method = _SET1_VS_ITSELF
             else:
@@ -882,12 +943,19 @@ class QueryMixin:
                 [],
                 [],
             )
-            clashes = [
-                {"component_a": _clash_name(a), "component_b": _clash_name(b)}
-                for a, b in zip(first or (), other or (), strict=False)
+            sides = list(zip(first or (), other or (), strict=False))
+            clashes: list[dict[str, Any]] = [
+                {"component_a": _clash_name(a), "component_b": _clash_name(b)} for a, b in sides
             ]
             if clashes:
                 _add_volumes(clashes, self._clash_report(doc, set1, method))
+                _add_paths(doc, clashes, sides)
+            if int(status) not in _STATUS_NAMES and int(count) == 0:
+                # Seen on a 5,598-part assembly: a status outside Solid Edge's own list.
+                return {
+                    "error": f"Solid Edge gave no valid result (status {status}), so this does "
+                    "not show that there are no clashes."
+                }
             return {
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
