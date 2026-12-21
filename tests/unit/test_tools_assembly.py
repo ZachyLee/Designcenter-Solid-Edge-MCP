@@ -145,6 +145,11 @@ class TestQueryComponent:
         getattr(mock_mgr, method).assert_called_once()
         assert result == {"status": "ok"}
 
+    def test_bounding_box_passes_the_path(self, mock_mgr):
+        mock_mgr.get_occurrence_bounding_box.return_value = {"status": "ok"}
+        query_component(property="bounding_box", path=[2, 0])
+        mock_mgr.get_occurrence_bounding_box.assert_called_once_with(component_index=0, path=[2, 0])
+
     def test_interference_zero_index_is_component_zero_not_all(self, mock_mgr):
         """Component 0 is a real component; only an omitted index means 'all pairs'."""
         mock_mgr.check_interference.return_value = {"status": "ok"}

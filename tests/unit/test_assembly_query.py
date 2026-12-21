@@ -77,6 +77,36 @@ class TestGetOccurrenceBoundingBox:
         assert args == ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
         assert not kwargs
 
+    def test_part_inside_a_subassembly_by_path(self, asm_mgr):
+        am, doc = asm_mgr
+        part = MagicMock()
+        part.GetRangeBox.return_value = ((1.0, 2.0, 3.0), (1.5, 2.5, 3.5))
+        sub = MagicMock()
+        sub.SubOccurrences.Count = 1
+        sub.SubOccurrences.Item.return_value = part
+        doc.Occurrences.Count = 3
+        doc.Occurrences.Item.return_value = sub
+
+        result = am.get_occurrence_bounding_box(0, path=[2, 0])
+
+        doc.Occurrences.Item.assert_called_once_with(3)
+        sub.SubOccurrences.Item.assert_called_once_with(1)
+        part.GetRangeBox.assert_called_once_with([0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+        assert result["path"] == [2, 0]
+        assert "component_index" not in result
+        assert result["min"] == [1.0, 2.0, 3.0]
+        assert result["size"] == pytest.approx([0.5, 0.5, 0.5])
+
+    def test_path_past_the_end_of_a_level(self, asm_mgr):
+        am, doc = asm_mgr
+        sub = MagicMock()
+        sub.SubOccurrences.Count = 1
+        doc.Occurrences.Count = 3
+        doc.Occurrences.Item.return_value = sub
+
+        result = am.get_occurrence_bounding_box(0, path=[2, 4])
+        assert result == {"error": "Invalid path [2, 4]: level 1 has 1 item(s)"}
+
     def test_not_assembly(self, asm_mgr):
         am, doc = asm_mgr
         del doc.Occurrences  # Remove attribute
