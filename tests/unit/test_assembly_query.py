@@ -614,8 +614,21 @@ class TestCheckInterference:
         assert result["analysis"] == "confirmed interference"
         assert result["count"] == 2
         assert result["clashes"] == [
-            {"component_a": "shaft.par:1", "component_b": "plate.par:1", "volume_mm3": 21291.413},
-            {"component_a": "plate.par:1", "component_b": "screw.par:1", "volume_mm3": 352.326},
+            {
+                "component_a": "shaft.par:1",
+                "component_b": "plate.par:1",
+                "volume_mm3": 21291.413,
+                "path_a": [0],
+                "path_b": [1],
+            },
+            # This Reference does not say where it sits.
+            {
+                "component_a": "plate.par:1",
+                "component_b": "screw.par:1",
+                "volume_mm3": 352.326,
+                "path_a": [1],
+                "path_b": None,
+            },
         ]
         report_call = doc._oleobj_.InvokeTypes.call_args_list[1].args
         assert len(report_call[4]) == 10
@@ -628,7 +641,73 @@ class TestCheckInterference:
 
         result = am.check_interference()
 
-        assert result["clashes"] == [{"component_a": "shaft.par:1", "component_b": "plate.par:1"}]
+        assert result["clashes"] == [
+            {
+                "component_a": "shaft.par:1",
+                "component_b": "plate.par:1",
+                "path_a": [0],
+                "path_b": [1],
+            }
+        ]
+
+    def _nested(self, doc, slides, clash_in, chain_is_whole=True):
+        """A shaft, then slides slide.asm copies, each with a plate; the one in clash_in clashes."""
+
+        def collection(items):
+            found = MagicMock()
+            found.Count = len(items)
+            found.Item.side_effect = lambda i: items[i - 1]
+            return found
+
+        shaft = _named("shaft.par:1")
+        tops = []
+        for n in range(1, slides + 1):
+            slide = _named(f"slide.asm:{n}")
+            slide.SubOccurrences = collection([_named("rail.par:1"), _named("plate.par:1")])
+            tops.append(slide)
+        _clashing_doc(doc, None)
+        doc.Occurrences = collection([shaft, *tops])
+        reference = MagicMock(spec=["Object", "GetOccurrencesInPath"])
+        reference.Object = _named("plate.par:1")
+        # Solid Edge 2026: the top occurrence, how many below it, how many it found, and those.
+        below = (_named("plate.par:1"),) if chain_is_whole else ()
+        reference.GetOccurrencesInPath.return_value = (tops[clash_in - 1], 1, len(below), below)
+        doc._oleobj_.InvokeTypes.side_effect = _answers((2, 1, (shaft,), (reference,)), None)
+
+    def test_a_part_inside_a_subassembly_gets_the_path_select_set_takes(self, asm_mgr):
+        am, doc = asm_mgr
+        self._nested(doc, slides=2, clash_in=2)
+
+        clash = am.check_interference()["clashes"][0]
+
+        assert (clash["path_a"], clash["path_b"]) == ([0], [2, 1])
+
+    def test_an_unclear_place_is_null(self, asm_mgr):
+        am, doc = asm_mgr
+        self._nested(doc, slides=1, clash_in=1, chain_is_whole=False)
+
+        clash = am.check_interference()["clashes"][0]
+
+        assert clash["component_b"] == "plate.par:1" and clash["path_b"] is None
+
+    def test_a_very_big_assembly_is_not_checked_whole(self, asm_mgr, monkeypatch):
+        from solidedge_mcp.backends.assembly import _query
+
+        am, doc = asm_mgr
+        self._nested(doc, slides=2, clash_in=2)  # a shaft and two slides of two parts: 5 parts
+        monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 4)
+
+        assert "component_index" in am.check_interference()["error"]
+        doc._oleobj_.InvokeTypes.assert_not_called()
+        assert am.check_interference(component_index=0)["count"] == 1
+        monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 5)
+        assert am.check_interference()["count"] == 1
+
+    def test_a_nonsense_status_is_not_reported_as_no_clashes(self, asm_mgr):
+        am, doc = asm_mgr
+        _clashing_doc(doc, (14663344, 0, (), ()))
+
+        assert "does not show" in am.check_interference()["error"]
 
     def test_a_report_in_other_words_gives_no_volumes(self):
         from solidedge_mcp.backends.assembly._query import clash_volumes
