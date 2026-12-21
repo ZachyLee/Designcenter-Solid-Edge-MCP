@@ -65,8 +65,19 @@ _RADIATE_TYPES = (
     (VT_BYREF | VT_ARRAY | VT_I4, IN),
     (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN),
 )
-#: How the text of the box starts that Solid Edge shows when it refuses a radiate.
-_RADIATE_REFUSED = "The requested modification cannot be made."
+#: How the text of the box starts that Solid Edge shows when it refuses a synchronous edit:
+#: the first for a radiate, the second (title "Direct Modify") for a face move. Both are
+#: modal, have only OK, and block the call until it is pressed.
+_REFUSED = (
+    "The requested modification cannot be made.",
+    "The attempted modification cannot be made.",
+)
+
+
+class EditRefused(RuntimeError):
+    """Solid Edge showed its "cannot be made" box for this edit."""
+
+
 #: Two radii closer than this (metres) are the same radius.
 _SAME_RADIUS = 1e-9
 
@@ -174,6 +185,21 @@ def ensure_synchronous(doc: Any) -> bool:
     return moved
 
 
+def _watched(run: Callable[[], None]) -> None:
+    """Run a move or a turn; press OK on Solid Edge's "cannot be made" box and say so."""
+    try:
+        with dismiss_informational_dialog(_REFUSED) as watcher:
+            run()
+    finally:
+        # Whatever the call then answered, the box is the reason.
+        if watcher.dismissed:
+            raise EditRefused(
+                "Solid Edge refused the change: the modification cannot be made on this shape. "
+                "Try a smaller distance or angle, or only_this_face true so that no other "
+                "face has to follow. Check the part with query_body before going on."
+            ) from None
+
+
 def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
     """Run one synchronous edit. Returns True when the body had to be made synchronous first."""
     made = False
@@ -181,7 +207,9 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
         doc.SuspendLiveRules(True)
     try:
         try:
-            run()
+            _watched(run)
+        except EditRefused:
+            raise
         except Exception as first:
             # An imported body that is still ordered refuses the edit (E_INVALIDARG).
             # When there is nothing to convert, the first error is the real one.
@@ -192,7 +220,7 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
             if converted == 0:
                 raise first from None
             made = True
-            run()
+            _watched(run)
     finally:
         if only_this_face:
             # RestoreLiveRules does not switch this off again; this does.
@@ -367,14 +395,29 @@ def _radiate(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
     if only_this_face:
         doc.SuspendLiveRules(True)
     try:
-        with dismiss_informational_dialog(_RADIATE_REFUSED) as watcher:
-            invoke_method(
-                _model(doc), "SyncRadiate", _RADIATE_TYPES, 1, [face], change, False, 0, [], [], []
-            )
-        if watcher.dismissed:
-            raise RuntimeError(
-                "Solid Edge refused the change: " + _RADIATE_REFUSED + " Nothing was changed."
-            )
+        try:
+            with dismiss_informational_dialog(_REFUSED) as watcher:
+                invoke_method(
+                    _model(doc),
+                    "SyncRadiate",
+                    _RADIATE_TYPES,
+                    1,
+                    [face],
+                    change,
+                    False,
+                    0,
+                    [],
+                    [],
+                    [],
+                )
+        finally:
+            if watcher.dismissed:
+                raise EditRefused(
+                    "Solid Edge refused the new radius: the modification cannot be made on "
+                    "this shape (the round face would run into its neighbours). The radius "
+                    "is unchanged. Try a smaller change; for a bigger hole, cut a new hole "
+                    "of that size at the same centre (create_hole)."
+                ) from None
     finally:
         if only_this_face:
             doc.SuspendLiveRules(False)

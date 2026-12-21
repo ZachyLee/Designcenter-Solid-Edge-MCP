@@ -350,3 +350,47 @@ def test_resize_cylinder_refuses_a_flat_face_and_a_same_radius():
     with pytest.raises(ValueError, match="more than zero"):
         sync_edits.resize_cylinder(doc, 0, 0.0, face_id=5)
     assert doc.calls == []
+
+
+class _Box:
+    """Stands in for the dialog watcher: Solid Edge showed its box ``dismissed`` times."""
+
+    dismissed = 1
+
+    def __init__(self, prefixes):
+        self.prefixes = prefixes
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+
+def test_a_move_solid_edge_refuses_with_its_box_is_an_error_and_is_not_tried_again(monkeypatch):
+    monkeypatch.setattr(sync_edits, "dismiss_informational_dialog", _Box)
+    doc = _Doc(ordered=False)
+    doc.features = [object()]
+    doc.model.Features.Count = 1
+    doc.MoveToSynchronous = MagicMock()
+    with pytest.raises(sync_edits.EditRefused, match="only_this_face"):
+        sync_edits.move_face(doc, 1, 0.0127)
+    # Not converted and run again: the box was the answer.
+    doc.MoveToSynchronous.assert_not_called()
+    assert doc.model.SyncLinearMove.call_count == 1
+    assert not sync_edits.has_record(doc)
+
+
+def test_a_radius_solid_edge_refuses_names_the_new_hole_as_the_other_way(monkeypatch):
+    monkeypatch.setattr(sync_edits, "dismiss_informational_dialog", _Box)
+    monkeypatch.setattr(sync_edits, "invoke_method", MagicMock())
+    doc = _Doc(ordered=False)
+    with pytest.raises(sync_edits.EditRefused, match="create_hole"):
+        sync_edits._radiate(doc, object(), 0.0095, False)
+
+
+def test_both_boxes_are_watched_for():
+    assert sync_edits._REFUSED == (
+        "The requested modification cannot be made.",
+        "The attempted modification cannot be made.",
+    )

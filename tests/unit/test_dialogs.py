@@ -36,3 +36,41 @@ def test_without_user32_it_is_inert(monkeypatch):
     with dialogs.dismiss_informational_dialog("x") as d:
         pass
     assert d.dismissed == 0
+
+
+class _User32:
+    def __init__(self, ok_item):
+        self.ok_item = ok_item
+        self.sent: list[int] = []
+
+    def GetDlgItem(self, hwnd, item):  # noqa: N802
+        return self.ok_item
+
+    def SendMessageW(self, button, *rest):  # noqa: N802
+        self.sent.append(button)
+
+
+def test_ok_is_found_by_its_caption_when_the_box_has_no_idok(monkeypatch):
+    """The "cannot be made" box of a refused edit has its OK at id 2 (Solid Edge 2026)."""
+    user32 = _User32(ok_item=0)
+    pressed: list[tuple[int, str]] = []
+    monkeypatch.setattr(dialogs, "_user32", lambda: user32)
+    monkeypatch.setattr(
+        dialogs, "click_dialog_button", lambda hwnd, button: pressed.append((hwnd, button)) or True
+    )
+    assert dialogs._click_ok(9) is True
+    assert pressed == [(9, "OK")] and user32.sent == []
+
+
+def test_ok_with_idok_is_pressed_directly(monkeypatch):
+    user32 = _User32(ok_item=55)
+    monkeypatch.setattr(dialogs, "_user32", lambda: user32)
+    assert dialogs._click_ok(9) is True
+    assert user32.sent == [55]
+
+
+def test_one_of_several_prefixes_is_enough(monkeypatch):
+    windows = [(7, "Direct Modify", ["OK", "The attempted modification cannot be made. Change"])]
+    prefixes = ("The requested modification", "The attempted modification")
+    clicked, d = _run(monkeypatch, windows, prefixes)
+    assert 7 in clicked and d.dismissed >= 1
