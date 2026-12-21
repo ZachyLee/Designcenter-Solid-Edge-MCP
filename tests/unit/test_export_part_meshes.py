@@ -196,6 +196,77 @@ class TestExportPartMeshes:
         result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
         assert step_saves == [] and result["parts"][0]["colour"] is None
 
+    def test_colours_come_after_every_shape_and_stop_at_the_time_limit(
+        self, assembly, tmp_path, monkeypatch
+    ):
+        """Read in the walk, the copies cut the Straight Brake's shapes at the time limit."""
+        from solidedge_mcp.backends.export import _part_meshes
+
+        em, doc, saves = assembly
+        clock = [0.0]
+        monkeypatch.setattr(_part_meshes.time, "monotonic", lambda: clock[0])
+        order: list[str] = []
+        a = doc.Occurrences.Item(1).OccurrenceDocument
+        b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
+        for name, document in (("a", a), ("b", b)):
+            document.Models.Item.return_value.Body.Style = None
+            write_stl = document.SaveCopyAs.side_effect
+
+            def save_copy_as(path, name=name, write_stl=write_stl):
+                order.append(f"{name}{path[-4:]}")
+                if path.endswith(".stl"):
+                    return write_stl(path)
+                assert not __import__("os").path.exists(path)  # never an existing path
+                clock[0] += _part_meshes.PARTS_SECONDS + 1  # one copy uses up the time
+                with open(path, "w", encoding="utf-8") as out:
+                    # One colour, its second number cut by a line break as Parasolid cuts them.
+                    out.write(
+                        "**END_OF_HEADER****\nT51 : TRANSMIT FILE 83 3 14 1 .46666666\n"
+                        "8653488 .2 81 1 15\n"
+                    )
+
+            document.SaveCopyAs.side_effect = save_copy_as
+        result = em.export_part_meshes(str(tmp_path))
+        # Both shapes first; then b.par (placed twice) before a.par, which the limit leaves grey.
+        # A part of one colour needs the quick Parasolid copy only, no STEP copy.
+        assert order == ["a.stl", "b.stl", "b.x_t"]
+        assert result["complete"] is True and result["file_count"] == 2
+        assert result["colour_seconds"] == _part_meshes.PARTS_SECONDS + 1
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["colour"] for part in parts] == [None, [1.0, 0.4667, 0.2], [1.0, 0.4667, 0.2]]
+        assert sorted(path.name for path in tmp_path.iterdir()) == [
+            "p0.stl",
+            "p1.stl",
+            "parts.json",
+        ]
+
+    def test_a_part_of_several_colours_asks_the_step_copy_which_covers_most_faces(
+        self, assembly, tmp_path
+    ):
+        em, doc, _saves = assembly
+        document = doc.Occurrences.Item(1).OccurrenceDocument
+        document.Models.Item.return_value.Body.Style = None
+        write_stl = document.SaveCopyAs.side_effect
+        copies = {
+            # Parasolid: grey twice, red once; it cannot say which covers more faces.
+            ".x_t": "**END_OF_HEADER**\nT51 83 3 7 .5 .5 .5 83 3 8 .5 .5 .5 83 3 9 1 0 0 1\n",
+            # STEP: three faces, the solid red, one face grey: red covers two.
+            ".stp": "#1=ADVANCED_FACE('',(#5),#6,.T.);\n#2=ADVANCED_FACE('',(#5),#6,.T.);\n"
+            "#3=ADVANCED_FACE('',(#5),#6,.T.);\n#4=MANIFOLD_SOLID_BREP('',#7);\n"
+            "#10=COLOUR_RGB('',1.,0.,0.);\n#11=COLOUR_RGB('',0.5,0.5,0.5);\n"
+            "#12=STYLED_ITEM('',(#10),#4);\n#13=OVER_RIDING_STYLED_ITEM('',(#11),#1,#12);\n",
+        }
+
+        def save_copy_as(path):
+            if path.endswith(".stl"):
+                return write_stl(path)
+            with open(path, "w", encoding="utf-8") as out:
+                out.write(copies[path[-4:]])
+
+        document.SaveCopyAs.side_effect = save_copy_as
+        em.export_part_meshes(str(tmp_path))
+        assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] == [1, 0, 0]
+
     def test_a_step_copy_that_fails_leaves_the_part_without_colour(self, assembly, tmp_path):
         em, doc, _saves = assembly
         document = doc.Occurrences.Item(1).OccurrenceDocument

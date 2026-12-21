@@ -30,6 +30,7 @@ from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES
 from ..errors import error_result
 from ._step_colour import step_colour
 from ._stl_units import _UNITS_PER_METRE, rescale_stl, stl_to_millimetres
+from ._xt_colour import xt_colours
 
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
 #: The walk and the saves stop here; the reply then says complete false.
@@ -57,27 +58,39 @@ def _colour(occurrence: Any, document: Any) -> list[float] | None:
     return None
 
 
-def _colour_from_step(document: Any, path: str) -> list[float] | None:
-    """The part's colour from a STEP copy saved to path and deleted again, or None.
-
-    ``SaveCopyAs`` to .stp works from the open assembly with no window, about
-    0.2 s per part file (7 files of the SolidWorks sample, Solid Edge 2026).
-    Never raises: a part with no colour stays grey in the viewer.
-    """
+def _copy_text(document: Any, path: str) -> str | None:
+    """The text of a copy of the part saved to path and deleted again, or None. Never raises."""
     log = os.path.splitext(path)[0] + ".log"
     try:
         for stale in (path, log):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(stale)  # never hand Solid Edge an existing path
         document.SaveCopyAs(path)
-        with open(path, encoding="utf-8", errors="replace") as step:
-            return step_colour(step.read())
+        with open(path, encoding="utf-8", errors="replace") as copy:
+            return copy.read()
     except Exception:
         return None
     finally:
         for left in (path, log):
             with contextlib.suppress(OSError):
                 os.remove(left)
+
+
+def _colour_from_copies(document: Any, base: str) -> list[float] | None:
+    """The part's colour from a Parasolid copy, else a STEP copy, saved at base and deleted.
+
+    ``SaveCopyAs`` to either works from the open assembly with no window. The
+    Parasolid copy is ten times quicker and settles a part of one colour; a
+    part of several colours needs the STEP copy, which says how many faces
+    each one covers. None when neither gives a colour: the part stays grey.
+    """
+    parasolid = _copy_text(document, base + ".x_t")
+    found = xt_colours(parasolid) if parasolid else []
+    if len(found) == 1:
+        return found[0]
+    step = _copy_text(document, base + ".stp")
+    colour = step_colour(step) if step else None
+    return colour or (found[0] if found else None)
 
 
 def _body_box(document: Any) -> Any:
@@ -91,6 +104,31 @@ def _body_box(document: Any) -> Any:
 
 class PartMeshesMixin:
     """Mixin providing the per-part STL export of an assembly."""
+
+    @staticmethod
+    def _file_colours(
+        folder: str, parts: list[dict[str, Any]], documents: dict[str, Any], deadline: float
+    ) -> None:
+        """Colour the parts no style coloured, from a copy of their part file, until the deadline.
+
+        After every shape is saved, never during the walk: read in the walk,
+        the copies cut the Straight Brake's shapes at 458 of 742 part files in
+        480 s (laptop, 21 Dec 2026; 155 s for all 742 without them). The
+        files placed most often go first, so a cut leaves the fewest parts
+        grey. Not on the refresh after an edit (part_keys): the viewer keeps
+        the colours it has, and the refresh must stay quick.
+        """
+        waiting: dict[str, list[dict[str, Any]]] = {}
+        for entry in parts:
+            if entry["colour"] is None and entry["file"] in documents:
+                waiting.setdefault(entry["file"], []).append(entry)
+        most_used = sorted(waiting, key=lambda file_name: -len(waiting[file_name]))
+        for number, file_name in enumerate(most_used):
+            if time.monotonic() > deadline:
+                return
+            colour = _colour_from_copies(documents[file_name], os.path.join(folder, f"c{number}"))
+            for entry in waiting[file_name]:
+                entry["colour"] = colour
 
     def export_part_meshes(
         self, folder: str, part_keys: list[str] | None = None, overwrite: bool = False
@@ -114,7 +152,7 @@ class PartMeshesMixin:
             deadline = time.monotonic() + PARTS_SECONDS
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
-            step_colours: dict[str, list[float] | None] = {}
+            uncoloured: dict[str, Any] = {}  # part file -> its document, for the colour pass
             resaved: set[str] = set()
             failed: list[dict[str, str]] = []
             parts: list[dict[str, Any]] = []
@@ -146,18 +184,6 @@ class PartMeshesMixin:
                     rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
                 files[file_name] = stl
                 return stl
-
-            def colour_of(occurrence: Any, document: Any, file_name: str) -> list[float] | None:
-                """The copy's or the body's style colour, else the file's STEP colour, read once."""
-                colour = _colour(occurrence, document)
-                # Not on the refresh after an edit (part_keys): the viewer keeps the colours
-                # it has, and the refresh must stay quick. Not once the time is up.
-                if colour is not None or wanted or time.monotonic() > deadline:
-                    return colour
-                if file_name not in step_colours:
-                    path = os.path.join(folder, f"c{len(step_colours)}.stp")
-                    step_colours[file_name] = _colour_from_step(document, path)
-                return step_colours[file_name]
 
             def walk(collection: Any, prefix: str, top: bool) -> None:
                 count = collection.Count
@@ -192,8 +218,10 @@ class PartMeshesMixin:
                         "stl": save(document, file_name),
                         "matrix": [float(v) for v in occurrence.GetMatrix([0.0] * 16)],
                         "visible": bool(occurrence.Visible),
-                        "colour": colour_of(occurrence, document, file_name),
+                        "colour": _colour(occurrence, document),
                     }
+                    if entry["colour"] is None and entry["stl"]:
+                        uncoloured.setdefault(file_name, document)
                     with contextlib.suppress(Exception):
                         if occurrence.HasBodyOverride:
                             entry["override"] = True
@@ -201,6 +229,9 @@ class PartMeshesMixin:
 
             started = time.monotonic()
             walk(doc.Occurrences, "", True)
+            shapes_done = time.monotonic()
+            if not wanted:
+                self._file_colours(folder, parts, uncoloured, deadline)
             result: dict[str, Any] = {
                 "status": "exported",
                 "folder": folder,
@@ -209,6 +240,7 @@ class PartMeshesMixin:
                 "failed": failed,
                 "complete": state["complete"],
                 "seconds": round(time.monotonic() - started, 1),
+                "colour_seconds": round(time.monotonic() - shapes_done, 1),
             }
             if wanted:
                 result["parts"] = parts

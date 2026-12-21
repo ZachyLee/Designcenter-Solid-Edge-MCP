@@ -152,6 +152,7 @@ cm
 collection
 collection_count
 colour
+colour_seconds
 com_error
 command_id
 complete
