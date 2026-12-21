@@ -39,22 +39,30 @@ PARTS_SECONDS = 480
 MANIFEST = "parts.json"
 
 
-def _colour(occurrence: Any, document: Any) -> list[float] | None:
-    """The part's diffuse colour (0-1 each), from the copy's face style, else its body's.
+def _style_colour(style: Any) -> list[float] | None:
+    """A face style's diffuse colour, 0-1 each; None for no style."""
+    if style is None:
+        return None
+    red, green, blue = style.GetDiffuse()[:3]
+    return [round(float(red), 4), round(float(green), 4), round(float(blue), 4)]
 
-    Verified readable for 304 of 735 Straight Brake parts; empty for every
-    part of the SolidWorks sample, whose colours no style call gives (see
-    ``_step_colour``), so None is a normal answer here.
+
+def _copy_colour(occurrence: Any) -> list[float] | None:
+    """The colour this placed copy overrides its part's with (its face style), or None."""
+    with contextlib.suppress(Exception):
+        return _style_colour(occurrence.FaceStyle)
+    return None
+
+
+def _body_colour(document: Any) -> list[float] | None:
+    """The part file's own colour, from its body's style, or None.
+
+    Verified readable for 304 of 735 Straight Brake part files; empty for
+    every part of the SolidWorks sample, whose colours no style call gives
+    (see ``_step_colour``), so None is a normal answer here.
     """
-    for owner, member in ((occurrence, "FaceStyle"), (document, "Models")):
-        with contextlib.suppress(Exception):
-            style = getattr(owner, member)
-            if member == "Models":
-                style = style.Item(1).Body.Style
-            if style is None:
-                continue
-            red, green, blue = style.GetDiffuse()[:3]
-            return [round(float(red), 4), round(float(green), 4), round(float(blue), 4)]
+    with contextlib.suppress(Exception):
+        return _style_colour(document.Models.Item(1).Body.Style)
     return None
 
 
@@ -152,15 +160,14 @@ class PartMeshesMixin:
             deadline = time.monotonic() + PARTS_SECONDS
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
+            body_colours: dict[str, list[float] | None] = {}  # part file -> its body style's
             uncoloured: dict[str, Any] = {}  # part file -> its document, for the colour pass
             resaved: set[str] = set()
             failed: list[dict[str, str]] = []
             parts: list[dict[str, Any]] = []
 
             def save(document: Any, file_name: str) -> str | None:
-                """Save a part file's STL once; the STL's name, or None when it has no solid."""
-                if file_name in files:
-                    return files[file_name]
+                """Save a part file's STL; the STL's name, or None when it has no solid."""
                 stl = f"p{len(files)}.stl"
                 path = os.path.join(folder, stl)
                 with contextlib.suppress(FileNotFoundError):
@@ -205,23 +212,31 @@ class PartMeshesMixin:
                         continue
                     if wanted and key not in wanted:
                         continue
-                    document = (
-                        occurrence.OccurrenceDocument if top else occurrence.SubOccurrenceDocument
-                    )
                     if wanted and file_name not in resaved:
                         resaved.add(file_name)
                         files.pop(file_name, None)  # save it again, once: it may have changed
+                    if file_name not in files:
+                        # Once per part file, never per placed copy: fetching the document
+                        # and reading its body style again for each of the Straight Brake's
+                        # 5,598 copies took more time than saving its 742 shapes.
+                        document = (
+                            occurrence.OccurrenceDocument
+                            if top
+                            else occurrence.SubOccurrenceDocument
+                        )
+                        save(document, file_name)
+                        body_colours[file_name] = _body_colour(document)
+                        if body_colours[file_name] is None and files[file_name]:
+                            uncoloured[file_name] = document
                     entry: dict[str, Any] = {
                         "key": key,
                         "name": str(occurrence.Name),
                         "file": file_name,
-                        "stl": save(document, file_name),
+                        "stl": files[file_name],
                         "matrix": [float(v) for v in occurrence.GetMatrix([0.0] * 16)],
                         "visible": bool(occurrence.Visible),
-                        "colour": _colour(occurrence, document),
+                        "colour": _copy_colour(occurrence) or body_colours[file_name],
                     }
-                    if entry["colour"] is None and entry["stl"]:
-                        uncoloured.setdefault(file_name, document)
                     with contextlib.suppress(Exception):
                         if occurrence.HasBodyOverride:
                             entry["override"] = True

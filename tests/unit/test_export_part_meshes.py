@@ -89,11 +89,15 @@ def assembly():
 
 class TestExportPartMeshes:
     def test_every_placed_part_once_per_file_in_mm(self, assembly, tmp_path):
-        em, _doc, saves = assembly
+        em, doc, saves = assembly
         result = em.export_part_meshes(str(tmp_path))
         assert result["status"] == "exported"
         assert (result["part_count"], result["file_count"], result["failed"]) == (3, 2, [])
         assert [name for name, _ in saves] == ["a", "b"]  # b.par saved once for two copies
+        # Its body is read once per file too (the box, then the style), not once per copy:
+        # per copy, that reading took longer than saving the Straight Brake's shapes.
+        b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
+        assert b.Models.Item.call_count == 2
         manifest = json.loads((tmp_path / "parts.json").read_text())
         parts = manifest["parts"]
         assert [part["key"] for part in parts] == ["0", "1/0", "1/1"]
