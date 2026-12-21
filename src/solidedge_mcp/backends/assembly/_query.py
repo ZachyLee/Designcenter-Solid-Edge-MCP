@@ -371,7 +371,9 @@ class QueryMixin:
         except Exception as e:
             return error_result(e)
 
-    def get_occurrence_bounding_box(self, component_index: int) -> dict[str, Any]:
+    def get_occurrence_bounding_box(
+        self, component_index: int, path: list[int] | None = None
+    ) -> dict[str, Any]:
         """
         Get the bounding box of a specific component (occurrence) in the assembly.
 
@@ -379,6 +381,9 @@ class QueryMixin:
 
         Args:
             component_index: 0-based index of the component
+            path: 0-based indexes down the tree, for a part inside a
+                subassembly; replaces component_index when given. A
+                SubOccurrence answers GetRangeBox in the top assembly's frame.
 
         Returns:
             Dict with min/max coordinates
@@ -390,16 +395,24 @@ class QueryMixin:
             if err:
                 return err
 
-            occurrences = doc.Occurrences
-
-            if component_index < 0 or component_index >= occurrences.Count:
-                return {
-                    "error": f"Invalid component index: "
-                    f"{component_index}. "
-                    f"Count: {occurrences.Count}"
-                }
-
-            occurrence = occurrences.Item(component_index + 1)
+            steps = list(path) if path else [component_index]
+            collection = doc.Occurrences
+            occurrence = None
+            for depth, step in enumerate(steps):
+                if step < 0 or step >= collection.Count:
+                    if path:
+                        return {
+                            "error": f"Invalid path {steps}: "
+                            f"level {depth} has {collection.Count} item(s)"
+                        }
+                    return {
+                        "error": f"Invalid component index: "
+                        f"{component_index}. "
+                        f"Count: {collection.Count}"
+                    }
+                occurrence = collection.Item(step + 1)
+                if depth < len(steps) - 1:
+                    collection = occurrence.SubOccurrences
 
             # GetRangeBox(MinRangePoint, MaxRangePoint), both [in,out]
             # SAFEARRAY(VT_R8). pywin32 fills a copy and hands the points back
@@ -408,7 +421,7 @@ class QueryMixin:
             min_point, max_point = occurrence.GetRangeBox([0.0] * 3, [0.0] * 3)
 
             return {
-                "component_index": component_index,
+                **({"path": steps} if path else {"component_index": component_index}),
                 "min": [min_point[0], min_point[1], min_point[2]],
                 "max": [max_point[0], max_point[1], max_point[2]],
                 "size": [

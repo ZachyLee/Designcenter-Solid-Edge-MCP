@@ -192,6 +192,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "manage_variable": _names("value"),  # by the variable's own unit type
     "print_control": _names("scale"),
     "query_body": _names("direction_x", "direction_y", "direction_z"),
+    "query_component": _names("path"),  # 0-based indexes down the assembly tree
     "query_edge": _names("param"),
     "query_face": _names("u", "v"),
     "rotate_component": _names("angle"),

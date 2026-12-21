@@ -221,11 +221,15 @@ def query_component(
     ] = "list",
     component_index: int | None = None,
     internal_id: int = 0,
+    path: list[int] | None = None,
 ) -> dict[str, Any]:
     """Read assembly component data (read-only).
 
     list/bom/structured_bom/tree/count ignore component_index.
     Per-component properties use 0-based component_index (default 0).
+    'bounding_box' also takes path instead: 0-based indexes down the tree
+    (as in 'tree' and select_set) for a part inside a subassembly, e.g.
+    [2, 0]; the box is in the top assembly's coordinates.
     'occurrence' looks up by internal_id instead.
     'interference' checks component_index against all others, or every
     pair when component_index is omitted (up to 1,000 parts): count, and
@@ -242,7 +246,7 @@ def query_component(
         case "info":
             return assembly_manager.get_component_info(component_index=idx)
         case "bounding_box":
-            return assembly_manager.get_occurrence_bounding_box(component_index=idx)
+            return assembly_manager.get_occurrence_bounding_box(component_index=idx, path=path)
         case "bom":
             return assembly_manager.get_bom()
         case "structured_bom":
