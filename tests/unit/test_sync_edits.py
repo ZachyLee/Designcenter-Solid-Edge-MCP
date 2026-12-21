@@ -213,7 +213,14 @@ def test_undo_moves_the_face_back_by_its_id_and_redo_moves_it_again():
     sync_edits.move_face(doc, 1, 0.01)
     assert sync_edits.has_record(doc)
     undone = sync_edits.undo(doc)
-    assert undone == {"status": "undone", "type": "face_move", "face_id": 7, "distance": -0.01}
+    assert undone == {
+        "status": "undone",
+        "type": "face_move",
+        "face_id": 7,
+        "distance": -0.01,
+        "faces_changed": 2,
+        "face_ids_changed": [7, 5],
+    }
     assert doc.length == pytest.approx(0.5)
     assert sync_edits.undo(doc) == {"error": sync_edits.NOTHING_TO_UNDO}
     assert sync_edits.redo(doc)["status"] == "redone"
@@ -394,3 +401,34 @@ def test_both_boxes_are_watched_for():
         "The requested modification cannot be made.",
         "The attempted modification cannot be made.",
     )
+
+
+def test_a_move_says_every_face_that_changed_not_only_the_one_asked():
+    doc = _Doc(ordered=False)
+    reply = sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    # The end face moved and the round side got longer with it.
+    assert reply["faces_changed"] == 2
+    assert sorted(reply["face_ids_changed"]) == [5, 7]
+    assert "faces_gone" not in reply
+
+
+def test_an_undo_says_the_faces_it_changed_too():
+    doc = _Doc(ordered=False)
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    reply = sync_edits.undo(doc)
+    assert reply["status"] == "undone" and sorted(reply["face_ids_changed"]) == [5, 7]
+
+
+def test_faces_that_went_are_counted():
+    doc = _Doc(ordered=False)
+    before = sync_edits._boxes(doc)
+    doc.holes = {11: 0.005}  # the two half holes merged into one face
+    reply = sync_edits._followers(before, doc, made=False)
+    assert reply["faces_gone"] == 1 and reply["face_ids_gone"] == [12]
+
+
+def test_nothing_is_said_about_faces_when_the_body_was_converted_in_the_same_call():
+    doc = _Doc(ordered=True)
+    reply = sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    assert reply["made_synchronous"] is True
+    assert "faces_changed" not in reply

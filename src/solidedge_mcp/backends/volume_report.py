@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from .comutil import com_get
+from .constants import FaceQueryConstants
 
 #: What a tool is expected to do to the volume.
 #: ``add`` / ``remove``: warn when it went the other way or did not change.
@@ -51,6 +52,46 @@ def active_body_volume() -> float | None:
     except Exception:
         return None
     return total
+
+
+def active_body_face_count() -> int | None:
+    """How many faces the active part's solid has, or None if unreadable.
+
+    An edit taken back by its opposite can leave the size and the volume right
+    and the faces different (two that merged stay merged). The count is the
+    cheap reading that shows it.
+    """
+    try:
+        from solidedge_mcp.managers import doc_manager
+
+        doc = doc_manager.get_active_document()
+    except Exception:
+        return None
+    if type(doc).__module__.startswith("unittest.mock"):
+        return None
+    try:
+        count = doc.Models.Count
+        if type(count) is not int or count < 1:
+            return None
+        total = 0
+        for index in range(1, count + 1):
+            faces = doc.Models.Item(index).Body.Faces(FaceQueryConstants.igQueryAll).Count
+            if type(faces) is not int:
+                return None
+            total += faces
+    except Exception:
+        return None
+    return total
+
+
+def annotate_faces(result: Any, before: int | None, after: int | None) -> Any:
+    """Add ``face_count`` and, when it changed, ``face_count_change`` to a successful reply."""
+    if not isinstance(result, dict) or "error" in result or after is None:
+        return result
+    result["face_count"] = after
+    if before is not None and after != before:
+        result["face_count_change"] = after - before
+    return result
 
 
 Box = tuple[tuple[float, float, float], tuple[float, float, float]]

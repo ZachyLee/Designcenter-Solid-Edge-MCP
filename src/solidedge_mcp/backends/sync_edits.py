@@ -14,7 +14,11 @@ Three things the caller must know, all verified on Solid Edge 2026:
   survive a save, close and reopen: read the faces again after opening a part.
 * A move or a turn leaves no feature in the tree and Solid Edge's own undo does
   not see it (``doc.Undo`` and Edit Undo both do nothing). So this module keeps
-  its own record and undoes one by making the opposite edit.
+  its own record and undoes one by making the opposite edit. The opposite edit
+  gives the size and the volume back, but not always the same faces: small
+  faces that merged when a rib moved stay merged (48 faces became 46 and 44 on
+  an imported bracket), and once the volume came back wrong. So every reply
+  says which faces changed or went, and the tool adds the face count.
 * By default the live rules keep symmetric and matching faces together: moving
   one hole of four equal ones moves all four. ``only_this_face`` suspends the
   rules for the one edit. ``SuspendLiveRules(True)`` stays on for the whole
@@ -273,6 +277,58 @@ def _turn(doc: Any, face: Any, point1: Vector, point2: Vector, angle: float) -> 
     )
 
 
+#: A body with more faces than this is not read before and after a move (two COM calls a face).
+_MOST_FACES_WATCHED = 3000
+#: How many ids a reply lists.
+_MOST_IDS_LISTED = 40
+
+
+def _boxes(doc: Any) -> dict[Any, tuple[float, ...]] | None:
+    """Face id -> range box of every face, or None when the body cannot be read that way."""
+    try:
+        faces = _model(doc).Body.Faces(FaceQueryConstants.igQueryAll)
+        count = int(faces.Count)
+        if count > _MOST_FACES_WATCHED:
+            return None
+        found: dict[Any, tuple[float, ...]] = {}
+        for index in range(1, count + 1):
+            face = faces.Item(index)
+            low, high = face_box(face)
+            found[com_get(face, "ID")] = (*low, *high)
+        return found
+    except Exception:
+        return None
+
+
+def _followers(before: dict[Any, tuple[float, ...]] | None, doc: Any, made: bool) -> dict[str, Any]:
+    """Which faces a move or a turn changed, for the reply.
+
+    Solid Edge moves more than the face it was given: its live rules keep
+    parallel, symmetric and equal faces together, and faces can merge. The
+    reply said only "moved", so a plate whose top face followed its recess
+    floor down read as a success (first presales report, 21 Dec 2026).
+    Nothing is said when the body was converted in this call (the ids before
+    are of the ordered body) or could not be read.
+    """
+    after = None if before is None or made else _boxes(doc)
+    if before is None or after is None:
+        return {}
+    changed = [
+        each
+        for each, box in after.items()
+        if each in before and any(abs(a - b) > 1e-9 for a, b in zip(box, before[each], strict=True))
+    ]
+    gone = [each for each in before if each not in after]
+    reply: dict[str, Any] = {
+        "faces_changed": len(changed),
+        "face_ids_changed": changed[:_MOST_IDS_LISTED],
+    }
+    if gone:
+        reply["faces_gone"] = len(gone)
+        reply["face_ids_gone"] = gone[:_MOST_IDS_LISTED]
+    return reply
+
+
 def _remember(doc: Any, entry: tuple[Any, ...]) -> None:
     key = _key(doc)
     _undo.append((key, *entry))
@@ -304,6 +360,7 @@ def move_face(
     def run() -> None:
         _move(doc, _face(_model(doc), face_index, face_id), along, distance)
 
+    before = _boxes(doc)
     made = _edit(doc, only_this_face, run)
     if kept_id is not None:
         _remember(doc, ("move", kept_id, along, distance, only_this_face))
@@ -314,6 +371,7 @@ def move_face(
         "face_id": kept_id,
         "direction": list(along),
         "distance": distance,
+        **_followers(before, doc, made),
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, moves the face back.",
@@ -337,6 +395,7 @@ def rotate_face(
     def run() -> None:
         _turn(doc, _face(_model(doc), face_index, face_id), axis_point1, axis_point2, angle)
 
+    before = _boxes(doc)
     made = _edit(doc, only_this_face, run)
     if kept_id is not None:
         _remember(doc, ("turn", kept_id, axis_point1, axis_point2, angle, only_this_face))
@@ -346,6 +405,7 @@ def rotate_face(
         "face_index": face_index,
         "face_id": kept_id,
         "angle_radians": angle,
+        **_followers(before, doc, made),
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, turns the face back.",
@@ -484,15 +544,27 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
 
     if kind == "move":
         _, _, along, distance, only = entry
-        _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
-        return {"type": "face_move", "face_id": face_id, "distance": sign * distance}
+        before = _boxes(doc)
+        made = _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
+        return {
+            "type": "face_move",
+            "face_id": face_id,
+            "distance": sign * distance,
+            **_followers(before, doc, made),
+        }
     if kind == "radiate":
         _, _, change, only = entry
         _radiate(doc, face(), sign * change, only)
         return {"type": "resize_cylinder", "face_id": face_id, "radius": _radius(face())}
     _, _, point1, point2, angle, only = entry
-    _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
-    return {"type": "face_rotate_synchronous", "face_id": face_id, "angle_radians": sign * angle}
+    before = _boxes(doc)
+    made = _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
+    return {
+        "type": "face_rotate_synchronous",
+        "face_id": face_id,
+        "angle_radians": sign * angle,
+        **_followers(before, doc, made),
+    }
 
 
 def _step(
