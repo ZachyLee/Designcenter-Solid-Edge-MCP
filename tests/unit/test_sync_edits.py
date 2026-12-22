@@ -57,6 +57,8 @@ class _Doc:
 
     def __init__(self, name="shaft.par", ordered=True):
         self.FullName = name
+        self.Type = 1
+        self.cannot_convert = ""
         self.ordered = ordered
         self.length = 0.5
         self.turned = 0.0
@@ -151,7 +153,10 @@ class _Doc:
 
     def MoveToSynchronous(self, feature, *rest):  # noqa: N802 - COM member name
         assert feature is self.features[0]
-        assert rest == (True, False, 0, None, 0, None, 0.0)
+        # SheetMetalDocument (Type 4) has no eighth argument, VolumeDifference.
+        assert rest == (True, False, 0, None, 0, None, 0.0)[: 6 if self.Type == 4 else 7]
+        if self.cannot_convert:
+            return (1, (self.cannot_convert,), 0, ())
         self.ordered = False
         feature.ModelingModeType = 1
 
@@ -213,7 +218,14 @@ def test_undo_moves_the_face_back_by_its_id_and_redo_moves_it_again():
     sync_edits.move_face(doc, 1, 0.01)
     assert sync_edits.has_record(doc)
     undone = sync_edits.undo(doc)
-    assert undone == {"status": "undone", "type": "face_move", "face_id": 7, "distance": -0.01}
+    assert undone == {
+        "status": "undone",
+        "type": "face_move",
+        "face_id": 7,
+        "distance": -0.01,
+        "faces_changed": 2,
+        "face_ids_changed": [7, 5],
+    }
     assert doc.length == pytest.approx(0.5)
     assert sync_edits.undo(doc) == {"error": sync_edits.NOTHING_TO_UNDO}
     assert sync_edits.redo(doc)["status"] == "redone"
@@ -350,3 +362,162 @@ def test_resize_cylinder_refuses_a_flat_face_and_a_same_radius():
     with pytest.raises(ValueError, match="more than zero"):
         sync_edits.resize_cylinder(doc, 0, 0.0, face_id=5)
     assert doc.calls == []
+
+
+class _Box:
+    """Stands in for the dialog watcher: Solid Edge showed its box ``dismissed`` times."""
+
+    dismissed = 1
+
+    def __init__(self, prefixes):
+        self.prefixes = prefixes
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+
+def test_a_move_solid_edge_refuses_with_its_box_is_an_error_and_is_not_tried_again(monkeypatch):
+    monkeypatch.setattr(sync_edits, "dismiss_informational_dialog", _Box)
+    doc = _Doc(ordered=False)
+    doc.features = [object()]
+    doc.model.Features.Count = 1
+    doc.MoveToSynchronous = MagicMock()
+    with pytest.raises(sync_edits.EditRefused, match="only_this_face"):
+        sync_edits.move_face(doc, 1, 0.0127)
+    # Not converted and run again: the box was the answer.
+    doc.MoveToSynchronous.assert_not_called()
+    assert doc.model.SyncLinearMove.call_count == 1
+    assert not sync_edits.has_record(doc)
+
+
+def test_a_radius_solid_edge_refuses_names_the_new_hole_as_the_other_way(monkeypatch):
+    monkeypatch.setattr(sync_edits, "dismiss_informational_dialog", _Box)
+    monkeypatch.setattr(sync_edits, "invoke_method", MagicMock())
+    doc = _Doc(ordered=False)
+    with pytest.raises(sync_edits.EditRefused, match="create_hole"):
+        sync_edits._radiate(doc, object(), 0.0095, False)
+
+
+def test_both_boxes_are_watched_for():
+    assert sync_edits._REFUSED == (
+        "The requested modification cannot be made.",
+        "The attempted modification cannot be made.",
+    )
+
+
+def test_a_move_says_every_face_that_changed_not_only_the_one_asked():
+    doc = _Doc(ordered=False)
+    reply = sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    # The end face moved and the round side got longer with it.
+    assert reply["faces_changed"] == 2
+    assert sorted(reply["face_ids_changed"]) == [5, 7]
+    assert "faces_gone" not in reply
+
+
+def test_an_undo_says_the_faces_it_changed_too():
+    doc = _Doc(ordered=False)
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    reply = sync_edits.undo(doc)
+    assert reply["status"] == "undone" and sorted(reply["face_ids_changed"]) == [5, 7]
+
+
+def test_faces_that_went_are_counted():
+    doc = _Doc(ordered=False)
+    before = sync_edits._boxes(doc)
+    doc.holes = {11: 0.005}  # the two half holes merged into one face
+    reply = sync_edits._followers(before, doc)
+    assert reply["faces_gone"] == 1 and reply["face_ids_gone"] == [12]
+
+
+def test_the_first_move_of_an_imported_part_says_its_faces_too():
+    # That move also converts the part; the reply used to leave the list out.
+    doc = _Doc(ordered=True)
+    reply = sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    assert reply["made_synchronous"] is True
+    assert sorted(reply["face_ids_changed"]) == [5, 7]
+
+
+def _named(name):
+    feature = MagicMock()
+    feature.Name = name
+    feature.ModelingModeType = 1
+    return feature
+
+
+def test_undo_does_not_take_back_a_face_edit_from_before_a_newer_feature():
+    doc = _Doc(ordered=False)
+    sync_edits.resize_cylinder(doc, 0, 0.0104, face_id=5)
+    doc.features.append(_named("Hole 1"))
+    doc.model.Features.Count = 1
+    reply = sync_edits.undo(doc)
+    assert "Hole 1" in reply["error"] and "delete_last" in reply["error"]
+    assert doc.radius == pytest.approx(0.0104)
+    # With the hole deleted, the face edit is the last change again.
+    doc.features.clear()
+    doc.model.Features.Count = 0
+    assert sync_edits.undo(doc)["status"] == "undone"
+    assert doc.radius == pytest.approx(0.0127)
+
+
+def test_a_sheet_metal_part_is_converted_without_the_eighth_argument():
+    doc = _Doc("cover.psm")
+    doc.Type = 4
+    assert sync_edits.move_face(doc, 1, 0.01, face_id=7)["made_synchronous"] is True
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda doc: sync_edits.move_face(doc, 1, 0.01, face_id=7),
+        lambda doc: sync_edits.resize_cylinder(doc, 0, 0.015, face_id=5),
+    ],
+)
+def test_a_part_that_cannot_be_converted_is_refused_with_the_reason_and_left_alone(edit):
+    doc = _Doc("fan.psm")
+    doc.Type = 4
+    doc.cannot_convert = "Contour Flange 1 : The feature cannot be created"
+    with pytest.raises(sync_edits.ConvertRefused, match="Contour Flange 1"):
+        edit(doc)
+    # Setting the mode after a refusal made the body unreadable on Solid Edge 2026.
+    assert doc.ModelingMode == 2 and doc.calls == []
+
+
+def test_a_feature_that_was_converted_with_another_is_not_converted_again():
+    doc = _Doc()
+    doc.features.insert(0, _named("Tab 1"))  # synchronous by now
+    doc.model.Features.Count = 2
+    calls = []
+
+    def convert(feature, *rest):
+        calls.append(feature)
+        feature.ModelingModeType = 1
+
+    doc.MoveToSynchronous = convert
+    assert sync_edits.make_synchronous(doc) == 1
+    assert calls == [doc.features[1]]
+
+
+def test_an_undo_says_whether_the_part_is_as_it_was():
+    doc = _Doc(ordered=False)
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.model.Body.Volume = 7.41e-4 * (1 + 5e-6)  # rounding of a real exact undo
+    assert sync_edits.undo(doc)["as_before"] is True
+
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.model.Body.Volume = 6.26e-4  # a face that followed the first move stayed where it was
+    reply = sync_edits.undo(doc)
+    assert reply["status"] == "undone" and reply["as_before"] is False
+    assert "626000.0 mm3 (was 741000.0)" in reply["note"]
+
+
+def test_an_undo_with_faces_that_merged_is_not_as_before():
+    doc = _Doc(ordered=False)
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.holes = {11: 0.005}
+    assert sync_edits.undo(doc)["as_before"] is False

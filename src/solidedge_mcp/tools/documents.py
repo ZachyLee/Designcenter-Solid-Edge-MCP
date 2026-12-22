@@ -136,7 +136,14 @@ def save_document(
 
 
 def undo_redo(action: Literal["undo", "redo"] = "undo") -> dict[str, Any]:
-    """Undo or redo the last operation in the active document."""
+    """Undo or redo the last operation in the active document.
+
+    A face move, turn or cylinder resize is undone by the opposite edit: the
+    size and the volume come back, the faces not always (merged faces stay
+    merged, a face that followed stays). as_before says whether the volume and
+    the face count are those from before the edit; when it is false, the part is
+    not back as it was, and note says what differs.
+    """
     match action:
         case "undo":
             return doc_manager.undo()
@@ -173,7 +180,9 @@ def register(mcp: Any) -> None:
     register_tool(mcp, open_document, tags=tags)
     register_tool(mcp, close_document, tags=tags, destructive=True)
     register_tool(mcp, save_document, tags=tags, idempotent=True)
-    register_tool(mcp, undo_redo, tags=tags)
+    # Reports the volume, the box and the face count: an undo that moved a face back
+    # can leave fewer faces than before the edit, and the caller must be able to see it.
+    register_tool(mcp, undo_redo, tags=tags, volume="report")
     # Standalone tools
     register_tool(mcp, activate_document, tags=tags, idempotent=True)
     register_tool(mcp, import_file, tags=tags)

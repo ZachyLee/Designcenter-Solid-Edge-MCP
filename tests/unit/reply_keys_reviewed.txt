@@ -111,6 +111,7 @@ angle
 applied
 arc
 arcs
+as_before
 attached_to
 attempted
 auto_balloon
@@ -243,8 +244,10 @@ extent_type
 face1_index
 face2_index
 face_count
+face_count_change
 face_id
 face_ids_changed
+face_ids_gone
 face_index
 face_index1
 face_index2
@@ -256,6 +259,7 @@ faces
 faces_after
 faces_before
 faces_changed
+faces_gone
 faces_thickened
 faces_unreadable
 facet_count

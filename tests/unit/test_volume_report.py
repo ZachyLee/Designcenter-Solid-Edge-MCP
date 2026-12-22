@@ -248,3 +248,16 @@ class TestAnnotateBox:
     def test_errors_and_unreadable_boxes_pass_through(self):
         assert annotate_box({"error": "x"}, PLATE, PLATE) == {"error": "x"}
         assert annotate_box({"status": "created"}, PLATE, None) == {"status": "created"}
+
+
+def test_face_count_and_its_change_are_added():
+    from solidedge_mcp.backends.volume_report import annotate_faces
+
+    assert annotate_faces({"status": "moved"}, 48, 46) == {
+        "status": "moved",
+        "face_count": 46,
+        "face_count_change": -2,
+    }
+    assert annotate_faces({"status": "moved"}, 48, 48) == {"status": "moved", "face_count": 48}
+    assert annotate_faces({"error": "no"}, 48, 46) == {"error": "no"}
+    assert annotate_faces({"status": "moved"}, 48, None) == {"status": "moved"}

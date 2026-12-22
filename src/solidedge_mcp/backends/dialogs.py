@@ -76,15 +76,18 @@ def _click_ok(hwnd: int) -> bool:
         return False
     button = user32.GetDlgItem(hwnd, _IDOK)
     if not button:
-        return False
+        # Not every box gives its OK the id IDOK: the "The requested modification
+        # cannot be made." box of a refused synchronous edit has it at id 2
+        # (Solid Edge 2026), so the call sat on the box until someone clicked.
+        return click_dialog_button(hwnd, "OK")
     user32.SendMessageW(button, _BM_CLICK, 0, 0)
     return True
 
 
 class dismiss_informational_dialog:
-    """While active, click OK on the dialog whose text starts with ``text_prefix``."""
+    """While active, click OK on the dialog whose text starts with (one of) ``text_prefix``."""
 
-    def __init__(self, text_prefix: str, poll_seconds: float = 0.2) -> None:
+    def __init__(self, text_prefix: str | tuple[str, ...], poll_seconds: float = 0.2) -> None:
         self.text_prefix = text_prefix
         self.poll_seconds = poll_seconds
         self.dismissed = 0

@@ -235,9 +235,22 @@ def face_operation(
     make_synchronous: moves the ordered features of the part to synchronous;
     the four above do this themselves when needed (made_synchronous: true).
 
-    By default Solid Edge keeps symmetric and equal faces together (move one
-    of four equal holes and all four move). only_this_face=true switches that
-    off for this one edit.
+    By default Solid Edge keeps symmetric, equal and parallel faces together
+    (move one of four equal holes and all four move; move the floor of a
+    recess and the plate's top face can follow, so the plate gets no thicker).
+    only_this_face=true switches that off for this one edit. Read
+    face_ids_changed in the reply: it lists every face that moved, and a face
+    you did not mean is a wrong result (undo, then only_this_face=true).
+    faces_gone / face_count_change: faces merged or split.
+
+    Taking an edit back: undo_redo moves the face back, which restores the
+    size and the volume but not always the same faces. Compare face_count and
+    volume_mm3 with what they were before the first edit; when they differ the
+    part is NOT back to its original, and only the unedited file is.
+
+    When Solid Edge refuses an edit (it shows "cannot be made"), the reply is
+    an error and nothing changed: try a smaller step or only_this_face=true;
+    for a bigger hole, cut a new one at the same centre (create_hole).
 
     rotate_by_points / rotate_by_edge: the ordered face rotate; axis from
     vertex1_index/vertex2_index, or from edge_index (0-based).
@@ -381,6 +394,10 @@ def manage_feature(
     delete_last deletes the newest feature and refuses to delete the first
     one: it takes back the last edit that made a feature (a hole, a cut, a
     round, a filled hole) without any risk to the body of an imported part.
+    Check face_count and volume_mm3 in the reply against what they were before
+    that edit: on a part that was made synchronous (any face_operation does
+    that, also one Solid Edge refused), deleting a cut made over an existing
+    hole fills the old hole too (Solid Edge 2026).
     """
     match action:
         case "delete":

@@ -23,8 +23,10 @@ from solidedge_mcp.backends.errors import error_result
 from solidedge_mcp.backends.volume_report import (
     Expectation,
     active_body_box,
+    active_body_face_count,
     active_body_volume,
     annotate_box,
+    annotate_faces,
     annotate_volume,
 )
 
@@ -48,9 +50,11 @@ def _reports_volume(fn: Callable[..., Any], expect: Expectation) -> Callable[...
             expected = "remove"
         before = active_body_volume()
         box_before = active_body_box()
+        faces_before = active_body_face_count()
         result = fn(*args, **kwargs)
         result = annotate_volume(result, before, active_body_volume(), expected)
-        return annotate_box(result, box_before, active_body_box())
+        result = annotate_box(result, box_before, active_body_box())
+        return annotate_faces(result, faces_before, active_body_face_count())
 
     return wrapper
 
@@ -107,7 +111,7 @@ def register_tool(
     ``com=False`` registers a tool that uses no COM and must answer even while
     the COM thread is stuck behind a Solid Edge dialog (``manage_dialog``).
 
-    ``volume`` makes the tool's replies carry ``volume_mm3`` and
+    ``volume`` makes the tool's replies carry ``face_count``, ``volume_mm3`` and
     ``volume_change_mm3`` (see :mod:`solidedge_mcp.backends.volume_report`):
     ``add`` / ``remove`` also warn when the change goes the other way,
     ``change`` warns only when nothing changed, ``report`` never warns.

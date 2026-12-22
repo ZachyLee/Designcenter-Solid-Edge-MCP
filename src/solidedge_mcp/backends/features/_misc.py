@@ -575,6 +575,8 @@ class MiscFeaturesMixin:
             return error_result(e)
         try:
             moved = sync_edits.make_synchronous(doc)
+        except sync_edits.ConvertRefused as e:
+            return error_result(e)
         except Exception as e:
             # Solid Edge 2026 answers E_INVALIDARG for a body that is synchronous already,
             # and gives no property that tells the two cases apart.
