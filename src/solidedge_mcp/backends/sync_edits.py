@@ -42,7 +42,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .comutil import com_get
-from .constants import FaceQueryConstants
+from .constants import DocumentTypeConstants, FaceQueryConstants
 from .dialogs import dismiss_informational_dialog
 from .invoke import IN, VT_ARRAY, VT_BOOL, VT_BYREF, VT_DISPATCH, VT_I4, VT_R8, invoke_method
 
@@ -82,6 +82,10 @@ class EditRefused(RuntimeError):
     """Solid Edge showed its "cannot be made" box for this edit."""
 
 
+class ConvertRefused(RuntimeError):
+    """Solid Edge cannot move this part's features to synchronous."""
+
+
 #: Two radii closer than this (metres) are the same radius.
 _SAME_RADIUS = 1e-9
 
@@ -93,7 +97,10 @@ NOTHING_TO_UNDO = (
 NOTHING_TO_REDO = "Nothing to redo on this part."
 
 Vector = tuple[float, float, float]
-# Per entry: the document's full name, then what to run again.
+#: Face id -> range box, or None when the body cannot be read that way.
+_Boxes = dict[Any, tuple[float, ...]] | None
+# Per entry: the document's full name, the names of the features it then had, then what to
+# run again.
 #   ("move", face_id, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
 #   ("radiate", face_id, radius_change, only_this_face)
@@ -160,33 +167,56 @@ def face_normal(face: Any) -> Vector:
     return normal[0], normal[1], normal[2]
 
 
-def make_synchronous(doc: Any) -> int:
-    """Move the ordered features of the first body to synchronous. Returns how many moved."""
+def _convert(doc: Any, feature: Any) -> None:
+    """Move one ordered feature to synchronous (it can take the others with it)."""
+    # MoveToSynchronous(pFeatureUnk, bIgnoreWarnings, bExtendSelection,
+    #   NumberOfFeaturesCausingError, ErrorMessageArray, NumberOfFeaturesCausingWarning,
+    #   WarningMessageArray, VolumeDifference). SheetMetalDocument has no VolumeDifference:
+    #   with it the call is refused for one argument too many (Solid Edge 2026).
+    arguments: list[Any] = [True, False, 0, None, 0, None]
+    if com_get(doc, "Type") != DocumentTypeConstants.igSheetMetalDocument:
+        arguments.append(0.0)
+    answer = doc.MoveToSynchronous(feature, *arguments)
+    # A feature it cannot convert raises nothing: the answer counts it and says why (a
+    # contour flange, 22 Dec 2026). Going on from there left the body unreadable.
+    values = answer if isinstance(answer, (tuple, list)) else (answer,)
+    errors = next((each for each in values if type(each) is int), 0)
+    if errors > 0 and com_get(feature, "ModelingModeType") == _ORDERED:
+        reasons = next((each for each in values if isinstance(each, (tuple, list, str))), "")
+        text = reasons if isinstance(reasons, str) else "; ".join(str(each) for each in reasons)
+        raise ConvertRefused(
+            "Solid Edge cannot make this part synchronous, so its faces cannot be moved, turned "
+            f"or resized. Solid Edge says: {text or 'no reason given'}. The part is unchanged. "
+            "Add or remove material with a feature instead (create_hole, create_extruded_cutout)."
+        )
+
+
+def _convert_ordered(doc: Any, only_known: bool) -> int:
+    """Convert from the last feature down. ``only_known``: only one that says it is ordered."""
     features = com_get(_model(doc), "Features")
     moved = 0
     for index in range(int(com_get(features, "Count", 0) or 0), 0, -1):
-        # MoveToSynchronous(pFeatureToMove, bIgnoreWarnings, bExtentSelection,
-        #   plNumberOfFeaturesCausingError, pbstrNamesOfFeaturesCausingError,
-        #   plNumberOfFeaturesCausingWarning, pbstrNamesOfFeaturesCausingWarning,
-        #   dVolumeDifference). The arguments are the ones that worked on Solid Edge 2026.
-        doc.MoveToSynchronous(features.Item(index), True, False, 0, None, 0, None, 0.0)
-        moved += 1
+        feature = features.Item(index)
+        mode = com_get(feature, "ModelingModeType")
+        # Read again for each: converting one can convert all, and a second try is E_INVALIDARG.
+        if mode == _ORDERED or (mode is None and not only_known):
+            _convert(doc, feature)
+            moved += 1
     return moved
+
+
+def make_synchronous(doc: Any) -> int:
+    """Move the ordered features of the first body to synchronous. Returns how many moved."""
+    return _convert_ordered(doc, only_known=False)
 
 
 def ensure_synchronous(doc: Any) -> bool:
     """Move every feature that is still ordered to synchronous. True when one was moved."""
-    features = com_get(_model(doc), "Features")
-    moved = False
-    for index in range(int(com_get(features, "Count", 0) or 0), 0, -1):
-        feature = features.Item(index)
-        if com_get(feature, "ModelingModeType") == _ORDERED:
-            doc.MoveToSynchronous(feature, True, False, 0, None, 0, None, 0.0)
-            moved = True
+    moved = _convert_ordered(doc, only_known=True)
     # Refused (0x807B008C) while a feature is still ordered, accepted after the move.
     if com_get(doc, "ModelingMode") == _ORDERED:
         doc.ModelingMode = _SYNCHRONOUS
-    return moved
+    return moved > 0
 
 
 def _watched(run: Callable[[], None]) -> None:
@@ -204,9 +234,14 @@ def _watched(run: Callable[[], None]) -> None:
             ) from None
 
 
-def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
-    """Run one synchronous edit. Returns True when the body had to be made synchronous first."""
+def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple[bool, _Boxes]:
+    """Run one synchronous edit.
+
+    Returns True when the body had to be made synchronous first, and the boxes of the faces
+    just before the edit: read again after the convert, which can give the faces new ids.
+    """
     made = False
+    before = _boxes(doc)
     if only_this_face:
         doc.SuspendLiveRules(True)
     try:
@@ -219,17 +254,20 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> bool:
             # When there is nothing to convert, the first error is the real one.
             try:
                 converted = make_synchronous(doc)
+            except ConvertRefused:
+                raise
             except Exception:
                 converted = 0
             if converted == 0:
                 raise first from None
             made = True
+            before = _boxes(doc)
             _watched(run)
     finally:
         if only_this_face:
             # RestoreLiveRules does not switch this off again; this does.
             doc.SuspendLiveRules(False)
-    return made
+    return made, before
 
 
 def _move(doc: Any, face: Any, direction: Vector, distance: float) -> None:
@@ -283,7 +321,7 @@ _MOST_FACES_WATCHED = 3000
 _MOST_IDS_LISTED = 40
 
 
-def _boxes(doc: Any) -> dict[Any, tuple[float, ...]] | None:
+def _boxes(doc: Any) -> _Boxes:
     """Face id -> range box of every face, or None when the body cannot be read that way."""
     try:
         faces = _model(doc).Body.Faces(FaceQueryConstants.igQueryAll)
@@ -300,17 +338,16 @@ def _boxes(doc: Any) -> dict[Any, tuple[float, ...]] | None:
         return None
 
 
-def _followers(before: dict[Any, tuple[float, ...]] | None, doc: Any, made: bool) -> dict[str, Any]:
+def _followers(before: _Boxes, doc: Any) -> dict[str, Any]:
     """Which faces a move or a turn changed, for the reply.
 
     Solid Edge moves more than the face it was given: its live rules keep
     parallel, symmetric and equal faces together, and faces can merge. The
     reply said only "moved", so a plate whose top face followed its recess
     floor down read as a success (first presales report, 21 Dec 2026).
-    Nothing is said when the body was converted in this call (the ids before
-    are of the ordered body) or could not be read.
+    Nothing is said when the body could not be read.
     """
-    after = None if before is None or made else _boxes(doc)
+    after = None if before is None else _boxes(doc)
     if before is None or after is None:
         return {}
     changed = [
@@ -329,9 +366,20 @@ def _followers(before: dict[Any, tuple[float, ...]] | None, doc: Any, made: bool
     return reply
 
 
+def _feature_names(doc: Any) -> frozenset[str]:
+    """The names of the part's features, as delete_last sees them; empty when unreadable."""
+    # Imported here: the features package imports this module.
+    from .features._base import enumerate_features
+
+    try:
+        return frozenset(str(entry["name"]) for entry in enumerate_features(doc))
+    except Exception:
+        return frozenset()
+
+
 def _remember(doc: Any, entry: tuple[Any, ...]) -> None:
     key = _key(doc)
-    _undo.append((key, *entry))
+    _undo.append((key, _feature_names(doc), *entry))
     _redo[:] = [each for each in _redo if each[0] != key]
 
 
@@ -360,8 +408,7 @@ def move_face(
     def run() -> None:
         _move(doc, _face(_model(doc), face_index, face_id), along, distance)
 
-    before = _boxes(doc)
-    made = _edit(doc, only_this_face, run)
+    made, before = _edit(doc, only_this_face, run)
     if kept_id is not None:
         _remember(doc, ("move", kept_id, along, distance, only_this_face))
     return {
@@ -371,7 +418,7 @@ def move_face(
         "face_id": kept_id,
         "direction": list(along),
         "distance": distance,
-        **_followers(before, doc, made),
+        **_followers(before, doc),
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, moves the face back.",
@@ -395,8 +442,7 @@ def rotate_face(
     def run() -> None:
         _turn(doc, _face(_model(doc), face_index, face_id), axis_point1, axis_point2, angle)
 
-    before = _boxes(doc)
-    made = _edit(doc, only_this_face, run)
+    made, before = _edit(doc, only_this_face, run)
     if kept_id is not None:
         _remember(doc, ("turn", kept_id, axis_point1, axis_point2, angle, only_this_face))
     return {
@@ -405,7 +451,7 @@ def rotate_face(
         "face_index": face_index,
         "face_id": kept_id,
         "angle_radians": angle,
-        **_followers(before, doc, made),
+        **_followers(before, doc),
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, turns the face back.",
@@ -421,7 +467,7 @@ def resize_round(doc: Any, face_index: int, radius: float, face_id: int = -1) ->
         # ResizeRounds.Add(NumberOfFaces, FaceArray, Radius).
         _model(doc).ResizeRounds.Add(1, [_face(_model(doc), face_index, face_id)], radius)
 
-    made = _edit(doc, False, run)
+    made, _ = _edit(doc, False, run)
     return {
         "status": "resized",
         "type": "resize_round",
@@ -544,26 +590,24 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
 
     if kind == "move":
         _, _, along, distance, only = entry
-        before = _boxes(doc)
-        made = _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
+        _, before = _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
         return {
             "type": "face_move",
             "face_id": face_id,
             "distance": sign * distance,
-            **_followers(before, doc, made),
+            **_followers(before, doc),
         }
     if kind == "radiate":
         _, _, change, only = entry
         _radiate(doc, face(), sign * change, only)
         return {"type": "resize_cylinder", "face_id": face_id, "radius": _radius(face())}
     _, _, point1, point2, angle, only = entry
-    before = _boxes(doc)
-    made = _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
+    _, before = _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
     return {
         "type": "face_rotate_synchronous",
         "face_id": face_id,
         "angle_radians": sign * angle,
-        **_followers(before, doc, made),
+        **_followers(before, doc),
     }
 
 
@@ -574,7 +618,19 @@ def _step(
     for at in range(len(source) - 1, -1, -1):
         if source[at][0] == key:
             entry = source[at]
-            done = _again(doc, entry[1:], sign)
+            # A hole or a cut made after the face edit is the last change, not the face edit:
+            # undoing the older one left the new hole and took back the wrong thing.
+            newer = sorted(_feature_names(doc) - entry[1])
+            if newer:
+                return {
+                    "error": (
+                        f"Nothing was {status}: after the last face edit the part got "
+                        f"{', '.join(newer)}, and a feature is not in this list. To take back the "
+                        "newest feature use manage_feature, action delete_last. Then undo_redo "
+                        "reaches the face edit."
+                    )
+                }
+            done = _again(doc, entry[2:], sign)
             # Only once the opposite edit worked: a failed undo can be tried again.
             source.pop(at)
             target.append(entry)
