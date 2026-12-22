@@ -498,3 +498,26 @@ def test_a_feature_that_was_converted_with_another_is_not_converted_again():
     doc.MoveToSynchronous = convert
     assert sync_edits.make_synchronous(doc) == 1
     assert calls == [doc.features[1]]
+
+
+def test_an_undo_says_whether_the_part_is_as_it_was():
+    doc = _Doc(ordered=False)
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.model.Body.Volume = 7.41e-4 * (1 + 5e-6)  # rounding of a real exact undo
+    assert sync_edits.undo(doc)["as_before"] is True
+
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.model.Body.Volume = 6.26e-4  # a face that followed the first move stayed where it was
+    reply = sync_edits.undo(doc)
+    assert reply["status"] == "undone" and reply["as_before"] is False
+    assert "626000.0 mm3 (was 741000.0)" in reply["note"]
+
+
+def test_an_undo_with_faces_that_merged_is_not_as_before():
+    doc = _Doc(ordered=False)
+    doc.model.Body.Volume = 7.41e-4
+    sync_edits.move_face(doc, 1, 0.01, face_id=7)
+    doc.holes = {11: 0.005}
+    assert sync_edits.undo(doc)["as_before"] is False

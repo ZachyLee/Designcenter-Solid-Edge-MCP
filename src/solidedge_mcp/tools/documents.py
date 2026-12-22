@@ -140,9 +140,9 @@ def undo_redo(action: Literal["undo", "redo"] = "undo") -> dict[str, Any]:
 
     A face move, turn or cylinder resize is undone by the opposite edit: the
     size and the volume come back, the faces not always (merged faces stay
-    merged). The reply carries face_count, volume_mm3 and the faces that
-    changed: compare them with the values from before the edit before saying
-    the part is back as it was.
+    merged, a face that followed stays). as_before says whether the volume and
+    the face count are those from before the edit; when it is false, the part is
+    not back as it was, and note says what differs.
     """
     match action:
         case "undo":

@@ -99,8 +99,8 @@ NOTHING_TO_REDO = "Nothing to redo on this part."
 Vector = tuple[float, float, float]
 #: Face id -> range box, or None when the body cannot be read that way.
 _Boxes = dict[Any, tuple[float, ...]] | None
-# Per entry: the document's full name, the names of the features it then had, then what to
-# run again.
+# Per entry: the document's full name, the names of the features it then had, its volume and face
+# count before the edit, then what to run again.
 #   ("move", face_id, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
 #   ("radiate", face_id, radius_change, only_this_face)
@@ -186,8 +186,9 @@ def _convert(doc: Any, feature: Any) -> None:
         text = reasons if isinstance(reasons, str) else "; ".join(str(each) for each in reasons)
         raise ConvertRefused(
             "Solid Edge cannot make this part synchronous, so its faces cannot be moved, turned "
-            f"or resized. Solid Edge says: {text or 'no reason given'}. The part is unchanged. "
-            "Add or remove material with a feature instead (create_hole, create_extruded_cutout)."
+            f"or resized. Solid Edge says: {text.rstrip('. ') or 'no reason given'}. "
+            "The part is unchanged. Add or remove material with a feature "
+            "instead (create_hole, create_extruded_cutout)."
         )
 
 
@@ -377,9 +378,44 @@ def _feature_names(doc: Any) -> frozenset[str]:
         return frozenset()
 
 
-def _remember(doc: Any, entry: tuple[Any, ...]) -> None:
+#: Volumes this close (relative) are the same: an exact undo came back within 8e-6.
+_SAME_VOLUME = 1e-5
+
+
+def _state(doc: Any) -> tuple[float, int] | None:
+    """The volume and the number of faces of the body, or None when they cannot be read."""
+    try:
+        body = _model(doc).Body
+        volume, count = body.Volume, body.Faces(FaceQueryConstants.igQueryAll).Count
+    except Exception:
+        return None
+    return (volume, count) if type(volume) is float and type(count) is int else None
+
+
+def _as_before(old: tuple[float, int] | None, doc: Any) -> dict[str, Any]:
+    """Whether an undo gave the body back, for its reply; nothing when it cannot be told.
+
+    The opposite move does not take back a face that followed the first one: a plate's top
+    went down with its recess floor and stayed there, and the reply said "undone" (22 Dec 2026).
+    """
+    now = _state(doc)
+    if old is None or now is None:
+        return {}
+    if now[1] == old[1] and abs(now[0] - old[0]) <= _SAME_VOLUME * abs(old[0]):
+        return {"as_before": True}
+    return {
+        "as_before": False,
+        "note": (
+            "The face was moved back, but the part is NOT as it was before the edit: "
+            f"{now[1]} faces (was {old[1]}) and {now[0] * 1e9:.1f} mm3 (was {old[0] * 1e9:.1f}). "
+            "Say so. The exact part is in the file as it was before the edit."
+        ),
+    }
+
+
+def _remember(doc: Any, state: tuple[float, int] | None, entry: tuple[Any, ...]) -> None:
     key = _key(doc)
-    _undo.append((key, _feature_names(doc), *entry))
+    _undo.append((key, _feature_names(doc), state, *entry))
     _redo[:] = [each for each in _redo if each[0] != key]
 
 
@@ -408,9 +444,10 @@ def move_face(
     def run() -> None:
         _move(doc, _face(_model(doc), face_index, face_id), along, distance)
 
+    state = _state(doc)
     made, before = _edit(doc, only_this_face, run)
     if kept_id is not None:
-        _remember(doc, ("move", kept_id, along, distance, only_this_face))
+        _remember(doc, state, ("move", kept_id, along, distance, only_this_face))
     return {
         "status": "moved",
         "type": "face_move",
@@ -442,9 +479,10 @@ def rotate_face(
     def run() -> None:
         _turn(doc, _face(_model(doc), face_index, face_id), axis_point1, axis_point2, angle)
 
+    state = _state(doc)
     made, before = _edit(doc, only_this_face, run)
     if kept_id is not None:
-        _remember(doc, ("turn", kept_id, axis_point1, axis_point2, angle, only_this_face))
+        _remember(doc, state, ("turn", kept_id, axis_point1, axis_point2, angle, only_this_face))
     return {
         "status": "rotated",
         "type": "face_rotate_synchronous",
@@ -546,6 +584,7 @@ def resize_cylinder(
     change = radius - old
     if abs(change) < _SAME_RADIUS:
         return {"status": "unchanged", "type": "resize_cylinder", "face_id": kept_id, "radius": old}
+    state = _state(doc)
     made = ensure_synchronous(doc)
     before = _radii(doc)
     # Looked up again: making the body synchronous can stale the face.
@@ -564,7 +603,7 @@ def resize_cylinder(
             f"{'nothing' if new is None else format(new * 1000, 'g') + ' mm'})."
         )
     if kept_id is not None:
-        _remember(doc, ("radiate", kept_id, change, only_this_face))
+        _remember(doc, state, ("radiate", kept_id, change, only_this_face))
     return {
         "status": "resized",
         "type": "resize_cylinder",
@@ -630,11 +669,11 @@ def _step(
                         "reaches the face edit."
                     )
                 }
-            done = _again(doc, entry[2:], sign)
+            done = _again(doc, entry[3:], sign)
             # Only once the opposite edit worked: a failed undo can be tried again.
             source.pop(at)
             target.append(entry)
-            return {"status": status, **done}
+            return {"status": status, **done, **(_as_before(entry[2], doc) if sign < 0 else {})}
     raise LookupError
 
 
