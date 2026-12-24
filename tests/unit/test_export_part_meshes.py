@@ -131,6 +131,76 @@ class TestExportPartMeshes:
         low, high = _stl_units.stl_extents(str(tmp_path / parts[0]["stl"]))
         assert high[0] == pytest.approx(100.0, rel=1e-4)  # inches rescaled to mm
 
+    def test_every_placed_part_is_read_before_any_shape_is_saved(self, assembly, tmp_path):
+        """In turn, each save made the next reads slow: 411 of 689 s on the Straight Brake."""
+        em, doc, saves = assembly
+        saved_before_read: list[int] = []
+        for occurrence in (doc.Occurrences.Item(1), *doc.Occurrences.Item(2).SubOccurrences.items):
+            matrix = occurrence.GetMatrix([])
+
+            def get_matrix(_buffer, matrix=matrix):
+                saved_before_read.append(len(saves))
+                return matrix
+
+            occurrence.GetMatrix = get_matrix
+        em.export_part_meshes(str(tmp_path))
+        assert saved_before_read == [0, 0, 0] and len(saves) == 2
+
+    def test_a_cut_while_saving_shapes_is_said_and_keeps_every_place(
+        self, assembly, tmp_path, monkeypatch
+    ):
+        from solidedge_mcp.backends.export import _part_meshes
+
+        em, doc, _saves = assembly
+        clock = [0.0]
+        monkeypatch.setattr(_part_meshes.time, "monotonic", lambda: clock[0])
+        document = doc.Occurrences.Item(1).OccurrenceDocument
+        write_stl = document.SaveCopyAs.side_effect
+
+        def slow_save(path):
+            clock[0] += _part_meshes.PARTS_SECONDS + 1
+            write_stl(path)
+
+        document.SaveCopyAs.side_effect = slow_save
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["complete"] is False
+        manifest = json.loads((tmp_path / "parts.json").read_text())
+        assert manifest["complete"] is False
+        assert [part["stl"] for part in manifest["parts"]] == ["p0.stl", None, None]
+
+    def test_a_shape_in_use_for_a_moment_is_tried_again(self, assembly, tmp_path, monkeypatch):
+        """One "Access is denied" on a rename ended a whole export (laptop, 24 Dec 2026)."""
+        em, _doc, _saves = assembly
+        replace, refusals = _stl_units.os.replace, [PermissionError(13, "Access is denied")] * 2
+
+        def busy_replace(source, target):
+            if refusals:
+                raise refusals.pop()
+            replace(source, target)
+
+        monkeypatch.setattr(_stl_units.os, "replace", busy_replace)
+        monkeypatch.setattr(_stl_units.time, "sleep", lambda _seconds: None)
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported" and result["failed"] == [] and refusals == []
+        _low, high = _stl_units.stl_extents(str(tmp_path / "p0.stl"))
+        assert high[0] == pytest.approx(100.0, rel=1e-4)  # mm
+
+    def test_a_shape_that_stays_in_use_costs_that_part_only(self, assembly, tmp_path, monkeypatch):
+        em, _doc, _saves = assembly
+        replace = _stl_units.os.replace
+
+        def busy_replace(source, target):
+            if target.endswith("p0.stl"):
+                raise PermissionError(13, "Access is denied")
+            replace(source, target)
+
+        monkeypatch.setattr(_stl_units.os, "replace", busy_replace)
+        monkeypatch.setattr(_stl_units.time, "sleep", lambda _seconds: None)
+        result = em.export_part_meshes(str(tmp_path))
+        assert [entry["file"] for entry in result["failed"]] == [r"C:\m\a.par"]
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["stl"] for part in parts] == [None, "p1.stl", "p1.stl"]
+
     def test_part_keys_read_only_those_again_and_reply_in_metres(self, assembly, facets, tmp_path):
         em, doc, saves = assembly
         em.export_part_meshes(str(tmp_path))

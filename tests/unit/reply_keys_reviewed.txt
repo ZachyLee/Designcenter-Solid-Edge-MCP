@@ -667,6 +667,7 @@ views_failed
 views_requested
 visible
 volume_warning
+walk_seconds
 wall_type
 want_end_caps
 warnings

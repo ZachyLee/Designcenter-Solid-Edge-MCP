@@ -16,6 +16,7 @@ import os
 import re
 import struct
 import sys
+import time
 from array import array
 from typing import Any
 
@@ -103,6 +104,22 @@ def stl_extents(path: str) -> Box | None:
     return _extents(_ascii_points(data))
 
 
+def _replace(source: str, target: str) -> None:
+    """``os.replace``, tried again for 3 s while Windows says the file is in use.
+
+    Right after Solid Edge writes a file another program can hold it for a
+    moment. Seen for 5 of about 2,200 parts (laptop, 24 Dec 2026), each free
+    again 0.1 s later; one refusal ended the export of the whole assembly.
+    """
+    for _ in range(30):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    os.replace(source, target)
+
+
 def rescale_stl(path: str, factor: float) -> None:
     """Multiply every vertex in ``path`` by ``factor``; normals are untouched."""
     with open(path, "rb") as handle:
@@ -134,7 +151,7 @@ def rescale_stl(path: str, factor: float) -> None:
     temporary = path + ".mm.tmp"
     with open(temporary, "wb") as handle:
         handle.write(payload)
-    os.replace(temporary, path)
+    _replace(temporary, path)
 
 
 def detect_unit(mesh: Box, solid_metres: Box) -> str | None:

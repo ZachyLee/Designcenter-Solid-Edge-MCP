@@ -40,7 +40,7 @@ from ._xt_colour import xt_colours
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
 _KEY = re.compile(r"^\d+(/\d+)*$")
 #: The walk and the saves stop here; the reply then says complete false.
-#: Straight Brake took 25 s to walk and 155 s to save on the laptop.
+#: Straight Brake took 300 s on the laptop: 108 to walk, 175 to save, 17 for colours.
 PARTS_SECONDS = 480
 MANIFEST = "parts.json"
 #: The face mesh: how far a triangle may lie off the shape, in metres. A part with more
@@ -211,11 +211,12 @@ class PartMeshesMixin:
                 return {"error": f"{manifest_path} exists; pass overwrite=true to replace it."}
             wanted = set(part_keys or [])
             deadline = time.monotonic() + PARTS_SECONDS
+            walk_deadline = deadline - PARTS_SECONDS / 2  # leave time for the shapes
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
             body_colours: dict[str, list[float] | None] = {}  # part file -> its body style's
             uncoloured: dict[str, Any] = {}  # part file -> its document, for the colour pass
-            resaved: set[str] = set()
+            first_copy: dict[str, tuple[Any, bool]] = {}  # part file -> a placed copy, at the top?
             failed: list[dict[str, str]] = []
             parts: list[dict[str, Any]] = []
 
@@ -256,21 +257,35 @@ class PartMeshesMixin:
                         failed.append({"file": file_name, "error": "no STL written (no solid?)"})
                     files[file_name] = None
                     return None
-                units = stl_to_millimetres(path, _body_box(document))
-                found = units.get("rescaled_from") or ("mm" if units["units"] == "mm" else None)
-                if found:
-                    state["unit"] = found
-                elif state["unit"] and state["unit"] != "mm":
-                    # No solid box to check against: the export options are one
-                    # setting for every file, so the unit found on the others holds.
-                    rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
+                try:
+                    units = stl_to_millimetres(path, _body_box(document))
+                    found = units.get("rescaled_from") or ("mm" if units["units"] == "mm" else None)
+                    if found:
+                        state["unit"] = found
+                    elif state["unit"] and state["unit"] != "mm":
+                        # No solid box to check against: the export options are one
+                        # setting for every file, so the unit found on the others holds.
+                        rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
+                except OSError as e:
+                    # One file nobody can rewrite in mm must not cost the whole machine;
+                    # left in inches it would show 25 times too small, so it is left out.
+                    failed.append({"file": file_name, "error": str(e)[:200]})
+                    files[file_name] = None
+                    return None
                 files[file_name] = stl
                 return stl
 
             def walk(collection: Any, prefix: str, top: bool) -> None:
+                """Read every placed part; touch no part document.
+
+                After a new part document is fetched and saved, Solid Edge 2026 took
+                about 0.5 s over the next few reads of the assembly (0.4 ms each
+                otherwise). Reading and saving in turn cost the Straight Brake 411 of
+                689 s that way (laptop, 24 Dec 2026), so all reads come first.
+                """
                 count = collection.Count
                 for index in range(1, count + 1):
-                    if time.monotonic() > deadline:
+                    if time.monotonic() > walk_deadline:
                         state["complete"] = False
                         return
                     key = f"{prefix}{index - 1}"
@@ -287,40 +302,42 @@ class PartMeshesMixin:
                         continue
                     if wanted and key not in wanted:
                         continue
-                    if wanted and file_name not in resaved:
-                        resaved.add(file_name)
-                        files.pop(file_name, None)  # save it again, once: it may have changed
-                    if file_name not in files:
-                        # Once per part file, never per placed copy: fetching the document
-                        # and reading its body style again for each of the Straight Brake's
-                        # 5,598 copies took more time than saving its 742 shapes.
-                        document = (
-                            occurrence.OccurrenceDocument
-                            if top
-                            else occurrence.SubOccurrenceDocument
-                        )
-                        save(document, file_name)
-                        body_colours[file_name] = (
-                            _body_colour(document) if files[file_name] else None
-                        )
-                        if body_colours[file_name] is None and files[file_name]:
-                            uncoloured[file_name] = document
                     entry: dict[str, Any] = {
                         "key": key,
                         "name": str(occurrence.Name),
                         "file": file_name,
-                        "stl": files[file_name],
+                        "stl": None,
                         "matrix": [float(v) for v in occurrence.GetMatrix([0.0] * 16)],
                         "visible": bool(occurrence.Visible),
-                        "colour": _copy_colour(occurrence) or body_colours[file_name],
+                        "colour": _copy_colour(occurrence),
                     }
                     with contextlib.suppress(Exception):
                         if occurrence.HasBodyOverride:
                             entry["override"] = True
                     parts.append(entry)
+                    first_copy.setdefault(file_name, (occurrence, top))
+
+            def save_shapes() -> None:
+                """Each part file's shape and own colour, once per file, not per placed copy."""
+                for file_name, (occurrence, top) in first_copy.items():
+                    if time.monotonic() > deadline:
+                        state["complete"] = False
+                        return
+                    document = (
+                        occurrence.OccurrenceDocument if top else occurrence.SubOccurrenceDocument
+                    )
+                    if save(document, file_name):
+                        body_colours[file_name] = _body_colour(document)
+                        if body_colours[file_name] is None:
+                            uncoloured[file_name] = document
 
             started = time.monotonic()
             walk(doc.Occurrences, "", True)
+            walk_done = time.monotonic()
+            save_shapes()
+            for entry in parts:
+                entry["stl"] = files.get(entry["file"])
+                entry["colour"] = entry["colour"] or body_colours.get(entry["file"])
             shapes_done = time.monotonic()
             if not wanted:
                 self._file_colours(folder, parts, uncoloured, deadline)
@@ -332,6 +349,7 @@ class PartMeshesMixin:
                 "failed": failed,
                 "complete": state["complete"],
                 "seconds": round(time.monotonic() - started, 1),
+                "walk_seconds": round(walk_done - started, 1),
                 "colour_seconds": round(time.monotonic() - shapes_done, 1),
             }
             if wanted:
