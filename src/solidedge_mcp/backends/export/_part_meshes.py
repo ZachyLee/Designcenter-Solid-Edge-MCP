@@ -40,7 +40,7 @@ from ._xt_colour import xt_colours
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
 _KEY = re.compile(r"^\d+(/\d+)*$")
 #: The walk and the saves stop here; the reply then says complete false.
-#: Straight Brake took 25 s to walk and 155 s to save on the laptop.
+#: Straight Brake took 300 s on the laptop: 108 to walk, 175 to save, 17 for colours.
 PARTS_SECONDS = 480
 MANIFEST = "parts.json"
 #: The face mesh: how far a triangle may lie off the shape, in metres. A part with more

@@ -108,8 +108,8 @@ def _replace(source: str, target: str) -> None:
     """``os.replace``, tried again for 3 s while Windows says the file is in use.
 
     Right after Solid Edge writes a file another program can hold it for a
-    moment. Seen once in about 1,200 parts (laptop, 24 Dec 2026), where the one
-    refusal ended the export of the whole assembly.
+    moment. Seen for 5 of about 2,200 parts (laptop, 24 Dec 2026), each free
+    again 0.1 s later; one refusal ended the export of the whole assembly.
     """
     for _ in range(30):
         try:
