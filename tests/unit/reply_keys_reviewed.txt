@@ -232,6 +232,7 @@ ellipse
 ellipses
 end_angle
 end_caps
+ended
 error
 error_detail
 error_note
@@ -527,6 +528,7 @@ rescaled_from
 reversed_to_ccw
 revision_id
 revolutions
+running
 running_seconds
 saved
 scale
@@ -576,6 +578,7 @@ splines
 splits
 spot
 start_angle
+started
 status
 status_code
 status_ex
@@ -672,7 +675,9 @@ weld_type
 weldment
 which
 winding
+window
 window_handle
+work_seconds
 working_views
 x_count
 y_count

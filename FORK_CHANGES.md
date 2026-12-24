@@ -4,6 +4,28 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-24
+
+### `solid_edge_process` — watch and restart a Solid Edge that stopped
+
+New tool, for an app that keeps Solid Edge running for its users. It uses no COM
+thread, so it answers while a call hangs. Facts behind it, seen on Solid Edge 2026:
+
+- After a crash `Edge.exe` can stay alive with no window and still answer simple COM
+  questions, so `check` reports `running` and `window` apart, and `restart` ends what is
+  left before it starts a new one. The crashing call answers 0x80010105.
+- A COM call on a frozen Solid Edge returns only when the process is ended.
+- `work_seconds` (processor time of Solid Edge, the processes it started and the COM
+  thread) stands still when it is frozen and grows when it is only slow.
+- `restart` starts `Edge.exe` itself (13 to 16 s) with the user's full environment: an MCP
+  client may give this server only a few variables.
+- 0x8001010A and 0x80010001 mean busy, and no longer count as "disconnected".
+- `open_document` answers `read_only`: a file a crashed Solid Edge still holds opens so.
+
+`restart` through this tool is not yet run on a live Solid Edge; the same steps were, in
+a script. Files: `backends/process.py` (new), `backends/connection.py`,
+`backends/com_thread.py`, `backends/errors.py`, `tools/connection.py`.
+
 ## 2026-12-17
 
 ### `query_component` property `interference` — the clash check works

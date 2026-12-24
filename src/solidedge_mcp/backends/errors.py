@@ -43,6 +43,8 @@ HRESULT_NAMES: dict[int, str] = {
     0x800401E3: "MK_E_UNAVAILABLE",
     0x800706BA: "RPC_S_SERVER_UNAVAILABLE",
     0x800706BE: "RPC_S_CALL_FAILED",
+    0x80010001: "RPC_E_CALL_REJECTED",
+    0x80010105: "RPC_E_SERVERFAULT",
     0x80010108: "RPC_E_DISCONNECTED",
     0x8001010A: "RPC_E_SERVERCALL_RETRYLATER",
     0x8001010E: "RPC_E_WRONG_THREAD",
@@ -50,9 +52,9 @@ HRESULT_NAMES: dict[int, str] = {
 }
 
 # HRESULTs that mean the COM server (Solid Edge) is gone or unreachable.
-DISCONNECTED_HRESULTS: frozenset[int] = frozenset(
-    {0x800706BA, 0x800706BE, 0x80010108, 0x800401E3, 0x8001010A}
-)
+# Not 0x8001010A or 0x80010001: a busy Solid Edge answers those and is fine
+# (a 5,598-part assembly did for up to 26 s before it took a save).
+DISCONNECTED_HRESULTS: frozenset[int] = frozenset({0x800706BA, 0x800706BE, 0x80010108, 0x800401E3})
 
 
 def debug_enabled() -> bool:
