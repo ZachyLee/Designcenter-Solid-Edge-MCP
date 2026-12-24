@@ -35,6 +35,7 @@ def export_file(
         "plmxml",
         "image",
         "stl_parts",
+        "face_mesh",
     ] = "step",
     file_path: str = "",
     ini_file_path: str = "",
@@ -53,6 +54,9 @@ def export_file(
     parts.json (every placed part: key = 0-based index path "2/0", file, stl,
     4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only
     those parts' files again and return their matrices, after an edit or move.
+    face_mesh (assembly): one placed part (part_keys: its key) as a mm STL in the
+    part's own coordinates; the 2 attribute bytes of a triangle are the index of
+    its face in the reply's faces (id for face_operation, geometry, radius).
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=False)
@@ -84,6 +88,10 @@ def export_file(
         case "stl_parts":
             return export_manager.export_part_meshes(
                 folder=file_path, part_keys=part_keys, overwrite=overwrite
+            )
+        case "face_mesh":
+            return export_manager.export_face_mesh(
+                file_path=file_path, part_keys=part_keys, overwrite=overwrite
             )
         case "image":
             return export_manager.capture_screenshot(

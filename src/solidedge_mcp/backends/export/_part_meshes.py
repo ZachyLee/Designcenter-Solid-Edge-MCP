@@ -23,20 +23,35 @@ import contextlib
 import json
 import os
 import re
+import struct
 import time
 from typing import Any
 
 from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES
+from ..comutil import com_get
 from ..errors import error_result
+from ..facets import body_facets
+from ..query._brep import BRepMixin
+from ..validation import guard_overwrite
 from ._step_colour import step_colour
 from ._stl_units import _UNITS_PER_METRE, rescale_stl, stl_to_millimetres
 from ._xt_colour import xt_colours
 
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
+_KEY = re.compile(r"^\d+(/\d+)*$")
 #: The walk and the saves stop here; the reply then says complete false.
 #: Straight Brake took 25 s to walk and 155 s to save on the laptop.
 PARTS_SECONDS = 480
 MANIFEST = "parts.json"
+#: The face mesh: how far a triangle may lie off the shape, in metres. A part with more
+#: triangles than this limit is read once more, coarser.
+_FACE_TOLERANCE = 0.0001
+_COARSE_TOLERANCE = 0.001
+_MOST_FACE_TRIANGLES = 300_000
+#: A binary STL has two spare bytes per triangle, which hold the face's place in the list.
+_MOST_FACES = 65_535
+#: Reading the kind of each face stops here (seconds): the user waits for this after a click.
+FACE_KINDS_SECONDS = 1.5
 
 
 def _style_colour(style: Any) -> list[float] | None:
@@ -108,6 +123,48 @@ def _body_box(document: Any) -> Any:
         return (low[0], low[1], low[2]), (high[0], high[1], high[2])
     except Exception:
         return None
+
+
+def _placed_document(assembly: Any, key: str) -> Any:
+    """The part document of the placed part at ``key`` ("2/0", 0-based indexes down the tree)."""
+    steps = [int(step) for step in key.split("/")]
+    collection = assembly.Occurrences
+    for depth, step in enumerate(steps):
+        if collection is None or not 0 <= step < collection.Count:
+            break
+        occurrence = collection.Item(step + 1)
+        if depth == len(steps) - 1:
+            return occurrence.SubOccurrenceDocument if depth else occurrence.OccurrenceDocument
+        collection = com_get(occurrence, "SubOccurrences")
+    raise ValueError(f"The assembly has no part at {key}.")
+
+
+def _face_kinds(body: Any, ids: list[int]) -> list[dict[str, Any]]:
+    """Per face id: its geometry and, for a round one, its radius, as far as time allows."""
+    deadline = time.monotonic() + FACE_KINDS_SECONDS
+    faces: list[dict[str, Any]] = []
+    for face_id in ids:
+        entry: dict[str, Any] = {"id": face_id}
+        if time.monotonic() < deadline:
+            face = body.GetFaceByFaceID(face_id)
+            entry["geometry"] = BRepMixin._geometry_form_name(face)
+            if entry["geometry"] != "plane":
+                radius = com_get(com_get(face, "Geometry"), "Radius")
+                if isinstance(radius, (int, float)):
+                    entry["radius"] = float(radius)
+        faces.append(entry)
+    return faces
+
+
+def _write_face_stl(path: str, points: list[float], places: list[int]) -> None:
+    """A binary STL in mm; each triangle's two spare bytes hold its face's place in the list."""
+    with open(path, "wb") as out:
+        out.write(b"triangles with the place of their face".ljust(80, b"\0"))
+        out.write(struct.pack("<I", len(places)))
+        for number, place in enumerate(places):
+            corners = (value * 1000.0 for value in points[number * 9 : number * 9 + 9])
+            # The normal is left at zero: a viewer works it out from the corners.
+            out.write(struct.pack("<12fH", 0.0, 0.0, 0.0, *corners, place))
 
 
 class PartMeshesMixin:
@@ -280,5 +337,46 @@ class PartMeshesMixin:
                 json.dump({"units": "mm", "complete": state["complete"], "parts": parts}, out)
             result["manifest"] = manifest_path
             return result
+        except Exception as e:
+            return error_result(e)
+
+    def export_face_mesh(
+        self, file_path: str, part_keys: list[str] | None = None, overwrite: bool = False
+    ) -> dict[str, Any]:
+        """Write one placed part as an STL whose triangles say which face they lie on.
+
+        part_keys: exactly one key of the active assembly. The reply's
+        ``faces`` lists the faces (id as in face_operation, geometry, radius);
+        a triangle's attribute bytes are its face's index in that list. The STL
+        is in the part's own coordinates, as in ``export_part_meshes``.
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            if doc.Type not in ASSEMBLY_DOCUMENT_TYPES:
+                return {"error": "The active document is not an assembly."}
+            if not part_keys or len(part_keys) != 1 or not _KEY.match(part_keys[0]):
+                return {"error": 'face_mesh needs part_keys with one key, such as ["2/0"].'}
+            document = _placed_document(doc, part_keys[0])
+            if com_get(com_get(document, "Models"), "Count", 0) == 0:
+                return {"error": "The part has no solid in it."}
+            refused = guard_overwrite(file_path, overwrite)
+            if refused:
+                return refused
+            body = document.Models.Item(1).Body
+            points, face_ids = body_facets(body, _FACE_TOLERANCE)
+            if len(face_ids) > _MOST_FACE_TRIANGLES:
+                points, face_ids = body_facets(body, _COARSE_TOLERANCE)
+            ids = list(dict.fromkeys(face_ids))
+            if len(ids) > _MOST_FACES:
+                return {"error": f"The part has too many faces to pick one ({len(ids)})."}
+            place = {face_id: index for index, face_id in enumerate(ids)}
+            _write_face_stl(file_path, points, [place[face_id] for face_id in face_ids])
+            return {
+                "status": "exported",
+                "file_path": file_path,
+                "part_key": part_keys[0],
+                "triangle_count": len(face_ids),
+                "faces": _face_kinds(body, ids),
+            }
         except Exception as e:
             return error_result(e)

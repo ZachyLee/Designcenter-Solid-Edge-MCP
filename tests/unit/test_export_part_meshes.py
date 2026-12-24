@@ -295,3 +295,73 @@ class TestExportPartMeshes:
         result = em.export_part_meshes(str(tmp_path))
         assert result["status"] == "exported" and result["failed"] == []
         assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] is None
+
+
+class TestExportFaceMesh:
+    """export_file(format="face_mesh"): each triangle says which face it lies on."""
+
+    @pytest.fixture
+    def facets(self, monkeypatch):
+        """Two triangles on face 130, then one on face 7; the calls made for them."""
+        from solidedge_mcp.backends.export import _part_meshes
+
+        calls: list[tuple[object, float]] = []
+
+        def body_facets(body, tolerance):
+            calls.append((body, tolerance))
+            return [0.001 * n for n in range(27)], [130, 130, 7]
+
+        monkeypatch.setattr(_part_meshes, "body_facets", body_facets)
+        return calls
+
+    @staticmethod
+    def _solid(document):
+        faces = {
+            130: SimpleNamespace(Geometry=SimpleNamespace(Type=1, Radius=0.004)),
+            7: SimpleNamespace(Geometry=SimpleNamespace(Type=2)),
+        }
+        body = document.Models.Item.return_value.Body
+        body.GetFaceByFaceID.side_effect = faces.__getitem__
+        return body
+
+    def test_a_nested_part_with_the_face_of_each_triangle(self, assembly, facets, tmp_path):
+        em, doc, _saves = assembly
+        nested = doc.Occurrences.Item(2).SubOccurrences.Item(2).SubOccurrenceDocument
+        body = self._solid(nested)
+        path = tmp_path / "p0.stl"
+        result = em.export_face_mesh(str(path), ["1/1"])
+        assert result["status"] == "exported" and result["triangle_count"] == 3
+        assert [face["id"] for face in result["faces"]] == [130, 7]
+        assert result["faces"][0]["radius"] == 0.004  # metres; the tool layer converts it
+        assert facets == [(body, 0.0001)]
+        data = path.read_bytes()
+        assert struct.unpack("<I", data[80:84]) == (3,)
+        triangles = [struct.unpack("<12fH", data[84 + n * 50 : 134 + n * 50]) for n in range(3)]
+        assert [each[12] for each in triangles] == [0, 0, 1]
+        assert triangles[1][3:6] == pytest.approx((9.0, 10.0, 11.0))  # mm
+
+    def test_reading_the_kinds_stops_in_time_but_every_face_stays(
+        self, assembly, facets, tmp_path, monkeypatch
+    ):
+        from solidedge_mcp.backends.export import _part_meshes
+
+        em, doc, _saves = assembly
+        self._solid(doc.Occurrences.Item(1).OccurrenceDocument)
+        monkeypatch.setattr(_part_meshes, "FACE_KINDS_SECONDS", 0)
+        result = em.export_face_mesh(str(tmp_path / "p0.stl"), ["0"])
+        assert result["faces"] == [{"id": 130}, {"id": 7}]
+
+    @pytest.mark.parametrize("keys", [None, [], ["0", "1/0"], ["x"], ["9"], ["1/9"], ["0/0"]])
+    def test_a_key_that_names_no_single_part_is_refused(self, assembly, facets, tmp_path, keys):
+        em, _doc, _saves = assembly
+        assert "error" in em.export_face_mesh(str(tmp_path / "p0.stl"), keys)
+        assert not (tmp_path / "p0.stl").exists()
+
+    def test_an_existing_file_is_kept_without_overwrite(self, assembly, facets, tmp_path):
+        em, doc, _saves = assembly
+        self._solid(doc.Occurrences.Item(1).OccurrenceDocument)
+        path = tmp_path / "p0.stl"
+        path.write_text("mine")
+        assert "error" in em.export_face_mesh(str(path), ["0"])
+        assert path.read_text() == "mine"
+        assert em.export_face_mesh(str(path), ["0"], overwrite=True)["status"] == "exported"
