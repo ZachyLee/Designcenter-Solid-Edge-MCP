@@ -257,14 +257,21 @@ class PartMeshesMixin:
                         failed.append({"file": file_name, "error": "no STL written (no solid?)"})
                     files[file_name] = None
                     return None
-                units = stl_to_millimetres(path, _body_box(document))
-                found = units.get("rescaled_from") or ("mm" if units["units"] == "mm" else None)
-                if found:
-                    state["unit"] = found
-                elif state["unit"] and state["unit"] != "mm":
-                    # No solid box to check against: the export options are one
-                    # setting for every file, so the unit found on the others holds.
-                    rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
+                try:
+                    units = stl_to_millimetres(path, _body_box(document))
+                    found = units.get("rescaled_from") or ("mm" if units["units"] == "mm" else None)
+                    if found:
+                        state["unit"] = found
+                    elif state["unit"] and state["unit"] != "mm":
+                        # No solid box to check against: the export options are one
+                        # setting for every file, so the unit found on the others holds.
+                        rescale_stl(path, _UNITS_PER_METRE["mm"] / _UNITS_PER_METRE[state["unit"]])
+                except OSError as e:
+                    # One file nobody can rewrite in mm must not cost the whole machine;
+                    # left in inches it would show 25 times too small, so it is left out.
+                    failed.append({"file": file_name, "error": str(e)[:200]})
+                    files[file_name] = None
+                    return None
                 files[file_name] = stl
                 return stl
 

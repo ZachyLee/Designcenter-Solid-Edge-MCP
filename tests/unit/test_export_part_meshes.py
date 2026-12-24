@@ -168,6 +168,39 @@ class TestExportPartMeshes:
         assert manifest["complete"] is False
         assert [part["stl"] for part in manifest["parts"]] == ["p0.stl", None, None]
 
+    def test_a_shape_in_use_for_a_moment_is_tried_again(self, assembly, tmp_path, monkeypatch):
+        """One "Access is denied" on a rename ended a whole export (laptop, 24 Dec 2026)."""
+        em, _doc, _saves = assembly
+        replace, refusals = _stl_units.os.replace, [PermissionError(13, "Access is denied")] * 2
+
+        def busy_replace(source, target):
+            if refusals:
+                raise refusals.pop()
+            replace(source, target)
+
+        monkeypatch.setattr(_stl_units.os, "replace", busy_replace)
+        monkeypatch.setattr(_stl_units.time, "sleep", lambda _seconds: None)
+        result = em.export_part_meshes(str(tmp_path))
+        assert result["status"] == "exported" and result["failed"] == [] and refusals == []
+        _low, high = _stl_units.stl_extents(str(tmp_path / "p0.stl"))
+        assert high[0] == pytest.approx(100.0, rel=1e-4)  # mm
+
+    def test_a_shape_that_stays_in_use_costs_that_part_only(self, assembly, tmp_path, monkeypatch):
+        em, _doc, _saves = assembly
+        replace = _stl_units.os.replace
+
+        def busy_replace(source, target):
+            if target.endswith("p0.stl"):
+                raise PermissionError(13, "Access is denied")
+            replace(source, target)
+
+        monkeypatch.setattr(_stl_units.os, "replace", busy_replace)
+        monkeypatch.setattr(_stl_units.time, "sleep", lambda _seconds: None)
+        result = em.export_part_meshes(str(tmp_path))
+        assert [entry["file"] for entry in result["failed"]] == [r"C:\m\a.par"]
+        parts = json.loads((tmp_path / "parts.json").read_text())["parts"]
+        assert [part["stl"] for part in parts] == [None, "p1.stl", "p1.stl"]
+
     def test_part_keys_read_only_those_again_and_reply_in_metres(self, assembly, facets, tmp_path):
         em, doc, saves = assembly
         em.export_part_meshes(str(tmp_path))
