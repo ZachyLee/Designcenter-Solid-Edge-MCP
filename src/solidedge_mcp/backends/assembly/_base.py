@@ -4,11 +4,13 @@ Base class for AssemblyManager providing constructor and shared helpers.
 
 import contextlib
 import functools
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
 from ..comutil import com_get as com_get  # re-exported for this package
 from ..constants import DocumentTypeConstants, FaceQueryConstants
+from ..errors import error_result
 from ..logging import get_logger
 
 _logger = get_logger(__name__)
@@ -25,6 +27,9 @@ ASSEMBLY_DOCUMENT_TYPES = frozenset(
 )
 
 NOT_AN_ASSEMBLY = "Active document is not an assembly"
+
+#: How long a document may fail to say what it is before that is the answer.
+BUSY_SECONDS = 10.0
 
 
 def placed_document(assembly: Any, path: list[int]) -> Any:
@@ -177,10 +182,17 @@ class AssemblyManagerBase:
         when the member exists but its getter raises, which turned unrelated
         COM failures into "not an assembly".
         """
-        try:
-            doc_type = doc.Type
-        except Exception:
-            return {"error": NOT_AN_ASSEMBLY}
+        until = time.monotonic() + BUSY_SECONDS
+        while True:
+            try:
+                doc_type = doc.Type
+                break
+            except Exception as e:
+                # Just after a big assembly opened Solid Edge can refuse a call
+                # for a moment. That says nothing about the document.
+                if time.monotonic() >= until:
+                    return error_result(e)
+                time.sleep(0.25)
         if doc_type not in ASSEMBLY_DOCUMENT_TYPES:
             return {"error": NOT_AN_ASSEMBLY}
         return None

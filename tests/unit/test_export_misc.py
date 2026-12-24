@@ -1414,6 +1414,26 @@ class TestOpenInBackground:
         assert result["name"] == "test.par"
         app.Documents.Open.assert_called_once_with(str(f), 0x8)
 
+    @pytest.mark.parametrize("opener", ["open_document", "open_in_background"])
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_no_question_boxes_while_it_opens(self, doc_mgr, tmp_path, opener, fails):
+        dm, app = doc_mgr
+        app.DisplayAlerts = True  # as a close without saving leaves it
+        during = []
+
+        def opened(*_):
+            during.append(app.DisplayAlerts)
+            if fails:
+                raise Exception("no")
+            return MagicMock()
+
+        app.Documents.Open.side_effect = opened
+        f = tmp_path / "test.asm"
+        f.write_text("")
+        assert ("error" in getattr(dm, opener)(str(f))) is fails
+        assert during == [False]
+        assert app.DisplayAlerts is True
+
     def test_file_not_found(self, doc_mgr):
         dm, _ = doc_mgr
         result = dm.open_in_background("C:\\nonexistent\\file.par")
