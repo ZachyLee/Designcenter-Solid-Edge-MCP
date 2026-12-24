@@ -246,6 +246,7 @@ face2_index
 face_count
 face_count_change
 face_id
+face_ids
 face_ids_changed
 face_ids_gone
 face_index

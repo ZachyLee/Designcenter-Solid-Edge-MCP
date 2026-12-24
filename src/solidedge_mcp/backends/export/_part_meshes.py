@@ -25,13 +25,13 @@ import os
 import re
 import struct
 import time
+from array import array
 from typing import Any
 
 from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES
 from ..comutil import com_get
 from ..errors import error_result
 from ..facets import body_facets
-from ..query._brep import BRepMixin
 from ..validation import guard_overwrite
 from ._step_colour import step_colour
 from ._stl_units import _UNITS_PER_METRE, rescale_stl, stl_to_millimetres
@@ -49,9 +49,8 @@ _FACE_TOLERANCE = 0.0001
 _COARSE_TOLERANCE = 0.001
 _MOST_FACE_TRIANGLES = 300_000
 #: A binary STL has two spare bytes per triangle, which hold the face's place in the list.
-_MOST_FACES = 65_535
-#: Reading the kind of each face stops here (seconds): the user waits for this after a click.
-FACE_KINDS_SECONDS = 1.5
+#: This place stands for no face.
+_NO_FACE = 65_535
 
 
 def _style_colour(style: Any) -> list[float] | None:
@@ -139,32 +138,43 @@ def _placed_document(assembly: Any, key: str) -> Any:
     raise ValueError(f"The assembly has no part at {key}.")
 
 
-def _face_kinds(body: Any, ids: list[int]) -> list[dict[str, Any]]:
-    """Per face id: its geometry and, for a round one, its radius, as far as time allows."""
-    deadline = time.monotonic() + FACE_KINDS_SECONDS
-    faces: list[dict[str, Any]] = []
-    for face_id in ids:
-        entry: dict[str, Any] = {"id": face_id}
-        if time.monotonic() < deadline:
-            face = body.GetFaceByFaceID(face_id)
-            entry["geometry"] = BRepMixin._geometry_form_name(face)
-            if entry["geometry"] != "plane":
-                radius = com_get(com_get(face, "Geometry"), "Radius")
-                if isinstance(radius, (int, float)):
-                    entry["radius"] = float(radius)
-        faces.append(entry)
-    return faces
+def _part_facets(document: Any) -> tuple[list[float], list[int]]:
+    """The triangles of a part's solids and the face id of each; 0 on any solid but the first.
+
+    The face tools work on the first solid only, and ids are counted per
+    solid, so a face of another one must not pass for a face of the first.
+    """
+    points: list[float] = []
+    face_ids: list[int] = []
+    for number in range(1, document.Models.Count + 1):
+        body = com_get(document.Models.Item(number), "Body")
+        if body is None:
+            continue
+        corners, ids = body_facets(body, _FACE_TOLERANCE)
+        if len(ids) > _MOST_FACE_TRIANGLES:
+            corners, ids = body_facets(body, _COARSE_TOLERANCE)
+        points += corners
+        face_ids += ids if number == 1 else [0] * len(ids)
+    return points, face_ids
 
 
 def _write_face_stl(path: str, points: list[float], places: list[int]) -> None:
-    """A binary STL in mm; each triangle's two spare bytes hold its face's place in the list."""
+    """A binary STL in mm; each triangle's two spare bytes hold its face's place in the list.
+
+    Written a byte column at a time: one triangle at a time took seconds for
+    a part of 300,000. The normal stays zero: a viewer works it out.
+    """
+    corners = array("f", (value * 1000.0 for value in points)).tobytes()
+    spare = array("H", places).tobytes()
+    data = bytearray(50 * len(places))
+    for column in range(36):
+        data[12 + column :: 50] = corners[column::36]
+    for column in range(2):
+        data[48 + column :: 50] = spare[column::2]
     with open(path, "wb") as out:
         out.write(b"triangles with the place of their face".ljust(80, b"\0"))
         out.write(struct.pack("<I", len(places)))
-        for number, place in enumerate(places):
-            corners = (value * 1000.0 for value in points[number * 9 : number * 9 + 9])
-            # The normal is left at zero: a viewer works it out from the corners.
-            out.write(struct.pack("<12fH", 0.0, 0.0, 0.0, *corners, place))
+        out.write(data)
 
 
 class PartMeshesMixin:
@@ -239,6 +249,18 @@ class PartMeshesMixin:
                 path = os.path.join(folder, stl)
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(path)  # never hand Solid Edge an existing path
+                if wanted:
+                    # After an edit the shape comes from the body itself, not SaveCopyAs:
+                    # Solid Edge crashes (PRTDAT.dll) when it opens a path again from which
+                    # it wrote an STL in the same run, and "Start over" does just that.
+                    try:
+                        points, face_ids = _part_facets(document)
+                        _write_face_stl(path, points, [_NO_FACE] * len(face_ids))
+                        files[file_name] = stl
+                    except Exception as e:
+                        failed.append({"file": file_name, "error": str(e)[:200]})
+                        files[file_name] = None
+                    return files[file_name]
                 try:
                     document.SaveCopyAs(path)
                 except Exception as e:
@@ -345,10 +367,12 @@ class PartMeshesMixin:
     ) -> dict[str, Any]:
         """Write one placed part as an STL whose triangles say which face they lie on.
 
-        part_keys: exactly one key of the active assembly. The reply's
-        ``faces`` lists the faces (id as in face_operation, geometry, radius);
-        a triangle's attribute bytes are its face's index in that list. The STL
-        is in the part's own coordinates, as in ``export_part_meshes``.
+        part_keys: exactly one key of the active assembly. A triangle's
+        attribute bytes are the index of its face in the reply's ``face_ids``
+        (ids as in face_operation), or 65535 on a solid the face tools do not
+        reach. What kind of face each one is shows in the triangles: asking
+        Solid Edge took 3 to 14 ms per face, too slow for a part of 600 faces
+        (laptop, 24 Dec 2026). The STL is in the part's own coordinates.
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -362,21 +386,18 @@ class PartMeshesMixin:
             refused = guard_overwrite(file_path, overwrite)
             if refused:
                 return refused
-            body = document.Models.Item(1).Body
-            points, face_ids = body_facets(body, _FACE_TOLERANCE)
-            if len(face_ids) > _MOST_FACE_TRIANGLES:
-                points, face_ids = body_facets(body, _COARSE_TOLERANCE)
-            ids = list(dict.fromkeys(face_ids))
-            if len(ids) > _MOST_FACES:
+            points, face_ids = _part_facets(document)
+            ids = [face_id for face_id in dict.fromkeys(face_ids) if face_id]
+            if len(ids) >= _NO_FACE:
                 return {"error": f"The part has too many faces to pick one ({len(ids)})."}
             place = {face_id: index for index, face_id in enumerate(ids)}
-            _write_face_stl(file_path, points, [place[face_id] for face_id in face_ids])
+            _write_face_stl(file_path, points, [place.get(each, _NO_FACE) for each in face_ids])
             return {
                 "status": "exported",
                 "file_path": file_path,
                 "part_key": part_keys[0],
                 "triangle_count": len(face_ids),
-                "faces": _face_kinds(body, ids),
+                "face_ids": ids,
             }
         except Exception as e:
             return error_result(e)

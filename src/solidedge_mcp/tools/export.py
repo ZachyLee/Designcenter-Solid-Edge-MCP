@@ -56,7 +56,7 @@ def export_file(
     those parts' files again and return their matrices, after an edit or move.
     face_mesh (assembly): one placed part (part_keys: its key) as a mm STL in the
     part's own coordinates; the 2 attribute bytes of a triangle are the index of
-    its face in the reply's faces (id for face_operation, geometry, radius).
+    its face in the reply's face_ids (for face_operation), 65535 for none.
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=False)
