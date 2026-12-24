@@ -188,3 +188,41 @@ class TestNoToolCanBreakTheContract:
 
         assert "error" in result
         assert "No active document" in result["error"]
+
+
+class TestToolsRunOffTheEventLoop:
+    """A long Solid Edge step must not stop the server from answering."""
+
+    async def _with_slow_step(self, during):
+        import threading
+
+        from fastmcp import Client, FastMCP
+
+        from solidedge_mcp.tools._registry import register_tool
+
+        finish = threading.Event()
+
+        def slow() -> dict:
+            finish.wait(10)
+            return {"status": "ok"}
+
+        def check() -> dict:
+            return {"alive": True}
+
+        server = FastMCP("test")
+        register_tool(server, slow)
+        register_tool(server, check, com=False)
+        async with Client(server) as client:
+            step = asyncio.create_task(client.call_tool("slow", {}))
+            await asyncio.sleep(0.2)
+            try:
+                return await during(client), step.done()
+            finally:
+                finish.set()
+                await step
+
+    def test_a_tool_without_com_answers_during_a_long_step(self):
+        async def check(client):
+            return (await asyncio.wait_for(client.call_tool("check", {}), 5)).data
+
+        assert asyncio.run(self._with_slow_step(check)) == ({"alive": True}, False)
