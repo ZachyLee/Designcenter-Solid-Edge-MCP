@@ -36,6 +36,7 @@ def _part_document(saves, name, metres, inch=True):
         _write_stl(path, metres / 0.0254 if inch else metres * 1000.0)
 
     document.SaveCopyAs.side_effect = save_copy_as
+    document.Models.Count = 1
     document.Models.Item.return_value.Body.GetRange.return_value = ((0, 0, 0), (metres,) * 3)
     document.Models.Item.return_value.Body.Style.GetDiffuse.return_value = (0.5, 0.25, 1.0)
     return document
@@ -87,6 +88,28 @@ def assembly():
     return ExportManager(dm), doc, saves
 
 
+@pytest.fixture
+def facets(monkeypatch):
+    """Two triangles on face 130, then one on face 7, for every body; the calls made for them."""
+    from solidedge_mcp.backends.export import _part_meshes
+
+    calls: list[tuple[object, float]] = []
+
+    def body_facets(body, tolerance):
+        calls.append((body, tolerance))
+        return [0.001 * n for n in range(27)], [130, 130, 7]
+
+    monkeypatch.setattr(_part_meshes, "body_facets", body_facets)
+    return calls
+
+
+def _triangles(path):
+    data = path.read_bytes()
+    count = struct.unpack("<I", data[80:84])[0]
+    assert len(data) == 84 + 50 * count
+    return [struct.unpack("<12fH", data[84 + n * 50 : 134 + n * 50]) for n in range(count)]
+
+
 class TestExportPartMeshes:
     def test_every_placed_part_once_per_file_in_mm(self, assembly, tmp_path):
         em, doc, saves = assembly
@@ -108,14 +131,27 @@ class TestExportPartMeshes:
         low, high = _stl_units.stl_extents(str(tmp_path / parts[0]["stl"]))
         assert high[0] == pytest.approx(100.0, rel=1e-4)  # inches rescaled to mm
 
-    def test_part_keys_save_only_those_again_and_reply_in_metres(self, assembly, tmp_path):
-        em, _doc, saves = assembly
+    def test_part_keys_read_only_those_again_and_reply_in_metres(self, assembly, facets, tmp_path):
+        em, doc, saves = assembly
         em.export_part_meshes(str(tmp_path))
         saves.clear()
         result = em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
-        assert [name for name, _ in saves] == ["b"]
+        # Never SaveCopyAs here: Solid Edge crashes when that path is opened again (Start over).
+        assert saves == []
+        b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
+        assert facets == [(b.Models.Item.return_value.Body, 0.0001)]
         assert [part["key"] for part in result["parts"]] == ["1/1"]
         assert result["parts"][0]["matrix"][12] == 0.5  # the tool layer converts the reply
+        assert len(_triangles(tmp_path / result["parts"][0]["stl"])) == 3
+
+    def test_part_keys_a_shape_that_cannot_be_read_is_said(self, assembly, monkeypatch, tmp_path):
+        from solidedge_mcp.backends.export import _part_meshes
+
+        em, _doc, _saves = assembly
+        monkeypatch.setattr(_part_meshes, "body_facets", MagicMock(side_effect=RuntimeError("no")))
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
+        assert result["parts"][0]["stl"] is None
+        assert result["failed"] == [{"file": r"C:\m\a.par", "error": "no"}]
 
     def test_a_part_file_with_no_solid_model_is_not_saved_and_says_why(self, assembly, tmp_path):
         em, doc, saves = assembly
@@ -144,14 +180,14 @@ class TestExportPartMeshes:
         doc.Type = DocumentTypeConstants.igPartDocument
         assert "error" in em.export_part_meshes(str(tmp_path))
 
-    def test_part_keys_sharing_a_file_save_it_once(self, assembly, tmp_path):
-        em, _doc, saves = assembly
+    def test_part_keys_sharing_a_file_read_it_once(self, assembly, facets, tmp_path):
+        em, _doc, _saves = assembly
         result = em.export_part_meshes(str(tmp_path), part_keys=["1/0", "1/1"])
-        assert [name for name, _ in saves] == ["b"]
+        assert len(facets) == 1
         assert [part["stl"] for part in result["parts"]] == ["p0.stl", "p0.stl"]
 
-    def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, tmp_path):
-        em, doc, saves = assembly
+    def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, facets, tmp_path):
+        em, doc, _saves = assembly
         old = doc.Occurrences.items[1]
         reads: list[int] = []
 
@@ -166,7 +202,7 @@ class TestExportPartMeshes:
         )
         result = em.export_part_meshes(str(tmp_path), part_keys=["0"])
         assert [part["key"] for part in result["parts"]] == ["0"]
-        assert reads == [] and [name for name, _ in saves] == ["a"]
+        assert reads == [] and len(facets) == 1
         em.export_part_meshes(str(tmp_path), part_keys=["1/1"])
         assert reads == [1]
 
@@ -295,3 +331,43 @@ class TestExportPartMeshes:
         result = em.export_part_meshes(str(tmp_path))
         assert result["status"] == "exported" and result["failed"] == []
         assert json.loads((tmp_path / "parts.json").read_text())["parts"][0]["colour"] is None
+
+
+class TestExportFaceMesh:
+    """export_file(format="face_mesh"): each triangle says which face it lies on."""
+
+    def test_a_nested_part_with_the_face_of_each_triangle(self, assembly, facets, tmp_path):
+        em, doc, saves = assembly
+        nested = doc.Occurrences.Item(2).SubOccurrences.Item(2).SubOccurrenceDocument
+        path = tmp_path / "p0.stl"
+        result = em.export_face_mesh(str(path), ["1/1"])
+        assert result["status"] == "exported" and result["triangle_count"] == 3
+        assert result["face_ids"] == [130, 7]
+        assert facets == [(nested.Models.Item.return_value.Body, 0.0001)]
+        assert saves == []  # nothing saved by Solid Edge
+        triangles = _triangles(path)
+        assert [each[12] for each in triangles] == [0, 0, 1]
+        assert triangles[0][:3] == (0.0, 0.0, 0.0)
+        assert triangles[1][3:12] == pytest.approx([float(n) for n in range(9, 18)])  # mm
+
+    def test_a_face_of_a_second_solid_has_no_id(self, assembly, facets, tmp_path):
+        em, doc, _saves = assembly
+        doc.Occurrences.Item(1).OccurrenceDocument.Models.Count = 2
+        path = tmp_path / "p0.stl"
+        result = em.export_face_mesh(str(path), ["0"])
+        assert result["face_ids"] == [130, 7] and result["triangle_count"] == 6
+        assert [each[12] for each in _triangles(path)] == [0, 0, 1, 65535, 65535, 65535]
+
+    @pytest.mark.parametrize("keys", [None, [], ["0", "1/0"], ["x"], ["9"], ["1/9"], ["0/0"]])
+    def test_a_key_that_names_no_single_part_is_refused(self, assembly, facets, tmp_path, keys):
+        em, _doc, _saves = assembly
+        assert "error" in em.export_face_mesh(str(tmp_path / "p0.stl"), keys)
+        assert not (tmp_path / "p0.stl").exists()
+
+    def test_an_existing_file_is_kept_without_overwrite(self, assembly, facets, tmp_path):
+        em, _doc, _saves = assembly
+        path = tmp_path / "p0.stl"
+        path.write_text("mine")
+        assert "error" in em.export_face_mesh(str(path), ["0"])
+        assert path.read_text() == "mine"
+        assert em.export_face_mesh(str(path), ["0"], overwrite=True)["status"] == "exported"

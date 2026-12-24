@@ -246,6 +246,7 @@ face2_index
 face_count
 face_count_change
 face_id
+face_ids
 face_ids_changed
 face_ids_gone
 face_index
@@ -452,6 +453,7 @@ parent_view_index
 part
 part_count
 part_filename
+part_key
 partial_failures
 parts
 path
@@ -630,6 +632,7 @@ traceback
 treatment_type
 tree
 tree_position
+triangle_count
 truncated
 type
 type_code

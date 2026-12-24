@@ -11,7 +11,7 @@ GetRelationGeometry, GetGearRatio.
 Uses unittest.mock to simulate COM objects.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 
@@ -811,12 +811,23 @@ class TestAssemblyDocumentGuard:
         result = am.get_assembly_relations()
         assert result["error"] == "Active document is not an assembly"
 
-    def test_raising_type_getter_is_rejected(self, asm_mgr):
+    def test_raising_type_getter_surfaces_the_real_error(self, asm_mgr, monkeypatch):
+        monkeypatch.setattr("solidedge_mcp.backends.assembly._base.BUSY_SECONDS", 0.0)
         am, doc = asm_mgr
         type(doc).Type = property(lambda self: (_ for _ in ()).throw(Exception("gone")))
         try:
             result = am.get_assembly_relations()
-            assert result["error"] == "Active document is not an assembly"
+            assert "gone" in result["error"]
+        finally:
+            del type(doc).Type
+
+    def test_a_document_that_answers_a_moment_later_is_read(self, asm_mgr, monkeypatch):
+        monkeypatch.setattr("solidedge_mcp.backends.assembly._base.time.sleep", lambda _: None)
+        am, doc = asm_mgr
+        kind = doc.Type
+        type(doc).Type = PropertyMock(side_effect=[Exception("busy"), Exception("busy"), kind])
+        try:
+            assert am._require_assembly(doc) is None
         finally:
             del type(doc).Type
 

@@ -1109,3 +1109,50 @@ class TestTransformUnits:
         # PutTransform takes radians: the degrees we read must arrive back as
         # the same radians GetTransform reported.
         assert occ.PutTransform.call_args.args[5] == pytest.approx(math.pi / 2)
+
+
+class TestPlacedFace:
+    CYLINDER, CONE = -114972029, -114972031
+
+    def _part(self, asm_mgr, kind):
+        am, doc = asm_mgr
+        face = MagicMock()
+        face.Geometry.Type = kind
+        face.Geometry.GetCylinderData.return_value = ((0.01, 0.02, 0.0), (0.0, 0.0, 1.0), 0.00475)
+        part = MagicMock()
+        part.Models.Count = 1
+        part.Models.Item.return_value.Body.GetFaceByFaceID.return_value = face
+        sub = MagicMock()
+        sub.SubOccurrences.Count = 1
+        sub.SubOccurrences.Item.return_value.SubOccurrenceDocument = part
+        doc.Occurrences.Count = 3
+        doc.Occurrences.Item.return_value = sub
+        return am, part, face
+
+    def test_cylinder_of_a_nested_part_gives_axis_and_radius(self, asm_mgr):
+        am, part, face = self._part(asm_mgr, self.CYLINDER)
+        assert am.get_placed_face([2, 0], 130) == {
+            "path": [2, 0],
+            "face_id": 130,
+            "geometry": "cylinder",
+            "base_point": [0.01, 0.02, 0.0],
+            "axis": [0.0, 0.0, 1.0],
+            "radius": 0.00475,
+        }
+        part.Models.Item.assert_called_once_with(1)
+        part.Models.Item.return_value.Body.GetFaceByFaceID.assert_called_once_with(130)
+        face.Geometry.GetCylinderData.assert_called_once_with([0.0] * 3, [0.0] * 3)
+
+    def test_other_shapes_give_only_what_they_are(self, asm_mgr):
+        am, _, face = self._part(asm_mgr, self.CONE)
+        result = am.get_placed_face([2, 0], 5)
+        assert result == {"path": [2, 0], "face_id": 5, "geometry": "cone"}
+        face.Geometry.GetCylinderData.assert_not_called()
+
+    def test_no_such_face_solid_or_part(self, asm_mgr):
+        am, part, _ = self._part(asm_mgr, self.CONE)
+        part.Models.Item.return_value.Body.GetFaceByFaceID.return_value = None
+        assert am.get_placed_face([2, 0], 9) == {"error": "The part has no face with id 9."}
+        part.Models.Count = 0
+        assert am.get_placed_face([2, 0], 9) == {"error": "The part has no solid in it."}
+        assert "no part at 2/4" in am.get_placed_face([2, 4], 9)["error"]

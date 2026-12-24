@@ -91,6 +91,13 @@ class TestExportFile:
             folder="out", part_keys=["1/0"], overwrite=True
         )
 
+    def test_face_mesh_passes_path_and_keys(self, mock_export, mock_view):
+        mock_export.export_face_mesh.return_value = {"status": "ok"}
+        export_file(format="face_mesh", file_path="p.stl", part_keys=["1/0"])
+        mock_export.export_face_mesh.assert_called_once_with(
+            file_path="p.stl", part_keys=["1/0"], overwrite=False
+        )
+
     def test_unknown(self, mock_export, mock_view):
         result = export_file(format="bogus")
         assert "error" in result

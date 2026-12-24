@@ -6,6 +6,7 @@ Handles creating, opening, saving, and closing documents.
 
 import contextlib
 import os
+from collections.abc import Iterator
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
@@ -54,6 +55,27 @@ _NO_WELDMENT_TEMPLATE: dict[str, Any] = {
     ),
     "unsupported": True,
 }
+
+
+@contextlib.contextmanager
+def _no_alerts(app: Any) -> Iterator[None]:
+    """No question boxes while a file opens; the setting is put back after.
+
+    connect() turns alerts off, but a close without saving turns them on again.
+    An assembly opened after that can stop on "Changed Parts ... Do you want to
+    activate them now?", which blocks the open until somebody clicks it.
+    Verified on Solid Edge 2026 with a 5,598-part assembly: with alerts off the
+    box does not come up.
+    """
+    before = com_get(app, "DisplayAlerts")
+    with contextlib.suppress(Exception):
+        app.DisplayAlerts = False
+    try:
+        yield
+    finally:
+        if before is not None:
+            with contextlib.suppress(Exception):
+                app.DisplayAlerts = before
 
 
 class DocumentManager:
@@ -188,7 +210,8 @@ class DocumentManager:
                 return {"error": f"File not found: {file_path}"}
 
             app = self.connection.get_application()
-            doc = app.Documents.Open(file_path)
+            with _no_alerts(app):
+                doc = app.Documents.Open(file_path)
             self._clear_sketch_state()
             self.active_document = doc
 
@@ -532,7 +555,8 @@ class DocumentManager:
                 return {"error": f"File not found: {file_path}"}
 
             app = self.connection.get_application()
-            doc = app.Documents.Open(file_path)
+            with _no_alerts(app):
+                doc = app.Documents.Open(file_path)
             self.active_document = doc
 
             return {
@@ -575,7 +599,8 @@ class DocumentManager:
                 return {"error": f"File not found: {file_path}"}
 
             app = self.connection.get_application()
-            doc = app.Documents.Open(file_path, 0x8)
+            with _no_alerts(app):
+                doc = app.Documents.Open(file_path, 0x8)
             self.active_document = doc
 
             return {
@@ -726,7 +751,8 @@ class DocumentManager:
                 return {"error": f"File not found: {file_path}"}
 
             app = self.connection.get_application()
-            doc = app.Documents.OpenWithTemplate(file_path, template)
+            with _no_alerts(app):
+                doc = app.Documents.OpenWithTemplate(file_path, template)
             self.active_document = doc
 
             return {
