@@ -188,3 +188,59 @@ class TestNoToolCanBreakTheContract:
 
         assert "error" in result
         assert "No active document" in result["error"]
+
+
+class TestToolsRunOffTheEventLoop:
+    """A long Solid Edge step must not stop the server from answering."""
+
+    async def _with_slow_step(self, during):
+        import threading
+
+        from fastmcp import Client, FastMCP
+
+        from solidedge_mcp.tools._registry import register_tool
+
+        finish = threading.Event()
+
+        def slow() -> dict:
+            finish.wait(10)
+            return {"status": "ok"}
+
+        def check() -> dict:
+            return {"alive": True}
+
+        server = FastMCP("test")
+        register_tool(server, slow)
+        register_tool(server, check, com=False)
+        async with Client(server) as client:
+            step = asyncio.create_task(client.call_tool("slow", {}))
+            await asyncio.sleep(0.2)
+            try:
+                return await during(client), step.done()
+            finally:
+                finish.set()
+                await step
+
+    def test_a_tool_without_com_answers_during_a_long_step(self):
+        async def check(client):
+            return (await asyncio.wait_for(client.call_tool("check", {}), 5)).data
+
+        assert asyncio.run(self._with_slow_step(check)) == ({"alive": True}, False)
+
+    def test_no_background_worker_runs_beside_the_steps(self):
+        """FastMCP's task worker made long steps twice as slow (see QuietFastMCP)."""
+        from fastmcp import Client
+
+        from solidedge_mcp.server import create_server
+
+        async def running():
+            async with Client(create_server()) as client:
+                await client.list_tools()
+                await asyncio.sleep(0.2)
+                return [
+                    code.co_filename
+                    for task in asyncio.all_tasks()
+                    if (code := getattr(task.get_coro(), "cr_code", None)) is not None
+                ]
+
+        assert [name for name in asyncio.run(running()) if "docket" in name] == []

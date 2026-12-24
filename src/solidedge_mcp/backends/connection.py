@@ -137,6 +137,15 @@ class SolidEdgeConnection:
         _logger.info("Disconnected from Solid Edge")
         return {"status": "disconnected"}
 
+    def forget(self) -> None:
+        """Drop every pointer into a Solid Edge that was ended.
+
+        connect() notices a dead one by itself, but not always: pywin32 can
+        answer a plain AttributeError, which looks like a living Solid Edge.
+        """
+        self.disconnect()
+        self._notify_disconnect()
+
     def get_info(self) -> dict[str, Any]:
         """Get information about the connected Solid Edge instance"""
         if not self._is_connected or self.application is None:

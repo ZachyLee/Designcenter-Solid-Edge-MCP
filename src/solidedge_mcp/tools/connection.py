@@ -1,8 +1,10 @@
 """Connection tools for Solid Edge MCP."""
 
+import time
 from typing import Any, Literal
 
-from solidedge_mcp.backends.com_thread import com_thread
+from solidedge_mcp.backends import process
+from solidedge_mcp.backends.com_thread import ComBusy, ComCallTimeout, com_thread
 from solidedge_mcp.backends.dialogs import click_dialog_button, open_dialogs
 from solidedge_mcp.backends.validation import guard_overwrite, validate_path
 from solidedge_mcp.managers import connection
@@ -249,6 +251,95 @@ def manage_dialog(
             return {"error": f"Unknown action: {action}"}
 
 
+# === solid_edge_process ===
+
+#: Seconds a started Solid Edge gets to answer (13 to 16 s seen, 25 s by COM).
+_READY_SECONDS = 120.0
+
+
+def _is_ready() -> bool:
+    """On the COM thread: attached, and it answers a question about its files."""
+    if connection.connect(start_if_needed=False).get("status") != "connected":
+        return False
+    return "error" not in connection.get_info()
+
+
+def _wait_on_com_thread(step: Any, seconds: float) -> bool:
+    """Try ``step`` on the COM thread until it says yes or the time is up."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            if com_thread.run(step):
+                return True
+        except (ComBusy, ComCallTimeout):
+            pass  # the call that hung on the ended process has not come back yet
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.5)
+
+
+def _forget() -> bool:
+    connection.forget()
+    return True
+
+
+def solid_edge_process(action: Literal["check", "restart"] = "check") -> dict[str, Any]:
+    """Watch or restart Solid Edge's process; answers while Solid Edge does not.
+
+    check: running, window (false after a crash that left the process behind),
+    work_seconds (processor time so far: the same number for 30 s during a call
+    means frozen, not slow), its open dialogs and the call the server is stuck on.
+    restart: ENDS Solid Edge without saving, starts it again and connects.
+    Everything open in it is lost back to its last save. For an app that keeps
+    Solid Edge running for its users, not for an editing session.
+    """
+    known = connection.process_id
+    match action:
+        case "check":
+            running = process.solid_edges()
+            pid = known if known is not None else next(iter(running), None)
+            alive = pid is not None and pid in running
+            return {
+                "process_id": pid,
+                "running": alive,
+                "window": alive and pid is not None and process.has_window(pid),
+                "work_seconds": process.work_seconds(pid, com_thread.native_id)
+                if alive and pid is not None
+                else 0.0,
+                "dialogs": open_dialogs(pid) if alive else [],
+                "busy": com_thread.busy(),
+            }
+        case "restart":
+            begun = time.monotonic()
+            ended = []
+            for pid in process.solid_edges():
+                # Ours, and what a crash left behind. Another one with a window was
+                # opened by somebody in the meantime: that one is used.
+                if pid == known or not process.has_window(pid):
+                    if not process.end(pid):
+                        return {"error": f"Solid Edge (process {pid}) could not be ended."}
+                    ended.append(pid)
+            if not _wait_on_com_thread(_forget, 15.0):
+                return {"error": "The step that hung did not come back after Solid Edge ended."}
+            started = not process.solid_edges()
+            if started:
+                process.start()
+            if not _wait_on_com_thread(_is_ready, _READY_SECONDS):
+                return {
+                    "error": f"Solid Edge did not answer within {_READY_SECONDS:g} s of its start.",
+                    "dialogs": open_dialogs(None),
+                }
+            return {
+                "status": "restarted",
+                "process_id": connection.process_id,
+                "started": started,
+                "ended": ended,
+                "seconds": round(time.monotonic() - begun, 1),
+            }
+        case _:
+            return {"error": f"Unknown action: {action}"}
+
+
 def register(mcp: Any) -> None:
     """Register connection tools with the MCP server."""
     tags = {"app"}
@@ -256,6 +347,7 @@ def register(mcp: Any) -> None:
     register_tool(mcp, manage_connection, tags=tags, destructive=True)
     # Answers off the COM thread: it has to work while that thread is stuck.
     register_tool(mcp, manage_dialog, tags=tags, com=False)
+    register_tool(mcp, solid_edge_process, tags=tags, com=False, destructive=True)
     register_tool(mcp, app_command, tags=tags)
     register_tool(mcp, app_config, tags=tags)
     # Standalone tools

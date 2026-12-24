@@ -15,7 +15,7 @@ AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotoco
 >
 > This is an independent, unofficial project. It is not a Siemens product and is not supported by Siemens. Solid Edge and Designcenter are trademarks of Siemens.
 
-**121 tools** · **53 resources + 2 guides** · **4 prompts** · Windows only (COM automation) · MIT
+**122 tools** · **53 resources + 2 guides** · **4 prompts** · Windows only (COM automation) · MIT
 
 ## What it does
 

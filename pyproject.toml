@@ -83,6 +83,10 @@ module = [
     "win32com.*",
     "pythoncom",
     "pywintypes",
+    "win32api",
+    "win32con",
+    "win32profile",
+    "win32security",
 ]
 ignore_missing_imports = true
 

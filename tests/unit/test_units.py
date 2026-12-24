@@ -446,7 +446,7 @@ class TestRegistryWiring:
         with patch.object(_registry, "on_com_thread", lambda fn: fn):
             _registry.register_tool(server, create_extrude)
         registered = server.tool.call_args.args[0]
-        assert registered(distance=2) == {"status": "created", "distance": 2.0}
+        assert asyncio.run(registered(distance=2)) == {"status": "created", "distance": 2.0}
         backend.assert_called_once_with(distance=0.002)
 
     def test_the_volume_report_still_sees_a_cut(self):
@@ -462,7 +462,7 @@ class TestRegistryWiring:
             patch.object(_registry, "active_body_box", lambda: None),
         ):
             _registry.register_tool(server, create_extrude, volume="add")
-            reply = server.tool.call_args.args[0](distance=2, operation="Cut")
+            reply = asyncio.run(server.tool.call_args.args[0](distance=2, operation="Cut"))
         assert "inverted" in reply["volume_warning"]
         assert reply["volume_mm3"] == pytest.approx(46.6)
 

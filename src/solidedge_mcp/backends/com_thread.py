@@ -89,12 +89,15 @@ class ComThread:
     def __init__(self) -> None:
         self._executor: ThreadPoolExecutor | None = None
         self._thread_ident: int | None = None
+        # Windows' own id of the thread, to read its processor time.
+        self.native_id: int | None = None
         self._lock = threading.Lock()
         # The call a caller stopped waiting for: (future, name, monotonic start).
         self._stuck: tuple[Future[Any], str, float] | None = None
 
     def _initializer(self) -> None:
         self._thread_ident = threading.get_ident()
+        self.native_id = threading.get_native_id()
         if pythoncom is not None:
             try:
                 pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)

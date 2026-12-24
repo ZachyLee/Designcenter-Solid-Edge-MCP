@@ -221,6 +221,8 @@ class DocumentManager:
                 "path": file_path,
                 "name": doc.Name,
                 "type": self._get_document_type(doc),
+                # A file that a crashed Solid Edge still holds opens read-only.
+                "read_only": bool(com_get(doc, "ReadOnly")),
             }
         except Exception as e:
             _logger.error(f"Failed to open document {file_path}: {e}")
