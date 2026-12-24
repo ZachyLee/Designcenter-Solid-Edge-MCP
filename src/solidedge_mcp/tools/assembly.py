@@ -218,10 +218,12 @@ def query_component(
         "occurrence",
         "interference",
         "tube",
+        "face",
     ] = "list",
     component_index: int | None = None,
     internal_id: int = 0,
     path: list[int] | None = None,
+    face_id: int = -1,
 ) -> dict[str, Any]:
     """Read assembly component data (read-only).
 
@@ -231,6 +233,9 @@ def query_component(
     (as in 'tree' and select_set) for a part inside a subassembly, e.g.
     [2, 0]; the box is in the top assembly's coordinates.
     'occurrence' looks up by internal_id instead.
+    'face' needs path (one step for a top-level part) and face_id: what that
+    face of the placed part is (geometry), and for a cylinder its base_point
+    (mm), axis and radius, in the part's own coordinates.
     'interference' checks component_index against all others, or every
     pair when component_index is omitted (up to 1,000 parts): count, and
     per clash the two components, volume_mm3 when Solid Edge reports it, and
@@ -284,6 +289,10 @@ def query_component(
             )
         case "tube":
             return assembly_manager.get_tube(component_index=idx)
+        case "face":
+            return assembly_manager.get_placed_face(
+                path=path if path is not None else [idx], face_id=face_id
+            )
         case _:
             return {"error": f"Unknown property: {property}"}
 

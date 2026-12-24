@@ -27,6 +27,19 @@ ASSEMBLY_DOCUMENT_TYPES = frozenset(
 NOT_AN_ASSEMBLY = "Active document is not an assembly"
 
 
+def placed_document(assembly: Any, path: list[int]) -> Any:
+    """The part document of the placed part at ``path`` (0-based indexes down the tree)."""
+    collection = assembly.Occurrences
+    for depth, step in enumerate(path):
+        if collection is None or not 0 <= step < collection.Count:
+            break
+        occurrence = collection.Item(step + 1)
+        if depth == len(path) - 1:
+            return occurrence.SubOccurrenceDocument if depth else occurrence.OccurrenceDocument
+        collection = com_get(occurrence, "SubOccurrences")
+    raise ValueError(f"The assembly has no part at {'/'.join(map(str, path))}.")
+
+
 def occurrence_face_count(doc: Any) -> int | None:
     """Total faces across every occurrence's body, or None if unreadable.
 

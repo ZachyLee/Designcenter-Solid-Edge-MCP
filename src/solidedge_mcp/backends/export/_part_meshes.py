@@ -28,7 +28,7 @@ import time
 from array import array
 from typing import Any
 
-from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES
+from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES, placed_document
 from ..comutil import com_get
 from ..errors import error_result
 from ..facets import body_facets
@@ -122,20 +122,6 @@ def _body_box(document: Any) -> Any:
         return (low[0], low[1], low[2]), (high[0], high[1], high[2])
     except Exception:
         return None
-
-
-def _placed_document(assembly: Any, key: str) -> Any:
-    """The part document of the placed part at ``key`` ("2/0", 0-based indexes down the tree)."""
-    steps = [int(step) for step in key.split("/")]
-    collection = assembly.Occurrences
-    for depth, step in enumerate(steps):
-        if collection is None or not 0 <= step < collection.Count:
-            break
-        occurrence = collection.Item(step + 1)
-        if depth == len(steps) - 1:
-            return occurrence.SubOccurrenceDocument if depth else occurrence.OccurrenceDocument
-        collection = com_get(occurrence, "SubOccurrences")
-    raise ValueError(f"The assembly has no part at {key}.")
 
 
 def _part_facets(document: Any) -> tuple[list[float], list[int]]:
@@ -380,7 +366,7 @@ class PartMeshesMixin:
                 return {"error": "The active document is not an assembly."}
             if not part_keys or len(part_keys) != 1 or not _KEY.match(part_keys[0]):
                 return {"error": 'face_mesh needs part_keys with one key, such as ["2/0"].'}
-            document = _placed_document(doc, part_keys[0])
+            document = placed_document(doc, [int(step) for step in part_keys[0].split("/")])
             if com_get(com_get(document, "Models"), "Count", 0) == 0:
                 return {"error": "The part has no solid in it."}
             refused = guard_overwrite(file_path, overwrite)

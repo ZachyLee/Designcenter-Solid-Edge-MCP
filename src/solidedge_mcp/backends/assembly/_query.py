@@ -24,7 +24,9 @@ from ..invoke import (
     invoke_method,
 )
 from ..logging import get_logger
-from ._base import com_get
+from ..query._base import r8_array
+from ..query._brep import BRepMixin
+from ._base import com_get, placed_document
 
 _logger = get_logger(__name__)
 
@@ -430,6 +432,35 @@ class QueryMixin:
                     max_point[2] - min_point[2],
                 ],
             }
+        except Exception as e:
+            return error_result(e)
+
+    def get_placed_face(self, path: list[int], face_id: int) -> dict[str, Any]:
+        """What one face of a placed part is, in the part's own coordinates.
+
+        For a cylinder also a point on its axis, the axis and the radius. The
+        face is looked up on the part's first solid, as the face tools do.
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            part = placed_document(doc, path)
+            if com_get(com_get(part, "Models"), "Count", 0) == 0:
+                return {"error": "The part has no solid in it."}
+            face = part.Models.Item(1).Body.GetFaceByFaceID(face_id)
+            if face is None:
+                return {"error": f"The part has no face with id {face_id}."}
+            found: dict[str, Any] = {
+                "path": path,
+                "face_id": face_id,
+                "geometry": BRepMixin._geometry_form_name(face),
+            }
+            if found["geometry"] == "cylinder":
+                base, axis, radius = face.Geometry.GetCylinderData(r8_array(3), r8_array(3))
+                found.update(base_point=list(base), axis=list(axis), radius=radius)
+            return found
         except Exception as e:
             return error_result(e)
 

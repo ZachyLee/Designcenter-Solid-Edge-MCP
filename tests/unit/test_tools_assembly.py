@@ -134,6 +134,7 @@ class TestQueryComponent:
             ("occurrence", "get_occurrence"),
             ("interference", "check_interference"),
             ("tube", "get_tube"),
+            ("face", "get_placed_face"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -149,6 +150,11 @@ class TestQueryComponent:
         mock_mgr.get_occurrence_bounding_box.return_value = {"status": "ok"}
         query_component(property="bounding_box", path=[2, 0])
         mock_mgr.get_occurrence_bounding_box.assert_called_once_with(component_index=0, path=[2, 0])
+
+    def test_face_passes_the_path_and_the_id(self, mock_mgr):
+        mock_mgr.get_placed_face.return_value = {"status": "ok"}
+        query_component(property="face", path=[2, 0], face_id=130)
+        mock_mgr.get_placed_face.assert_called_once_with(path=[2, 0], face_id=130)
 
     def test_interference_zero_index_is_component_zero_not_all(self, mock_mgr):
         """Component 0 is a real component; only an omitted index means 'all pairs'."""
