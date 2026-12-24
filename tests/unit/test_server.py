@@ -226,3 +226,21 @@ class TestToolsRunOffTheEventLoop:
             return (await asyncio.wait_for(client.call_tool("check", {}), 5)).data
 
         assert asyncio.run(self._with_slow_step(check)) == ({"alive": True}, False)
+
+    def test_no_background_worker_runs_beside_the_steps(self):
+        """FastMCP's task worker made long steps twice as slow (see QuietFastMCP)."""
+        from fastmcp import Client
+
+        from solidedge_mcp.server import create_server
+
+        async def running():
+            async with Client(create_server()) as client:
+                await client.list_tools()
+                await asyncio.sleep(0.2)
+                return [
+                    code.co_filename
+                    for task in asyncio.all_tasks()
+                    if (code := getattr(task.get_coro(), "cr_code", None)) is not None
+                ]
+
+        assert [name for name in asyncio.run(running()) if "docket" in name] == []

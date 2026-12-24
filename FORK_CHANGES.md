@@ -15,6 +15,11 @@ step) could not answer, and when a client gave up on a waiting request the serve
 awaited on a worker thread (`_off_the_loop` in `tools/_registry.py`). COM work still runs one
 call at a time on the one COM thread.
 
+FastMCP's background task worker is off (`QuietFastMCP` in `server.py`); no tool uses it. It
+wakes about 200 times a second and competed with the COM thread for the Python lock. Measured
+on Solid Edge 2026, tree of 6,067 parts: 33 to 36 s with tools on the event loop, over 60 s
+(cut off) with tools off it and the worker on, 34 to 40 s with the worker off.
+
 ### `solid_edge_process` — watch and restart a Solid Edge that stopped
 
 New tool, for an app that keeps Solid Edge running for its users. It uses no COM
