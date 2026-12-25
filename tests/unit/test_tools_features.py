@@ -1286,9 +1286,9 @@ class TestFaceOperation:
         assert mock_mgr.move_face.call_args.kwargs["only_this_face"] is True
 
     def test_resize_cylinder_passes_the_new_radius(self, mock_mgr):
-        face_operation(type="resize_cylinder", face_id=4, radius=0.015, only_this_face=True)
+        face_operation(type="resize_cylinder", face_id=4, radius=0.015, all_equal=True)
         mock_mgr.resize_cylinder.assert_called_once_with(
-            face_index=0, radius=0.015, only_this_face=True, face_id=4
+            face_index=0, radius=0.015, only_this_face=False, face_id=4, all_equal=True
         )
 
     def test_unknown(self, mock_mgr):

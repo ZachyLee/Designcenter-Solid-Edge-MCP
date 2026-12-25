@@ -207,6 +207,7 @@ def face_operation(
     axis_z2: float = 0.0,
     radius: float = 0.0,
     only_this_face: bool = False,
+    all_equal: bool = False,
     vertex1_index: int = 0,
     vertex2_index: int = 0,
     edge_index: int = 0,
@@ -230,18 +231,21 @@ def face_operation(
     on that face; it leaves a feature, and deleting that feature undoes it.
     resize_cylinder: radius in mm = the NEW radius (half the new diameter) of
     the round face of a shaft or a hole; the length and the axis stay. It
-    leaves no feature; undo_redo undoes it. faces_changed says how many round
-    faces got a new radius: equal holes change together, and a hole can be
-    made of two half-round faces, so use only_this_face only when asked.
+    leaves no feature; undo_redo undoes it. Only faces that mirror the picked
+    one across the middle of the part change with it. all_equal=true sizes
+    every hole as big as the picked one in this one call (say all small bolt
+    holes) and leaves rounded corners and slot ends alone. faces_changed says
+    how many round faces got the new radius, equal_faces_not_changed which of
+    the old size did not. A hole can be made of two half-round faces, so use
+    only_this_face only when asked.
     make_synchronous: moves the ordered features of the part to synchronous;
     the four above do this themselves when needed (made_synchronous: true).
     find_holes: finds the holes of an imported part and which of them form a
     pattern (diameter, count, pattern, face_ids); no other argument. It adds
     Hole_ and Pattern_ features to the tree and leaves the shape as it is.
-    Deleting one of those features fills the hole. Use resize_cylinder on one
-    of the face_ids to size the holes: equal holes then always change together
-    (and get new face ids), so to size just one of several equal holes, do
-    not call find_holes first.
+    Deleting one of those features fills the hole. Do not call it to change
+    hole sizes: it ties equal holes together for good, so one of them can not
+    be sized alone any more, and a hole cut over one of them fills others.
 
     By default Solid Edge keeps symmetric, equal and parallel faces together
     (move one of four equal holes and all four move; move the floor of a
@@ -258,7 +262,8 @@ def face_operation(
 
     When Solid Edge refuses an edit (it shows "cannot be made"), the reply is
     an error and nothing changed: try a smaller step or only_this_face=true;
-    for a bigger hole, cut a new one at the same centre (create_hole).
+    for a bigger hole, cut a new one at the same centre (create_hole), but not
+    after find_holes.
 
     rotate_by_points / rotate_by_edge: the ordered face rotate; axis from
     vertex1_index/vertex2_index, or from edge_index (0-based).
@@ -308,6 +313,7 @@ def face_operation(
                 radius=radius,
                 only_this_face=only_this_face,
                 face_id=face_id,
+                all_equal=all_equal,
             )
         case "make_synchronous":
             return feature_manager.make_synchronous()
