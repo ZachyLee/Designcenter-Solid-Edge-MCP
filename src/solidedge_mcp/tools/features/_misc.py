@@ -190,6 +190,7 @@ def face_operation(
         "resize_cylinder",
         "make_synchronous",
         "find_holes",
+        "repair_body",
         "rotate_by_points",
         "rotate_by_edge",
     ] = "rotate_by_points",
@@ -246,6 +247,11 @@ def face_operation(
     Deleting one of those features fills the hole. Do not call it to change
     hole sizes: it ties equal holes together for good, so one of them can not
     be sized alone any more, and a hole cut over one of them fills others.
+
+    repair_body: repairs the faults that query_body, property check, finds;
+    no other argument. Only faults_left 0 means that the part is sound. When
+    nothing could be repaired the reply is an error and the part is as it was.
+    It can not close a part with a missing face.
 
     By default Solid Edge keeps symmetric, equal and parallel faces together
     (move one of four equal holes and all four move; move the floor of a
@@ -319,6 +325,8 @@ def face_operation(
             return feature_manager.make_synchronous()
         case "find_holes":
             return feature_manager.find_holes()
+        case "repair_body":
+            return feature_manager.repair_body()
         case "rotate_by_points":
             return feature_manager.create_face_rotate_by_points(
                 face_index=face_index,

@@ -6,7 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import sync_edits
+from .. import body_check, sync_edits
 from ..comutil import OWNED_STYLE_PREFIX, com_get, face_style_named
 from ..logging import get_logger
 from ._base import (
@@ -121,6 +121,13 @@ class BRepMixin:
                     face_list.append({"index": i - 1})
 
             return page_result(face_list, total, start, limit)
+        except Exception as e:
+            return error_result(e)
+
+    def check_body(self, tolerance: float = 0.0) -> dict[str, Any]:
+        """Say whether the active part is one sound solid (``tolerance`` in metres)."""
+        try:
+            return body_check.check(self.doc_manager.get_active_document(), tolerance)
         except Exception as e:
             return error_result(e)
 
