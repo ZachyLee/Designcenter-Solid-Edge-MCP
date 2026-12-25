@@ -268,6 +268,17 @@ class TestQueryVariables:
         assert result["matches"] == []
         assert "error" not in result
 
+    def test_an_assembly_says_that_part_sizes_are_not_in_its_list(self, query_mgr):
+        """An agent read an assembly's empty list as "the part has no sizes" (issue 11)."""
+        qm, doc = query_mgr
+        self._variables(doc, {})
+
+        doc.Type = 3  # igAssemblyDocument
+        assert "open the part file" in qm.query_variables("*")["note"]
+
+        doc.Type = 1  # igPartDocument
+        assert "note" not in qm.query_variables("*")
+
     def test_a_broken_query_is_not_an_empty_result(self, query_mgr):
         """If every type raises, that is a failure, not "no matches"."""
         qm, doc = query_mgr

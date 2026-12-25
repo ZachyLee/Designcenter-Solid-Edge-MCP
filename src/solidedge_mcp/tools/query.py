@@ -68,7 +68,9 @@ def manage_variable(
     pattern: str = "*",
     case_insensitive: bool = True,
 ) -> dict[str, Any]:
-    """Manage document variables (Variable Table).
+    """Manage document variables (Variable Table), the named sizes, of the active document.
+
+    An assembly lists only its own: open the part file first to read a part's sizes.
 
     set: name + value in mm for a distance variable (mm2 for an area, mm3 for
     a volume), or degrees for an angular variable (the

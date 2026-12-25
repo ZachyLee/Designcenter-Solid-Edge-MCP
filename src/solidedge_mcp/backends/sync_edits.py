@@ -187,8 +187,11 @@ def _convert(doc: Any, feature: Any) -> None:
         raise ConvertRefused(
             "Solid Edge cannot make this part synchronous, so its faces cannot be moved, turned "
             f"or resized. Solid Edge says: {text.rstrip('. ') or 'no reason given'}. "
-            "The part is unchanged. Add or remove material with a feature "
-            "instead (create_hole, create_extruded_cutout)."
+            "The part is unchanged. It has features, so it can have sizes to change instead: with "
+            "this part open, manage_variable action query lists them. Often only the value tells "
+            "which one it is (the length equals the part's box), so set one, then check the box "
+            "and the face count, and set it back when they are wrong. If no size fits, add or "
+            "remove material with a feature (create_extrude, create_hole, create_extruded_cutout)."
         )
 
 

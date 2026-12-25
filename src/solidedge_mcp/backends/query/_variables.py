@@ -7,12 +7,23 @@ from typing import Any
 from solidedge_mcp.backends.errors import describe_exception, error_result
 
 from ..comutil import com_get
-from ..constants import UnitTypeConstants, VariableNameBy, seVariableTypeConstants
+from ..constants import (
+    DocumentTypeConstants,
+    UnitTypeConstants,
+    VariableNameBy,
+    seVariableTypeConstants,
+)
 from ..logging import get_logger
 from ..value_units import LENGTH_POWER as _LENGTH_POWER
 from ..value_units import units_of as _units_of
 
 _logger = get_logger(__name__)
+
+#: An empty answer for an assembly was read as "the part has no sizes" (issue 11, 25 Dec 2026).
+_ASSEMBLY_NOTE = (
+    "These are the assembly's own variables only. The sizes of a part are not in this list: "
+    "open the part file, then query again."
+)
 
 
 def _is_angle(var: Any) -> bool:
@@ -319,7 +330,10 @@ class VariablesMixin:
                     "pattern": pattern,
                 }
 
-            return {"pattern": pattern, "matches": matches, "count": len(matches)}
+            answer = {"pattern": pattern, "matches": matches, "count": len(matches)}
+            if com_get(doc, "Type") == DocumentTypeConstants.igAssemblyDocument:
+                answer["note"] = _ASSEMBLY_NOTE
+            return answer
         except Exception as e:
             return error_result(e)
 

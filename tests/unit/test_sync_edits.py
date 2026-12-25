@@ -479,8 +479,10 @@ def test_a_part_that_cannot_be_converted_is_refused_with_the_reason_and_left_alo
     doc = _Doc("fan.psm")
     doc.Type = 4
     doc.cannot_convert = "Contour Flange 1 : The feature cannot be created"
-    with pytest.raises(sync_edits.ConvertRefused, match="Contour Flange 1"):
+    with pytest.raises(sync_edits.ConvertRefused, match="Contour Flange 1") as refused:
         edit(doc)
+    # The other way: an adjustable part refuses too, but its sizes can be set (issue 11).
+    assert "manage_variable" in str(refused.value)
     # Setting the mode after a refusal made the body unreadable on Solid Edge 2026.
     assert doc.ModelingMode == 2 and doc.calls == []
 
