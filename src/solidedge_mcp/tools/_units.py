@@ -189,8 +189,10 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "manage_material": _names("density"),  # kg/m3
     "manage_relation": _names("angle"),
     "manage_sheet": _names("views"),
+    "measure": _names("path_a", "path_b"),  # 0-based indexes down the assembly tree
     "manage_variable": _names("value"),  # by the variable's own unit type
     "print_control": _names("scale"),
+    "transform_component": _names("ignore"),  # 0-based component indexes
     "query_body": _names("direction_x", "direction_y", "direction_z"),
     "query_component": _names("path"),  # 0-based indexes down the assembly tree
     "query_edge": _names("param"),
@@ -315,6 +317,7 @@ REPLY_KEYS: dict[str, str] = {
             "center_of_volume",
             "center_x",
             "center_y",
+            "checked_every",
             "clearance",
             "corner1",
             "corner2",

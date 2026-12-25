@@ -26,6 +26,15 @@ def com_get(obj: Any, member: str, default: Any = None) -> Any:
         return default
 
 
+def late_bound(item: Any) -> Any:
+    """A raw dispatch object as a proxy whose members can be read."""
+    with contextlib.suppress(Exception):
+        from win32com.client import dynamic
+
+        return dynamic.Dispatch(item)
+    return item
+
+
 def describe_feature_type(raw: Any) -> dict[str, Any]:
     """A feature's type as both the raw value and a readable name.
 

@@ -19,7 +19,7 @@ from solidedge_mcp.tools._registry import register_tool
 
 
 def measure(
-    type: Literal["distance", "angle"] = "distance",
+    type: Literal["distance", "angle", "gap"] = "distance",
     x1: float = 0.0,
     y1: float = 0.0,
     z1: float = 0.0,
@@ -29,11 +29,21 @@ def measure(
     x3: float = 0.0,
     y3: float = 0.0,
     z3: float = 0.0,
+    path_a: list[int] | None = None,
+    path_b: list[int] | None = None,
+    face_id_a: int = -1,
+    face_id_b: int = -1,
 ) -> dict[str, Any]:
-    """Measure between 3D points (mm). Read-only.
+    """Measure between 3D points (mm), or the closest gap between parts or faces. Read-only.
 
     distance: point1 to point2. angle: degrees at vertex point2 between
     point1 and point3.
+    gap: the closest gap (distance) and the point on each side. In an
+    assembly: path_a and path_b, 0-based indexes down the tree, [2] or [2, 0]
+    for a part inside a subassembly; a whole subassembly works too. Add
+    face_id_a/face_id_b (from query_body) to measure from one face of that
+    part. In a part: face_id_a and face_id_b, no paths. 0 means that they
+    touch or overlap: query_component, property interference, tells which.
     """
     match type:
         case "distance":
@@ -41,6 +51,10 @@ def measure(
         case "angle":
             return query_manager.measure_angle(
                 x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, x3=x3, y3=y3, z3=z3
+            )
+        case "gap":
+            return query_manager.measure_gap(
+                path_a=path_a, path_b=path_b, face_id_a=face_id_a, face_id_b=face_id_b
             )
         case _:
             return {"error": f"Unknown type: {type}"}

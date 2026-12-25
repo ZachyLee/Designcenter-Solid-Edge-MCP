@@ -210,8 +210,9 @@ def annotate_volume(
     warning: str | None = None
     if expect == "report":
         warning = None
-    elif result.get("status") == "unchanged":
-        # The tool itself says it changed nothing (the size asked for is the size it has).
+    elif result.get("status") == "unchanged" or result.get("type") == "find_holes":
+        # The tool itself says it changed nothing (the size asked for is the size it has),
+        # or it only names what is there.
         warning = None
     elif unchanged:
         warning = "The body volume did not change: the feature may have had no effect."

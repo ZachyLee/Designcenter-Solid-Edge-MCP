@@ -5,6 +5,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import gaps
 from .. import placement_undo as _placement_undo
 from ..logging import get_logger
 
@@ -102,6 +103,20 @@ class TransformsMixin:
             return {"status": "moved", "component_index": component_index, "delta": [dx, dy, dz]}
         except Exception as e:
             _logger.error(f"Failed to move component: {e}")
+            return error_result(e)
+
+    def move_until_hit(
+        self, component_index: int, dx: float, dy: float, dz: float, ignore: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Move a component along (dx, dy, dz) in metres, at most that far, until it touches."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return gaps.move_until_hit(doc, component_index, (dx, dy, dz), ignore)
+        except Exception as e:
+            _logger.error(f"Failed to move component until it hits: {e}")
             return error_result(e)
 
     def occurrence_rotate(

@@ -651,6 +651,13 @@ class MiscFeaturesMixin:
         except Exception as e:
             return error_result(e)
 
+    def find_holes(self) -> dict[str, Any]:
+        """Find the holes and hole patterns of the active part, as features in the tree."""
+        try:
+            return sync_edits.find_holes(self.doc_manager.get_active_document())
+        except Exception as e:
+            return error_result(e)
+
     @verifies_collection_growth("Models.*.FaceRotates")
     def create_face_rotate_by_edge(
         self, face_index: int, edge_index: int, angle: float

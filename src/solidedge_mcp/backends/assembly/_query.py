@@ -12,6 +12,7 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import describe_document_type
+from ..comutil import late_bound as _late_bound
 from ..invoke import (
     IN,
     IN_OUT,
@@ -77,15 +78,6 @@ _STATUS_NAMES = {
 
 _REPORT_ENTRY = re.compile(r"^\s*\d+ of \d+\s*$")
 _REPORT_VOLUME = re.compile(r"(\d+(?:\.\d+)?)\s*mm\^3")
-
-
-def _late_bound(item: Any) -> Any:
-    """A raw dispatch object as a proxy whose members can be read."""
-    with contextlib.suppress(Exception):
-        from win32com.client import dynamic
-
-        return dynamic.Dispatch(item)
-    return item
 
 
 def _clash_name(item: Any) -> str:
