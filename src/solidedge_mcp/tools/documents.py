@@ -161,12 +161,27 @@ def activate_document(name_or_index: str | int) -> dict[str, Any]:
     return doc_manager.activate_document(name_or_index=name_or_index)
 
 
-def import_file(file_path: str) -> dict[str, Any]:
-    """Import an external CAD file (STEP, IGES, Parasolid, ...) as a new document."""
+def import_file(
+    file_path: str,
+    open_as: Literal["auto", "part", "sheet_metal", "assembly", "draft"] = "auto",
+) -> dict[str, Any]:
+    """Import a file of another CAD system as a new, unsaved document.
+
+    Proven formats: STEP, IGES, Parasolid (x_t, x_b), JT, ACIS (sat), STL,
+    SolidWorks parts and assemblies, DXF, DWG.
+    open_as: auto takes a SolidWorks or STEP assembly as an assembly, DXF/DWG
+    as a drawing and the rest as a part. Set assembly for an assembly in
+    another format: as a part its parts are merged into one. Set sheet_metal
+    for a part to go on with in sheet metal; it does not add bends by itself.
+    The reply says what came in: document type, solid or not, faces, size_mm,
+    volume_mm3. STL (and some JT) is a mesh: no holes or edges to edit.
+    Keep it with save_document and a file_path (.par, .psm, .asm, .dft); an
+    assembly's part files are written beside the imported file.
+    """
     file_path, err = validate_path(file_path, must_exist=True)
     if err:
         return err
-    return doc_manager.import_file(file_path=file_path)
+    return doc_manager.import_file(file_path=file_path, open_as=open_as)
 
 
 # === Registration ===

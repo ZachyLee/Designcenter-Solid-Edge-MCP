@@ -114,6 +114,7 @@ applied
 arc
 arcs
 as_before
+assembly
 attached_to
 attempted
 auto_balloon
@@ -168,6 +169,7 @@ component2
 component_a
 component_b
 component_checked
+component_count
 component_index
 component_type
 components
@@ -221,6 +223,7 @@ document_name
 document_type
 documents
 documents_count
+draft
 draft_angle
 draft_name
 draft_side
@@ -598,6 +601,7 @@ sketch_lines
 sketch_x_axis
 sketch_y_axis
 solid
+solid_warning
 sound
 source
 source_component

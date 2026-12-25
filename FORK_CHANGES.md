@@ -4,6 +4,33 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-26
+
+### `import_file` works, says what came in, and has `open_as`
+
+It failed on every foreign file. Facts behind the fix, on Solid Edge 2026 with clean files:
+
+- `Documents.Open` answers E_FAIL for STEP, IGES, Parasolid, JT, ACIS, STL, 3MF, DXF, DWG and
+  SolidWorks. `Documents.OpenWithTemplate` with the default template opens all but 3MF and a SolidWorks
+  drawing, which stay an error. Solid Edge's own files still open with `Open`.
+- With a damaged file, or a DXF as a part, `OpenWithTemplate` opens an empty document and raises
+  nothing. As an assembly, a damaged STEP file even gives one placed part, with no body in it. So the
+  tool looks for a body or a drawing; an empty document is closed again and is an error.
+- `open_as`: `auto` (default), `part`, `sheet_metal`, `assembly`, `draft`. `auto` takes DXF/DWG as a
+  drawing, `.sldasm` and a STEP file with `NEXT_ASSEMBLY_USAGE_OCCURRENCE` as an assembly, and the
+  rest as a part. As a part, an assembly is merged into one body without a word, so for the formats
+  that do not say it themselves the reply has a `note`.
+- The reply has `body_count`, `solid`, `face_count`, `size_mm`, `volume_mm3` (only for a solid), or
+  `component_count`, or `drawing_objects`. The size comes from `GetExactRange`: `GetRange` is
+  0.01 mm too big on a STEP import.
+- The part files of an imported assembly are written beside the file and stay after a save. Solid Edge
+  does not write over a file of the same name: it adds `_0`.
+- A JT assembly can be only an index, with its parts in a folder of the same name beside it. Without
+  that folder nothing comes in.
+
+Files: `backends/documents.py`, `backends/constants.py`, `tools/documents.py`. Tests:
+`tests/unit/test_export_misc.py` (`TestImportFile`).
+
 ## 2026-12-25
 
 ### `query_body` property `check`, and `face_operation` type `repair_body`

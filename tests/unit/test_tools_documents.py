@@ -179,7 +179,7 @@ class TestStandaloneDocuments:
     def test_import_file(self, mock_mgr):
         mock_mgr.import_file.return_value = {"status": "ok"}
         result = import_file("test.step")
-        mock_mgr.import_file.assert_called_once_with(file_path="test.step")
+        mock_mgr.import_file.assert_called_once_with(file_path="test.step", open_as="auto")
         assert result == {"status": "ok"}
 
 
