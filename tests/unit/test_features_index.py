@@ -185,3 +185,98 @@ class TestMultipleBodies:
         assert [f["body_index"] for f in listed] == [0, 0, 1]
         # The second body's first feature is flat index 2 but position 1 in it.
         assert manager._get_feature_by_index(2)[0].Name == "B1"
+
+
+IGBODYFEATURE = -1489778563
+
+
+class Tree:
+    """The tree of an imported part. Deleting a hole takes its pattern along, as Solid Edge does."""
+
+    def __init__(self):
+        self.features = [
+            Node(self, "BodyFeature_1", IGBODYFEATURE),
+            Node(self, "Hole_1", 0),
+            Node(self, "Hole_10", 0),
+            Node(self, "Pattern_1", 0, repeats="Hole_1"),
+        ]
+        self.Models = FakeCollection([self])
+
+    @property
+    def Features(self):  # noqa: N802 - COM member name
+        return FakeCollection(self.features)
+
+    @property
+    def names(self):
+        return [node.Name for node in self.features]
+
+
+class Node:
+    def __init__(self, tree, name, kind, repeats=None):
+        self.tree, self.Name, self.Type, self.repeats = tree, name, kind, repeats
+        self.Suppress = False
+
+    def Delete(self):  # noqa: N802 - COM member name
+        self.tree.features = [
+            node for node in self.tree.features if node is not self and node.repeats != self.Name
+        ]
+
+    def Reorder(self, target, before):  # noqa: N802 - COM member name
+        self.tree.moved = (self.Name, target.Name, before)
+
+
+@pytest.fixture
+def imported(monkeypatch):
+    from solidedge_mcp.backends.features import FeatureManager
+    from solidedge_mcp.tools.features import _misc
+
+    tree, doc_manager = Tree(), MagicMock()
+    doc_manager.get_active_document.return_value = tree
+    monkeypatch.setattr(_misc, "feature_manager", FeatureManager(doc_manager, MagicMock()))
+    return tree, _misc.manage_feature
+
+
+class TestManageFeatureByName:
+    """manage_feature took feature_name, ignored it, and deleted index 0: the whole body."""
+
+    def test_delete_takes_the_named_feature_only(self, imported):
+        tree, manage_feature = imported
+        reply = manage_feature(action="delete", feature_name="Hole_10")
+        assert reply == {"status": "deleted", "feature_name": "Hole_10", "index": 2}
+        assert tree.names == ["BodyFeature_1", "Hole_1", "Pattern_1"]
+
+    def test_delete_names_what_went_along(self, imported):
+        tree, manage_feature = imported
+        reply = manage_feature(action="delete", feature_name="Hole_1", index=2)
+        assert reply["feature_name"] == "Hole_1" and reply["also_removed"] == ["Pattern_1"]
+        assert tree.names == ["BodyFeature_1", "Hole_10"]
+
+    @pytest.mark.parametrize("action", ["delete", "suppress", "unsuppress", "reorder", "rename"])
+    @pytest.mark.parametrize("pick", [{"feature_name": "Hole_2"}, {}])
+    def test_an_unknown_or_missing_feature_changes_nothing(self, imported, action, pick):
+        tree, manage_feature = imported
+        names = tree.names
+        reply = manage_feature(action=action, new_name="X", target_index=1, **pick)
+        assert "error" in reply and reply["available_features"] == names
+        assert tree.names == names and not any(node.Suppress for node in tree.features)
+        assert not hasattr(tree, "moved")
+
+    @pytest.mark.parametrize("pick", [{"index": 0}, {"feature_name": "BodyFeature_1"}])
+    def test_an_imported_body_goes_only_when_asked(self, imported, pick):
+        tree, manage_feature = imported
+        assert "delete_body=true" in manage_feature(action="delete", **pick)["error"]
+        assert "BodyFeature_1" in tree.names
+        assert manage_feature(action="delete", delete_body=True, **pick)["status"] == "deleted"
+        assert "BodyFeature_1" not in tree.names
+
+    def test_the_other_actions_take_the_named_feature(self, imported):
+        tree, manage_feature = imported
+        hole = tree.features[2]
+        manage_feature(action="suppress", feature_name="Hole_10")
+        assert [node.Name for node in tree.features if node.Suppress] == ["Hole_10"]
+        manage_feature(action="unsuppress", feature_name="Hole_10")
+        assert hole.Suppress is False
+        manage_feature(action="reorder", feature_name="Hole_10", target_index=1, after=False)
+        assert tree.moved == ("Hole_10", "Hole_1", True)
+        manage_feature(action="rename", feature_name="Hole_10", new_name="Vent")
+        assert tree.names == ["BodyFeature_1", "Hole_1", "Vent", "Pattern_1"]

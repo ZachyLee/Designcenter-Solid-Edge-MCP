@@ -387,20 +387,25 @@ def manage_feature(
     action: Literal[
         "delete", "delete_last", "suppress", "unsuppress", "reorder", "rename", "convert"
     ] = "delete",
-    index: int = 0,
-    target_index: int = 0,
+    index: int = -1,
+    target_index: int = -1,
     after: bool = True,
     new_name: str = "",
     feature_name: str = "",
     target_type: str = "",
+    delete_body: bool = False,
 ) -> dict[str, Any]:
     """Manage entries in the feature tree (delete, suppress, reorder, rename).
 
-    index and target_index are 0-based positions in the feature tree (see
-    list_features). reorder moves 'index' to 'target_index' ('after' places it
-    behind the target). rename uses new_name. convert selects the feature by
-    feature_name and needs target_type: 'cutout' or 'protrusion'.
-    Deleting a feature is destructive and removes its geometry.
+    Pick the feature by feature_name (it wins) or by index, its 0-based
+    position in the feature tree; an unknown one changes nothing and the error
+    lists the names. reorder moves it to 'target_index' ('after' places it
+    behind the target). rename uses new_name. convert needs feature_name and
+    target_type: 'cutout' or 'protrusion'.
+    Deleting a feature is destructive and removes its geometry. also_removed
+    in the reply names features that went with it: a pattern goes with the
+    hole it repeats. An imported body is the whole part: it is deleted only
+    with delete_body=true.
     delete_last deletes the newest feature and refuses to delete the first
     one: it takes back the last edit that made a feature (a hole, a cut, a
     round, a filled hole) without any risk to the body of an imported part.
@@ -409,9 +414,14 @@ def manage_feature(
     that, also one Solid Edge refused), deleting a cut made over an existing
     hole fills the old hole too (Solid Edge 2026).
     """
+    if feature_name and action not in ("delete_last", "convert"):
+        found = feature_manager.named_feature_index(feature_name)
+        if isinstance(found, dict):
+            return found
+        index = found
     match action:
         case "delete":
-            return feature_manager.delete_feature(index=index)
+            return feature_manager.delete_feature(index=index, delete_body=delete_body)
         case "delete_last":
             return feature_manager.delete_last_feature()
         case "suppress":
