@@ -681,3 +681,118 @@ def test_a_face_edit_from_before_find_holes_can_still_be_undone(monkeypatch):
     sync_edits.move_face(doc, 0, 0.01, face_id=7)
     sync_edits.find_holes(doc)
     assert sync_edits.undo(doc)["status"] == "undone"
+
+
+class _PlateDoc(_Doc):
+    """Six cylinders of 5 mm radius. As on Solid Edge 2026 a radiate takes one face, and only the
+    hole that mirrors it (12 for 11) follows."""
+
+    #: Face id -> centre x, hole or shaft, start and end of the arc.
+    SHAPES = {
+        11: (0.1, True, 0.0, 2 * math.pi),
+        12: (-0.1, True, 0.0, 2 * math.pi),
+        13: (0.2, True, 0.0, 2 * math.pi),
+        14: (0.3, True, 0.0, math.pi),  # 14 and 15: one hole made of two halves
+        15: (0.3, True, math.pi, 2 * math.pi),
+        16: (0.4, True, 0.0, math.pi / 2),  # a rounded inside corner
+        17: (0.5, False, 0.0, 2 * math.pi),  # a pin
+    }
+
+    def __init__(self):
+        super().__init__(name="plate.par", ordered=False)
+        self.holes = dict.fromkeys(self.SHAPES, 0.005)
+        self.no_room = None
+        self.model._oleobj_.InvokeTypes.side_effect = self._one
+
+    def _one(self, dispid, lcid, flags, result, types, count, faces, change, *rest):
+        assert count == len(faces) == 1
+        picked = faces[0].ID
+        self.calls.append(picked)
+        if picked == self.no_room:
+            raise sync_edits.EditRefused("no room")
+        self.holes[picked] += change
+        if picked in (11, 12) and not self.rules_off:
+            self.holes[23 - picked] += change
+
+    def _faces(self):
+        faces = super()._faces()
+        for face in faces:
+            if face.ID in self.SHAPES:
+                self._round(face, self.holes[face.ID], *self.SHAPES[face.ID])
+        return faces
+
+    def _round(self, face, radius, x, hole, start, end):
+        side = -1.0 if hole else 1.0
+        face.box = [x, 0.0, 0.0, x, 0.0, 0.0]
+        face.GetParamRange = lambda low, high: ((start, 0.0), (end, 1.0))
+
+        def points(count, at, buffer):
+            u1, v1, u2, v2 = at
+            return at, (
+                *(x + radius * math.cos(u1), radius * math.sin(u1), v1),
+                *(x + radius * math.cos(u2), radius * math.sin(u2), v2),
+            )
+
+        def normals(count, at, buffer):
+            u1, _, u2, _ = at
+            return at, (
+                *(side * math.cos(u1), side * math.sin(u1), 0.0),
+                *(side * math.cos(u2), side * math.sin(u2), 0.0),
+            )
+
+        face.GetPointAtParam, face.GetNormal = points, normals
+
+
+def _sizes(doc):
+    return {each: round(radius * 1000, 6) for each, radius in doc.holes.items()}
+
+
+def test_all_equal_sizes_every_hole_and_no_corner_or_pin_and_one_undo_takes_it_back():
+    doc = _PlateDoc()
+    doc.holes[13] = 0.006  # has the new size already: an undo must leave it
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11, all_equal=True)
+    assert _sizes(doc) == {11: 6, 12: 6, 13: 6, 14: 6, 15: 6, 16: 5, 17: 5}
+    assert doc.calls == [11, 14, 15], "12 followed 11 and is not done twice"
+    assert reply["face_id"] == 11 and reply["old_radius"] == 0.005
+    assert reply["faces_changed"] == 4 and sorted(reply["face_ids_changed"]) == [11, 12, 14, 15]
+    assert reply["equal_faces_not_changed"] == [16, 17] and "warning" not in reply
+    assert sync_edits.undo(doc)["faces_changed"] == 4
+    assert _sizes(doc) == {11: 5, 12: 5, 13: 6, 14: 5, 15: 5, 16: 5, 17: 5}
+    sync_edits.redo(doc)
+    assert _sizes(doc) == {11: 6, 12: 6, 13: 6, 14: 6, 15: 6, 16: 5, 17: 5}
+
+
+def test_without_all_equal_only_the_mirrored_hole_follows():
+    doc = _PlateDoc()
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11)
+    assert reply["faces_changed"] == 2 and reply["equal_faces_not_changed"] == [13, 14, 15, 16, 17]
+    # And after all of them one can still be sized alone.
+    sync_edits.resize_cylinder(doc, 0, 0.006, face_id=13, all_equal=True)
+    sync_edits.resize_cylinder(doc, 0, 0.007, face_id=12, only_this_face=True)
+    assert _sizes(doc) == {11: 6, 12: 7, 13: 6, 14: 6, 15: 6, 16: 5, 17: 5}
+
+
+def test_a_hole_with_no_room_is_named_and_the_others_are_done():
+    doc = _PlateDoc()
+    doc.no_room = 13
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11, all_equal=True)
+    assert "NOT all" in reply["warning"] and "no room" in reply["warning"]
+    assert 13 in reply["equal_faces_not_changed"] and doc.calls == [11, 13, 14, 15]
+    assert sync_edits.undo(doc)["faces_changed"] == 4 and set(doc.holes.values()) == {0.005}
+    # The picked one itself refused: an error, and nothing changed.
+    with pytest.raises(sync_edits.EditRefused):
+        sync_edits.resize_cylinder(doc, 0, 0.006, face_id=13, all_equal=True)
+    assert set(doc.holes.values()) == {0.005}
+
+
+def test_all_equal_stops_in_time_and_says_so(monkeypatch):
+    monkeypatch.setattr(sync_edits, "_MOST_SECONDS", -1.0)
+    reply = sync_edits.resize_cylinder(_PlateDoc(), 0, 0.006, face_id=11, all_equal=True)
+    assert reply["faces_changed"] == 2 and "Call again" in reply["warning"]
+
+
+def test_all_equal_with_only_this_face_is_refused():
+    with pytest.raises(ValueError, match="not both"):
+        sync_edits.resize_cylinder(
+            _PlateDoc(), 0, 0.006, face_id=11, all_equal=True, only_this_face=True
+        )

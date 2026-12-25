@@ -642,12 +642,19 @@ class MiscFeaturesMixin:
             return error_result(e)
 
     def resize_cylinder(
-        self, face_index: int, radius: float, only_this_face: bool = False, face_id: int = -1
+        self,
+        face_index: int,
+        radius: float,
+        only_this_face: bool = False,
+        face_id: int = -1,
+        all_equal: bool = False,
     ) -> dict[str, Any]:
         """Give the round face of a shaft or a hole a new radius (metres)."""
         try:
             doc = self.doc_manager.get_active_document()
-            return sync_edits.resize_cylinder(doc, face_index, radius, only_this_face, face_id)
+            return sync_edits.resize_cylinder(
+                doc, face_index, radius, only_this_face, face_id, all_equal
+            )
         except Exception as e:
             return error_result(e)
 

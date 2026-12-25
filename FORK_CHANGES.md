@@ -6,6 +6,28 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-25
 
+### `face_operation` type `resize_cylinder`: `all_equal` sizes all equal holes in one call
+
+Facts behind it, on Solid Edge 2026 with parts translated from SolidWorks:
+
+- The live rules do not keep equal holes together. They take along only what mirrors the picked
+  face across a base plane of the part: 2 of 16 equal holes on `slide plate`, 1 with the rules off.
+- `SyncRadiate` refuses all 16 faces in one call ("cannot be made"). So with `all_equal=true` the
+  tool goes through the holes one after another and reads every radius back after each one.
+- Equal radius is not enough: the sample frame has dozens of rounded corners of one radius. Only
+  faces that go all the way round count, alone or with others on the same axis, and only holes
+  for a hole (shafts for a shaft). The rest is named in `equal_faces_not_changed`.
+- No feature is made, so one hole can still be sized alone afterwards. One undo takes all back.
+- 16 holes take 16 s, 8 holes in the large frame 20 s. After 300 s no new hole is started and the
+  reply says to call again.
+
+The advice to cut a bigger hole at the same centre is gone from the refusal for found holes. After
+`find_holes` such a cut takes the pattern apart and fills its other holes (16 became 12 and the
+new one). Without `find_holes` it works, so it stays in the refusal for a plain face.
+
+Files: `backends/sync_edits.py`, `backends/features/_misc.py`, `tools/features/_misc.py`. Tests:
+`tests/unit/test_sync_edits.py`, `tests/unit/test_tools_features.py`.
+
 ### `face_operation` type `find_holes`, and sizing the holes it found
 
 `Holes.RecognizeAndCreateHoleGroups` and `Patterns.RecognizeAndCreatePatterns` find the holes

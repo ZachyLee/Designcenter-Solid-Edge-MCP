@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import time
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -114,6 +115,8 @@ class ConvertRefused(RuntimeError):
 
 #: Two radii closer than this (metres) are the same radius.
 _SAME_RADIUS = 1e-9
+#: No new hole is started after this long: the app gives one call 600 s.
+_MOST_SECONDS = 300.0
 
 NOTHING_TO_UNDO = (
     "Nothing to undo on this part. Only face moves, turns and cylinder resizes made through this "
@@ -129,7 +132,7 @@ _Boxes = dict[Any, tuple[float, ...]] | None
 # count before the edit, then what to run again.
 #   ("move", face_id, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
-#   ("radiate", face_id, radius_change, only_this_face)
+#   ("radiate", face_ids, old_radius, new_radius, only_this_face)
 _Entry = tuple[Any, ...]
 _undo: list[_Entry] = []
 _redo: list[_Entry] = []
@@ -545,6 +548,16 @@ def resize_round(doc: Any, face_index: int, radius: float, face_id: int = -1) ->
     }
 
 
+def _arc(face: Any) -> tuple[float, list[float], list[float]]:
+    """How far a cylinder goes round (radians), two points on it, and the normals there."""
+    low_u, low_v, high_u, high_v = _flat(face.GetParamRange([0.0] * 2, [0.0] * 2))[:4]
+    # u runs round the cylinder, v along it. Two points at the same v, a quarter of u apart.
+    params = [low_u, (low_v + high_v) / 2, low_u + (high_u - low_u) / 4, (low_v + high_v) / 2]
+    points = _flat(face.GetPointAtParam(2, params, [0.0] * 6)[-1])
+    normals = _flat(face.GetNormal(2, params, [0.0] * 6)[-1])
+    return high_u - low_u, points, normals
+
+
 def _measured_radius(face: Any) -> float | None:
     """The radius of a cylinder from two points on it.
 
@@ -552,11 +565,7 @@ def _measured_radius(face: Any) -> float | None:
     (E_FAIL, 25 Dec 2026), while the surface itself still answered.
     """
     try:
-        low_u, low_v, high_u, high_v = _flat(face.GetParamRange([0.0] * 2, [0.0] * 2))[:4]
-        # u runs round the cylinder, v along it. Two points at the same v, a quarter of u apart.
-        params = [low_u, (low_v + high_v) / 2, low_u + (high_u - low_u) / 4, (low_v + high_v) / 2]
-        points = _flat(face.GetPointAtParam(2, params, [0.0] * 6)[-1])
-        normals = _flat(face.GetNormal(2, params, [0.0] * 6)[-1])
+        _, points, normals = _arc(face)
         return math.dist(points[:3], points[3:]) / math.dist(normals[:3], normals[3:])
     except Exception:
         return None
@@ -650,10 +659,11 @@ def _change_radius(doc: Any, face: Any, change: float, only_this_face: bool) -> 
     if only_this_face and equal:
         raise EditRefused(
             "Nothing was changed. This is a hole feature and other round faces have the same "
-            "size. Holes from find_holes cannot be sized one at a time: Solid Edge changes the "
-            "label and not the shape. Leave only_this_face false: holes from find_holes then go "
-            "together, holes made one by one do not. For one bigger hole among found ones, cut "
-            "a new one at the same centre (create_hole)."
+            "size. Holes from find_holes are tied together: one of them cannot be sized alone any "
+            "more, and a new hole cut over one of them fills others of its pattern. Leave "
+            "only_this_face false to size all of them, or say that one alone cannot be done here. "
+            "If find_holes is not saved yet: close the part without saving, open it again and "
+            "size the one hole without find_holes."
         )
     _watched(lambda: setattr(data, "HoleDiameter", (old + change) * 2))
 
@@ -692,14 +702,18 @@ def _radiate(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
 
 
 def _resize(
-    doc: Any, face_index: int, face_id: int, change: float, only_this_face: bool
-) -> dict[str, Any]:
-    """Change a radius, read every radius back, and follow the faces that got a new id."""
-    # Looked up here: making the body synchronous can stale the face.
-    face = _face(_model(doc), face_index, face_id)
-    picked, before = com_get(face, "ID"), _round_faces(doc)
-    old = before[picked].radius
-    _change_radius(doc, face, change, only_this_face)
+    doc: Any,
+    face_id: Any,
+    change: float,
+    only_this_face: bool,
+    before: dict[Any, _RoundFace],
+) -> tuple[dict[str, Any], dict[Any, _RoundFace]]:
+    """Change a radius, read every radius back, and follow the faces that got a new id.
+
+    ``before`` is what _round_faces says now. Returns the reply and what it says afterwards.
+    """
+    old = before[face_id].radius
+    _change_radius(doc, _face(_model(doc), 0, face_id), change, only_this_face)
     after = _round_faces(doc)
     renamed = _new_ids(before, after, change)
     now = {each: renamed.get(each, each) for each in before}
@@ -708,7 +722,7 @@ def _resize(
         for each, was in before.items()
         if now[each] in after and abs(after[now[each]].radius - was.radius) > _SAME_RADIUS
     ]
-    new = after[now[picked]].radius if now[picked] in after else None
+    new = after[now[face_id]].radius if now[face_id] in after else None
     if new is None or abs(new - old - change) > 1e-6:
         raise RuntimeError(
             "Solid Edge did not give the face the new radius "
@@ -720,14 +734,20 @@ def _resize(
                 else "No round face changed."
             )
         )
-    # Every edit on record follows its face to the new id.
+
+    def follow(ids: Any) -> Any:
+        """Every edit on record follows its face to the new id."""
+        if isinstance(ids, tuple):
+            return tuple(renamed.get(each, each) for each in ids)
+        return renamed.get(ids, ids)
+
     for entries in (_undo, _redo):
         entries[:] = [
-            (*each[:4], renamed.get(each[4], each[4]), *each[5:]) if each[0] == _key(doc) else each
+            (*each[:4], follow(each[4]), *each[5:]) if each[0] == _key(doc) else each
             for each in entries
         ]
     reply: dict[str, Any] = {
-        "face_id": now[picked],
+        "face_id": now[face_id],
         "radius": new,
         "faces_changed": len(changed),
         "face_ids_changed": changed,
@@ -739,31 +759,158 @@ def _resize(
     ]
     if left and not only_this_face:
         reply["equal_faces_not_changed"] = left[:_MOST_IDS_LISTED]
-    return reply
+    return reply, after
+
+
+def _resize_each(
+    doc: Any, face_ids: list[Any], radius: float, only_this_face: bool
+) -> tuple[dict[str, Any], tuple[Any, ...]]:
+    """Give each face the radius, one after another; one that has it already is left alone.
+
+    SyncRadiate refuses several holes in one call (16 of 16 on a plate, 25 Dec 2026).
+    Returns the reply for all of them and the ids of the faces it was called on.
+    """
+    faces = _round_faces(doc)
+    sized: list[Any] = []
+    changed: list[Any] = []
+    reply: dict[str, Any] = {}
+    first_id, warning = None, ""
+    stop = time.monotonic() + _MOST_SECONDS
+    for each in face_ids:
+        # Gone or done: it followed an earlier one.
+        if each not in faces or abs(faces[each].radius - radius) <= _SAME_RADIUS:
+            continue
+        if sized and time.monotonic() > stop:
+            warning = "It took too long to do all in one call. Call again with one that is left."
+            break
+        try:
+            reply, faces = _resize(doc, each, radius - faces[each].radius, only_this_face, faces)
+        except Exception as e:
+            if not sized:
+                raise
+            warning = str(e)
+            # One hole with no room for the new size says nothing about the next.
+            if isinstance(e, EditRefused):
+                continue
+            break
+        first_id = reply["face_id"] if first_id is None else first_id
+        sized.append(reply["face_id"])
+        changed += reply["face_ids_changed"]
+    if not sized:
+        return {"face_id": face_ids[0], "radius": radius, "faces_changed": 0}, ()
+    reply = {
+        **reply,
+        "face_id": first_id,
+        "faces_changed": len(changed),
+        "face_ids_changed": changed,
+    }
+    if warning:
+        reply["warning"] = f"NOT all of them have the new size. {warning}"
+    return reply, tuple(sized)
+
+
+class _Bore(NamedTuple):
+    span: float
+    hole: bool
+    centre: Vector
+    axis: Vector
+
+
+def _cross(a: Any, b: Any) -> Vector:
+    return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+
+
+def _bore(face: Any, radius: float) -> _Bore | None:
+    """How far round a face goes, whether it is a hole or a shaft, and its axis."""
+    try:
+        span, points, normals = _arc(face)
+        apart = [points[k] - points[k + 3] for k in range(3)]
+        # Normals point out of the solid: to the axis in a hole, away from it on a shaft.
+        hole = sum(apart[k] * (normals[k] - normals[k + 3]) for k in range(3)) < 0
+        out = radius if hole else -radius
+        x, y, z = (points[k] + out * normals[k] for k in range(3))
+        turn = _cross(normals[:3], normals[3:])
+        length = math.hypot(*turn)
+        return _Bore(span, hole, (x, y, z), (turn[0] / length, turn[1] / length, turn[2] / length))
+    except Exception:
+        return None
+
+
+def _equal_holes(doc: Any, face_id: Any) -> list[Any]:
+    """Ids of the holes (or shafts) of the same size as the picked one, that one included.
+
+    Only faces that go all the way round, alone or together with others on the same axis: a
+    rounded corner and the end of a slot can have the same radius.
+    shortcut: two slot ends on one axis (a slot through two walls) read as a hole, look at the
+    faces along the axis too when that comes up.
+    """
+    model, faces = _model(doc), _round_faces(doc)
+    radius = faces[face_id].radius
+    bores = {
+        each: bore
+        for each, face in faces.items()
+        if abs(face.radius - radius) <= _SAME_RADIUS
+        and (bore := _bore(_face(model, 0, each), radius)) is not None
+    }
+    if face_id not in bores:
+        return [face_id]
+
+    def same_axis(a: _Bore, b: _Bore) -> bool:
+        between = [p - q for p, q in zip(a.centre, b.centre, strict=True)]
+        return (
+            math.hypot(*_cross(a.axis, b.axis)) < 1e-6
+            and math.hypot(*_cross(between, a.axis)) < 1e-6
+        )
+
+    alike = {each: bore for each, bore in bores.items() if bore.hole == bores[face_id].hole}
+    return [
+        each
+        for each, bore in alike.items()
+        if each == face_id
+        or sum(b.span for b in alike.values() if same_axis(bore, b)) > 2 * math.pi - 1e-3
+    ]
 
 
 def resize_cylinder(
-    doc: Any, face_index: int, radius: float, only_this_face: bool = False, face_id: int = -1
+    doc: Any,
+    face_index: int,
+    radius: float,
+    only_this_face: bool = False,
+    face_id: int = -1,
+    all_equal: bool = False,
 ) -> dict[str, Any]:
-    """Give the round face of a shaft or a hole a new radius. Leaves no feature in the tree."""
+    """Give the round face of a shaft or a hole a new radius. Leaves no feature in the tree.
+
+    ``all_equal``: every other hole of the same size too. The live rules take along only the
+    faces that mirror the picked one across a base plane of the part (2 of 16 equal holes on
+    a plate, 25 Dec 2026), so the others are done one after another.
+    """
     if radius <= 0:
         raise ValueError("The radius must be more than zero.")
+    if all_equal and only_this_face:
+        raise ValueError("Give all_equal or only_this_face, not both.")
     face = _face(_model(doc), face_index, face_id)
-    kept_id = com_get(face, "ID")
     old = _radius(face)
     if old is None:
         raise ValueError(
             "That face is not round, so it has no radius to change. "
             "Pick the round face of the shaft or hole (query_body lists the faces)."
         )
-    change = radius - old
-    if abs(change) < _SAME_RADIUS:
-        return {"status": "unchanged", "type": "resize_cylinder", "face_id": kept_id, "radius": old}
+    if abs(radius - old) < _SAME_RADIUS:
+        return {
+            "status": "unchanged",
+            "type": "resize_cylinder",
+            "face_id": com_get(face, "ID"),
+            "radius": old,
+        }
     state = _state(doc)
     made = ensure_synchronous(doc)
-    done = _resize(doc, face_index, face_id, change, only_this_face)
-    if kept_id is not None:
-        _remember(doc, state, ("radiate", done["face_id"], change, only_this_face))
+    # Looked up again: making the body synchronous can stale the face.
+    picked = com_get(_face(_model(doc), face_index, face_id), "ID")
+    # The picked one first: when Solid Edge refuses that one, nothing has changed.
+    others = [each for each in _equal_holes(doc, picked) if each != picked] if all_equal else []
+    done, sized = _resize_each(doc, [picked, *others], radius, only_this_face)
+    _remember(doc, state, ("radiate", sized, old, radius, only_this_face))
     return {
         "status": "resized",
         "type": "resize_cylinder",
@@ -877,8 +1024,9 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
             **_followers(before, doc),
         }
     if kind == "radiate":
-        _, _, change, only = entry
-        return {"type": "resize_cylinder", **_resize(doc, 0, face_id, sign * change, only)}
+        _, _, old, new, only = entry
+        done, _ = _resize_each(doc, list(face_id), new if sign > 0 else old, only)
+        return {"type": "resize_cylinder", **done}
     _, _, point1, point2, angle, only = entry
     _, before = _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
     return {
