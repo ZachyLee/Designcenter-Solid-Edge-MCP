@@ -27,6 +27,7 @@ new one). Without `find_holes` it works, so it stays in the refusal for a plain 
 
 Files: `backends/sync_edits.py`, `backends/features/_misc.py`, `tools/features/_misc.py`. Tests:
 `tests/unit/test_sync_edits.py`, `tests/unit/test_tools_features.py`.
+
 ### `manage_feature`: `feature_name` picks the feature
 
 `delete`, `suppress`, `unsuppress`, `reorder` and `rename` took a `feature_name` and did not read
