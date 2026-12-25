@@ -119,8 +119,8 @@ _SAME_RADIUS = 1e-9
 _MOST_SECONDS = 300.0
 
 NOTHING_TO_UNDO = (
-    "Nothing to undo on this part. Only face moves, turns and cylinder resizes made through this "
-    "server since the part was opened can be undone here; an edit that made a "
+    "Nothing to undo on this part. Only face moves, turns, cylinder resizes and repairs made "
+    "through this server since the part was opened can be undone here; an edit that made a "
     "feature (a hole, a round, a cut, a deleted hole) is undone by deleting that feature."
 )
 NOTHING_TO_REDO = "Nothing to redo on this part."
@@ -743,7 +743,9 @@ def _resize(
 
     for entries in (_undo, _redo):
         entries[:] = [
-            (*each[:4], follow(each[4]), *each[5:]) if each[0] == _key(doc) else each
+            (*each[:4], follow(each[4]), *each[5:])
+            if each[0] == _key(doc) and each[3] != "repair"
+            else each
             for each in entries
         ]
     reply: dict[str, Any] = {
@@ -1010,6 +1012,13 @@ def find_holes(doc: Any) -> dict[str, Any]:
 def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
     """Run a recorded edit forwards (sign 1) or backwards (sign -1)."""
     kind, face_id = entry[0], entry[1]
+    if kind == "repair":
+        from . import body_check  # imported here: it imports this module
+
+        if sign > 0:
+            return {"type": "repair_body", **body_check.again(doc)}
+        body_check.take_back(doc, *face_id)
+        return {"type": "repair_body"}
 
     def face() -> Any:
         return _face(_model(doc), 0, face_id)
@@ -1062,6 +1071,17 @@ def _step(
             target.append(source.pop(at))
             return {"status": status, **done, **(_as_before(entry[2], doc) if sign < 0 else {})}
     raise LookupError
+
+
+def repair_body(doc: Any) -> dict[str, Any]:
+    """Repair the faults of the body; the record keeps its undo in order with the face edits."""
+    from . import body_check  # imported here: it imports this module
+
+    state = _state(doc)
+    reply, undo_with = body_check.repair(doc)
+    if undo_with:
+        _remember(doc, state, ("repair", undo_with))
+    return {"type": "repair_body", **reply}
 
 
 def has_record(doc: Any) -> bool:

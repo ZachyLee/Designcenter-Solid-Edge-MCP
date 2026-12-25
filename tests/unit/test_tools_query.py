@@ -551,6 +551,7 @@ class TestQueryBody:
             ("faces", "get_body_faces"),
             ("edges", "get_body_edges"),
             ("spatial_context", "get_spatial_context"),
+            ("check", "check_body"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):

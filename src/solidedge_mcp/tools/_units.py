@@ -359,6 +359,8 @@ REPLY_KEYS: dict[str, str] = {
             "origin_tolerance",
             "origin_x",
             "origin_y",
+            "new_diameter",
+            "old_diameter",
             "old_radius",
             "outer_diameter",
             "pitch",

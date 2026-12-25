@@ -564,7 +564,7 @@ class MiscFeaturesMixin:
         except Exception as e:
             return error_result(e)
 
-    # The five below work on a body without history (an imported part); see
+    # The six below work on a body without history (an imported part); see
     # ``backends/sync_edits.py`` for what was verified on Solid Edge 2026.
 
     def make_synchronous(self) -> dict[str, Any]:
@@ -655,6 +655,13 @@ class MiscFeaturesMixin:
             return sync_edits.resize_cylinder(
                 doc, face_index, radius, only_this_face, face_id, all_equal
             )
+        except Exception as e:
+            return error_result(e)
+
+    def repair_body(self) -> dict[str, Any]:
+        """Repair the faults of the active part's body."""
+        try:
+            return sync_edits.repair_body(self.doc_manager.get_active_document())
         except Exception as e:
             return error_result(e)
 
