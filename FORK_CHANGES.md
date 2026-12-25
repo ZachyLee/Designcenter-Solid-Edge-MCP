@@ -22,7 +22,9 @@ of `fixed plate` damaged on purpose (a changed number or a face taken out of the
 - So `repair_body` checks again. With no fault less than before it takes everything back and
   answers an error; `faults_left` is 0 only when the part is sound. A sound part is not touched.
 - `undo_redo` takes a repair back in order with the face edits. After a save Solid Edge cannot:
-  the reply then says so and names a copy from before the repair (in the temp folder).
+  the reply then says so and names a copy from before the repair. It sits beside
+  the part, or in the temp folder when the part was never saved; a failed repair deletes it.
+- A resize after a repair, and a part that is no longer a solid after it, are handled and tested.
 - Thin faces and short edges are listed apart. Sound parts of the sample have them (0.07 mm), and
   the repair leaves them.
 - The fault codes are documented nowhere; three are put into words, the others are given as they are.

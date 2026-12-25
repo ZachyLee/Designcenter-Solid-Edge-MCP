@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from solidedge_mcp.backends import body_check, sync_edits
+from solidedge_mcp.backends.volume_report import annotate_volume
 
 FACE, EDGE, VERTEX = 167551075, 167551093, 167551101
 WRONG_MODE = 0x807B0051
@@ -118,6 +119,8 @@ class _Doc:
 
     def SaveCopyAs(self, path):  # noqa: N802 - COM member name
         self.copies.append(path)
+        with open(path, "w") as file:
+            file.write("copy")
 
 
 def _off_edge():
@@ -176,7 +179,7 @@ def test_surfaces_without_a_solid_are_not_sound_though_solid_edge_finds_no_fault
     doc = _Doc(solid=False, faces=faces)
     reply = body_check.check(doc)
     assert reply["sound"] is False and "not a solid" in reply["note"]
-    assert reply["bodies"][0]["faces_around_gaps"] == [3]
+    assert reply["bodies"][0]["faces_around_gaps"] == {"count": 1, "face_ids": [3]}
     with pytest.raises(ValueError, match="cannot close"):
         sync_edits.repair_body(doc)
     assert doc.healed == 0 and not sync_edits.has_record(doc)
@@ -245,3 +248,100 @@ def test_an_undo_that_did_nothing_is_an_error_that_names_the_copy_and_can_be_tri
         sync_edits.undo(doc)
     assert copy in str(raised.value) and doc.volume == 99.0
     assert sync_edits.has_record(doc)
+
+
+def test_a_resize_after_a_repair_is_recorded_and_both_can_be_undone(monkeypatch):
+    doc = _Doc([_off_edge()])
+    sync_edits.repair_body(doc)
+    before = {4: SimpleNamespace(radius=0.005)}
+    monkeypatch.setattr(sync_edits, "_change_radius", lambda *args: None)
+    monkeypatch.setattr(sync_edits, "_face", lambda *args: None)
+    monkeypatch.setattr(sync_edits, "_round_faces", lambda doc: {7: SimpleNamespace(radius=0.006)})
+    monkeypatch.setattr(sync_edits, "_new_ids", lambda *args: {4: 7})
+    assert sync_edits._resize(doc, 4, 0.001, False, before)[0]["face_id"] == 7
+    assert sync_edits.undo(doc)["status"] == "undone" and doc.volume == 100.0
+
+
+def test_a_repair_that_loses_the_solid_is_no_success(monkeypatch):
+    doc = _Doc([_off_edge()])
+    heal = doc._heal
+
+    def lose(*flags):
+        heal(*flags)
+        doc.model.Body.IsSolid = False
+
+    doc.model.HealAndOptimizeBodyEx = lose
+    undo = doc.Undo
+    doc.Undo = lambda: (undo(), setattr(doc.model.Body, "IsSolid", True))
+    with pytest.raises(RuntimeError, match="no longer a solid"):
+        sync_edits.repair_body(doc)
+    assert doc.volume == 100.0 and not sync_edits.has_record(doc)
+
+
+def test_a_model_that_is_not_a_solid_is_refused_though_it_has_no_faults():
+    doc = _Doc()
+    doc.model.Body.IsSolid = False
+    with pytest.raises(ValueError, match="cannot close"):
+        sync_edits.repair_body(doc)
+
+
+def test_the_copy_is_beside_the_part_and_goes_when_the_repair_failed(tmp_path):
+    doc = _Doc([_off_edge()])
+    doc.FullName = str(tmp_path / "plate.par")
+    sync_edits.repair_body(doc)
+    kept = list(tmp_path.glob("plate before repair *.par"))
+    assert len(kept) == 1
+    failing = _Doc([_off_edge()], left=1)
+    failing.FullName = doc.FullName
+    with pytest.raises(RuntimeError):
+        sync_edits.repair_body(failing)
+    assert list(tmp_path.glob("plate before repair *.par")) == kept
+
+
+def test_redo_of_a_partial_repair_says_that_faults_are_left():
+    doc = _Doc([_off_edge(), _off_edge()], left=1)
+    sync_edits.repair_body(doc)
+    sync_edits.undo(doc)
+    reply = sync_edits.redo(doc)
+    assert reply["faults_left"] == 1 and "NOT sound" in reply["note"]
+
+
+def test_a_heal_that_breaks_off_and_cannot_be_taken_back_says_so(monkeypatch):
+    doc = _Doc([_off_corner()], first_pass=[_off_edge()])
+    heal = doc._heal
+
+    def break_off(*flags):
+        if doc.healed:
+            doc.history.clear()
+            raise RuntimeError(1)
+        heal(*flags)
+
+    doc.model.HealAndOptimizeBodyEx = break_off
+    with pytest.raises(RuntimeError, match="NOT undone"):
+        sync_edits.repair_body(doc)
+    assert doc.copies and body_check.os.path.exists(doc.copies[0])
+
+
+def test_undo_goes_back_as_far_as_every_body_can_need():
+    doc = _Doc([_off_edge()])
+    body = body_check._state(doc)[0]
+    doc.history = [(100.0, [_off_edge()])] + [(50.0, [])] * 7
+    doc.volume, doc.faults = 99.0, []
+    doc._volume()
+    doc.Models = _List([doc.model, doc.model])
+    body_check.take_back(doc, [body, body], "copy")
+    assert doc.volume == 100.0
+
+
+def test_check_admits_surfaces_beside_the_solid_and_does_not_walk_a_huge_skin():
+    doc = _Doc()
+    doc.Constructions = _List([doc.model])
+    assert body_check.check(doc)["surfaces_not_checked"] == 1
+    skin = _Doc(solid=False, faces=[_Entity(FACE, each) for each in range(1001)])
+    gaps = body_check.check(skin)["bodies"][0]["faces_around_gaps"]
+    assert "1001 faces" in gaps["note"] and "face_ids" not in gaps
+
+
+def test_a_repair_that_keeps_the_volume_gets_no_volume_warning():
+    reply = annotate_volume({"status": "repaired", "type": "repair_body"}, 1.0, 1.0, "change")
+    assert "volume_warning" not in reply

@@ -613,6 +613,8 @@ superfix
 suppressed
 surface_finish_symbols
 surface_index
+surfaces_not_checked
+surfaces_note
 sweep_angle
 symbols
 symmetric

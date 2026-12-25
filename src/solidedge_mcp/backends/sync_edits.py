@@ -744,7 +744,9 @@ def _resize(
 
     for entries in (_undo, _redo):
         entries[:] = [
-            (*each[:4], follow(each[4]), *each[5:]) if each[0] == _key(doc) else each
+            (*each[:4], follow(each[4]), *each[5:])
+            if each[0] == _key(doc) and each[3] != "repair"
+            else each
             for each in entries
         ]
     reply: dict[str, Any] = {
@@ -1013,9 +1015,8 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
     kind, face_id = entry[0], entry[1]
     if kind == "repair":
         if sign > 0:
-            body_check.run(doc)
-        else:
-            body_check.take_back(doc, *face_id)
+            return {"type": "repair_body", **body_check.again(doc)}
+        body_check.take_back(doc, *face_id)
         return {"type": "repair_body"}
 
     def face() -> Any:

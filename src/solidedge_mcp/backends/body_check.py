@@ -64,11 +64,15 @@ _WRONG_MODE = 0x807B0051
 _SYNCHRONOUS = 1
 _ORDERED = 2
 _MOST_PASSES = 3
-#: Every pass is an undo step, and so can the mode switches made here be: up to 2 were seen.
-_MOST_UNDOS = _MOST_PASSES + 3
+#: Undo steps besides the heals: the mode switches made here can be steps too (up to 2 seen).
+_MORE_UNDOS = 3
+#: Looking for gaps asks for every edge of every face: not on a body with more faces than this.
+_MOST_FACES_WALKED = 1000
+_NOT_SOUND = "The part is NOT sound yet: faults are left. "
 
-#: Per body: the volume, the number of faces, and the faults (code and what they are between).
-_State = list[tuple[float, int, list[tuple[Any, ...]]]]
+#: Per body: the volume, the number of faces, whether it is a solid, and the faults (code and
+#: what they are between).
+_State = list[tuple[float, int, bool, list[tuple[Any, ...]]]]
 
 
 def _models(doc: Any) -> list[Any]:
@@ -120,13 +124,17 @@ def _faults(model: Any) -> list[dict[str, Any]]:
     return faults
 
 
-def _open_face_ids(body: Any) -> list[int]:
+def _open_faces(body: Any) -> dict[str, Any]:
     """The faces with an edge that no other face shares: they surround a gap in the skin."""
+    faces = body.Faces(FaceQueryConstants.igQueryAll)
+    if faces.Count > _MOST_FACES_WALKED:
+        return {"note": f"Not looked for: the body has {faces.Count} faces, too many to walk."}
     owners: dict[int, list[int]] = {}
-    for face in _items(body.Faces(FaceQueryConstants.igQueryAll)):
+    for face in _items(faces):
         for edge in _items(face.Edges):
             owners.setdefault(edge.ID, []).append(face.ID)
-    return sorted({ids[0] for ids in owners.values() if len(ids) == 1})
+    ids = sorted({each[0] for each in owners.values() if len(each) == 1})
+    return {"count": len(ids), "face_ids": ids[:_MOST_ITEMS]}
 
 
 def _small(model: Any, name: str, size: float, id_key: str, size_key: str) -> dict[str, Any]:
@@ -156,7 +164,7 @@ def check(doc: Any, tolerance: float = 0.0) -> dict[str, Any]:
             "short_edges": _small(model, "GetShorterEdgesOfBody", size, "edge_id", "length"),
         }
         if not solid:
-            found["faces_around_gaps"] = _open_face_ids(model.Body)
+            found["faces_around_gaps"] = _open_faces(model.Body)
         bodies.append(found)
     sound = all(body["sound"] for body in bodies)
     reply = {"status": "checked", "sound": sound, "tolerance": size, "bodies": bodies}
@@ -171,6 +179,13 @@ def check(doc: Any, tolerance: float = 0.0) -> dict[str, Any]:
             "Solid Edge can stop at the first fault of a face, so there can be more. "
             "face_operation, type repair_body, tries to repair it and can be undone."
         )
+    surfaces = int(com_get(com_get(doc, "Constructions"), "Count", 0) or 0)
+    if surfaces and com_get(com_get(doc, "Models"), "Count", 0):
+        reply["surfaces_not_checked"] = surfaces
+        reply["surfaces_note"] = (
+            "The part also has surface bodies beside the solid, and they were not checked. In an "
+            "import they can be a body that did not come in whole: say so."
+        )
     return reply
 
 
@@ -180,6 +195,7 @@ def _state(doc: Any) -> _State:
         (
             model.Body.Volume,
             model.Body.Faces(FaceQueryConstants.igQueryAll).Count,
+            bool(model.Body.IsSolid),
             [(fault["code"], *fault["between"]) for fault in _faults(model)],
         )
         for model in _models(doc)
@@ -187,7 +203,12 @@ def _state(doc: Any) -> _State:
 
 
 def _count(state: _State) -> int:
-    return sum(len(faults) for _, _, faults in state)
+    return sum(len(faults) for *_, faults in state)
+
+
+def _solid(state: _State) -> bool:
+    """Solid Edge names no faults in a body that is not a solid, so no faults says nothing."""
+    return all(solid for _, _, solid, _ in state)
 
 
 def _same(one: _State, other: _State) -> bool:
@@ -230,8 +251,8 @@ def take_back(doc: Any, before: _State, copy: str) -> None:
     for each in (_ORDERED, _SYNCHRONOUS):
         with contextlib.suppress(Exception):
             doc.ModelingMode = each
-    steps = 0
-    while not _same(_state(doc), before) and steps < _MOST_UNDOS:
+    steps, most = 0, _MOST_PASSES * len(before) + _MORE_UNDOS
+    while not _same(_state(doc), before) and steps < most:
         doc.Undo()
         steps += 1
     back = _same(_state(doc), before)
@@ -249,24 +270,43 @@ def take_back(doc: Any, before: _State, copy: str) -> None:
 
 
 def _copy(doc: Any) -> str:
+    """Save the part beside itself, so that whoever deletes its folder deletes the copy too."""
     sheet = com_get(doc, "Type") == DocumentTypeConstants.igSheetMetalDocument
-    # shortcut: these copies are never deleted here, clean the folder when it grows too big.
-    folder = os.path.join(tempfile.gettempdir(), "solidedge-mcp-before-repair")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"{uuid.uuid4().hex}{'.psm' if sheet else '.par'}")
+    folder, name = os.path.split(str(com_get(doc, "FullName", "") or ""))
+    if not os.path.isdir(folder):  # never saved
+        # shortcut: a copy in the temp folder is never deleted here.
+        folder = os.path.join(tempfile.gettempdir(), "solidedge-mcp-before-repair")
+        os.makedirs(folder, exist_ok=True)
+    stem = f"{os.path.splitext(name)[0]} before repair {uuid.uuid4().hex[:8]}"
+    path = os.path.join(folder, f"{stem}{'.psm' if sheet else '.par'}")
     doc.SaveCopyAs(path)
     return path
 
 
+def _drop(copy: str) -> None:
+    """The part is as it was, so its copy has no use."""
+    with contextlib.suppress(OSError):
+        os.remove(copy)
+
+
+def again(doc: Any) -> dict[str, Any]:
+    """Redo: repair once more, and say what is left this time."""
+    run(doc)
+    state = _state(doc)
+    left = _count(state)
+    if left or not _solid(state):
+        return {"faults_left": left, "note": _NOT_SOUND + "Check it with query_body."}
+    return {"faults_left": 0}
+
+
 def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
     """Repair the faults. Returns the reply and, when something changed, what undo needs."""
-    if not com_get(com_get(doc, "Models"), "Count", 0):
-        _models(doc)
+    before = _state(doc)
+    if not com_get(com_get(doc, "Models"), "Count", 0) or not _solid(before):
         raise ValueError(
             "This part is not a solid but a skin of surfaces, and repair_body cannot close it. "
             "query_body, property check, names the faces around the gaps. Nothing was changed."
         )
-    before = _state(doc)
     faults = _count(before)
     if not faults:
         return {
@@ -278,16 +318,19 @@ def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
     copy = _copy(doc)
     try:
         run(doc)
-        left = _count(_state(doc))
+        after = _state(doc)
     except Exception:
-        with contextlib.suppress(Exception):
-            take_back(doc, before, copy)
+        take_back(doc, before, copy)  # its own error matters more: the part is changed then
+        _drop(copy)
         raise
-    if left >= faults:
-        if not _same(_state(doc), before):
+    left, solid = _count(after), _solid(after)
+    if left >= faults or not solid:
+        if not _same(after, before):
             take_back(doc, before, copy)
+        _drop(copy)
+        found = f"{left} faults are left" if solid else "it was no longer a solid"
         raise RuntimeError(
-            f"Solid Edge could not repair this part: {left} faults are left (it had {faults}). The "
+            f"Solid Edge could not repair this part: {found} (it had {faults} faults). The "
             "part is as it was. query_body, property check, says where they are: ask for a new "
             "export, or remove the faulty faces and model that place again."
         )
@@ -302,5 +345,5 @@ def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
         ),
     }
     if left:
-        reply["note"] = "The part is NOT sound yet: faults are left. " + reply["note"]
+        reply["note"] = _NOT_SOUND + reply["note"]
     return reply, (before, copy)
