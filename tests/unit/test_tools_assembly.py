@@ -217,6 +217,7 @@ class TestTransformComponent:
             ("set_origin", "set_component_origin"),
             ("put_origin", "put_origin"),
             ("move", "occurrence_move"),
+            ("move_until_hit", "move_until_hit"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -230,6 +231,12 @@ class TestTransformComponent:
         transform_component(method="update_position", component_index=2, x=0.1, y=0.2, z=0.3)
         mock_mgr.update_component_position.assert_called_once_with(
             component_index=2, x=0.1, y=0.2, z=0.3
+        )
+
+    def test_move_until_hit_passes_the_ignored_parts(self, mock_mgr):
+        transform_component(method="move_until_hit", component_index=2, dz=-0.3, ignore=[4, 5])
+        mock_mgr.move_until_hit.assert_called_once_with(
+            component_index=2, dx=0, dy=0, dz=-0.3, ignore=[4, 5]
         )
 
     def test_unknown(self, mock_mgr):

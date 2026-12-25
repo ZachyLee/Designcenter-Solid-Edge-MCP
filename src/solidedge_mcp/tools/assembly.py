@@ -241,8 +241,7 @@ def query_component(
     per clash the two components, volume_mm3 when Solid Edge reports it, and
     path_a/path_b: where each sits, also inside a subassembly (null when
     unclear). Give such a path to select_set (add, object_type 'occurrence')
-    to highlight that part. A screw in a threaded hole of an imported model
-    shows as a small clash.
+    to highlight that part.
     """
     idx = component_index if component_index is not None else 0
     match property:
@@ -330,7 +329,7 @@ def set_component_appearance(
 
 
 def transform_component(
-    method: Literal["update_position", "set_origin", "put_origin", "move"],
+    method: Literal["update_position", "set_origin", "put_origin", "move", "move_until_hit"],
     component_index: int = 0,
     x: float = 0,
     y: float = 0,
@@ -338,11 +337,20 @@ def transform_component(
     dx: float = 0,
     dy: float = 0,
     dz: float = 0,
+    ignore: list[int] | None = None,
 ) -> dict[str, Any]:
     """Reposition a component (0-based index). Lengths in mm.
 
     update_position/set_origin/put_origin: absolute x,y,z.
     move: relative dx,dy,dz.
+    move_until_hit: straight along dx,dy,dz until it touches another part, and
+    at most that far (it cannot turn a part, and it does not follow the part's
+    relations). A bolted part is stopped at 0 mm by its own screws: give the
+    component indexes to pass by in ignore, and say which. The reply gives the
+    distance moved and the parts in touched; status no_hit = it went the whole
+    way. A part it already touches at the start (touching_at_start) is checked
+    only every checked_every mm, so something thinner than that can be missed;
+    parts it already overlaps are not checked. Say so when it matters.
     """
     err = validate_numerics(
         x=x,
@@ -368,6 +376,10 @@ def transform_component(
         case "move":
             return assembly_manager.occurrence_move(
                 component_index=component_index, dx=dx, dy=dy, dz=dz
+            )
+        case "move_until_hit":
+            return assembly_manager.move_until_hit(
+                component_index=component_index, dx=dx, dy=dy, dz=dz, ignore=ignore
             )
         case _:
             return {"error": f"Unknown method: {method}"}

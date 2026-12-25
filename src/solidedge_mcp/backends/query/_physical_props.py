@@ -5,7 +5,9 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import gaps
 from ..comutil import com_get, owned_style_for
+from ..constants import DocumentTypeConstants
 from ..logging import get_logger
 from ._base import QueryManagerBase, all_faces, body_of, r8_array
 
@@ -444,6 +446,29 @@ class PhysicalPropsMixin(QueryManagerBase):
                 "point2": [x2, y2, z2],
                 "units": "meters",
             }
+        except Exception as e:
+            return error_result(e)
+
+    def measure_gap(
+        self,
+        path_a: list[int] | None,
+        path_b: list[int] | None,
+        face_id_a: int = -1,
+        face_id_b: int = -1,
+    ) -> dict[str, Any]:
+        """The closest gap between two placed parts, or two faces of the open part (metres)."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            if com_get(doc, "Type") in (
+                DocumentTypeConstants.igAssemblyDocument,
+                DocumentTypeConstants.igWeldmentAssemblyDocument,
+            ):
+                if not path_a or not path_b:
+                    return {"error": "In an assembly give path_a and path_b, one per part."}
+                return gaps.placed_gap(doc, path_a, path_b, face_id_a, face_id_b)
+            if path_a or path_b or face_id_a < 0 or face_id_b < 0:
+                return {"error": "In a part give face_id_a and face_id_b, and no paths."}
+            return gaps.face_gap(doc, face_id_a, face_id_b)
         except Exception as e:
             return error_result(e)
 

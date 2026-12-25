@@ -105,6 +105,7 @@ class TestMeasure:
         [
             ("distance", "measure_distance"),
             ("angle", "measure_angle"),
+            ("gap", "measure_gap"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -118,6 +119,12 @@ class TestMeasure:
         measure(type="distance", x1=0.0, y1=0.0, z1=0.0, x2=1.0, y2=0.0, z2=0.0)
         mock_mgr.measure_distance.assert_called_once_with(
             x1=0.0, y1=0.0, z1=0.0, x2=1.0, y2=0.0, z2=0.0
+        )
+
+    def test_gap_passes_paths_and_faces(self, mock_mgr):
+        measure(type="gap", path_a=[2, 0], path_b=[3], face_id_b=7)
+        mock_mgr.measure_gap.assert_called_once_with(
+            path_a=[2, 0], path_b=[3], face_id_a=-1, face_id_b=7
         )
 
     def test_unknown(self, mock_mgr):

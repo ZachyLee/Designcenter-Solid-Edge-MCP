@@ -1267,6 +1267,7 @@ class TestFaceOperation:
             ("resize_round", "resize_round"),
             ("resize_cylinder", "resize_cylinder"),
             ("make_synchronous", "make_synchronous"),
+            ("find_holes", "find_holes"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):

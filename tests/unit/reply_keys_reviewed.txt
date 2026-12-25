@@ -177,6 +177,7 @@ coord_system_name
 coordinates
 copies
 copy
+could_not_be_checked
 count
 count_after
 count_before
@@ -233,6 +234,7 @@ ellipses
 end_angle
 end_caps
 ended
+equal_faces_not_changed
 error
 error_detail
 error_note
@@ -307,8 +309,10 @@ has_pmi
 has_revolution_axis
 hem_type
 hex
+hole_count
 hole_positions
 hole_type
+holes
 hresult
 hwnd
 id
@@ -446,12 +450,15 @@ origins_after
 origins_before
 output
 outside
+overlapping_at_start_not_checked
 override
 parameter
 parent_plane
 parent_plane_index
 parent_view_index
 part
+part_a
+part_b
 part_count
 part_filename
 part_key
@@ -631,6 +638,8 @@ total_properties
 total_sheets
 total_vertex_references
 total_views
+touched
+touching_at_start
 traceback
 treatment_type
 tree
@@ -670,6 +679,7 @@ volume_warning
 walk_seconds
 wall_type
 want_end_caps
+warning
 warnings
 weld_symbols
 weld_type

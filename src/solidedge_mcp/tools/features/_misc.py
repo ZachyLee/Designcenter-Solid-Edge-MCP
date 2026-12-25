@@ -189,6 +189,7 @@ def face_operation(
         "resize_round",
         "resize_cylinder",
         "make_synchronous",
+        "find_holes",
         "rotate_by_points",
         "rotate_by_edge",
     ] = "rotate_by_points",
@@ -234,6 +235,13 @@ def face_operation(
     made of two half-round faces, so use only_this_face only when asked.
     make_synchronous: moves the ordered features of the part to synchronous;
     the four above do this themselves when needed (made_synchronous: true).
+    find_holes: finds the holes of an imported part and which of them form a
+    pattern (diameter, count, pattern, face_ids); no other argument. It adds
+    Hole_ and Pattern_ features to the tree and leaves the shape as it is.
+    Deleting one of those features fills the hole. Use resize_cylinder on one
+    of the face_ids to size the holes: equal holes then always change together
+    (and get new face ids), so to size just one of several equal holes, do
+    not call find_holes first.
 
     By default Solid Edge keeps symmetric, equal and parallel faces together
     (move one of four equal holes and all four move; move the floor of a
@@ -303,6 +311,8 @@ def face_operation(
             )
         case "make_synchronous":
             return feature_manager.make_synchronous()
+        case "find_holes":
+            return feature_manager.find_holes()
         case "rotate_by_points":
             return feature_manager.create_face_rotate_by_points(
                 face_index=face_index,

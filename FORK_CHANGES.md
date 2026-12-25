@@ -4,6 +4,47 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-25
+
+### `face_operation` type `find_holes`, and sizing the holes it found
+
+`Holes.RecognizeAndCreateHoleGroups` and `Patterns.RecognizeAndCreatePatterns` find the holes
+of an imported part. The reply lists them by size and pattern with their face ids. Folded into
+`face_operation`, like the two below into tools that exist: the tool count stays the same.
+Facts behind it, on Solid Edge 2026 with parts translated from SolidWorks:
+
+- The shape and the face ids stay. Deleting a found `Hole_` feature fills the hole.
+- Solid Edge refuses `SyncRadiate` on such a hole, so `resize_cylinder` sets
+  `Hole.HoleData.HoleDiameter` and reads every radius back. This also makes a hole from
+  `create_hole` method `sync` resizable; it was refused before.
+- Equal found holes change together (16 of 16, 8 of 8). `only_this_face` on one of them is
+  refused: a new HoleData on one hole changed its label and not its shape.
+- The copies in a pattern get new face ids. The reply gives the new id, and the undo record
+  follows it. Equal holes that did not change are named in `equal_faces_not_changed`.
+- `Pattern.NumberOfOccurrences` is not the number of holes (22 for 8), so holes are counted by
+  their faces. One hole of eight did not say its radius after a resize (E_FAIL); it is then
+  measured from two points and normals on the face.
+
+### `measure` type `gap`
+
+`MinimumDistance` between two placed parts, subassemblies or faces, by path. A part inside a
+subassembly is given as `SubOccurrence.Reference`; checked three levels down in a turned and
+moved assembly. `ThisAsOccurrence` was 0.56 mm off.
+
+### `transform_component` method `move_until_hit`
+
+A straight move that stops at the first part it touches, on the gap above; one undo puts it
+back. Not `DragComponentTranslation`: that looks only at the end position (a pin went through
+a 20 mm block) and moved twice the distance on a hit. Limits: no turning, no relations. Parts
+that touch at the start have gap 0 all along, so they are checked for a clash at even steps
+(`checked_every` in the reply). Parts that overlap at the start are listed and not checked.
+`ignore` leaves out components, such as the moving part's own screws. On the 86-part sample
+the motor slide goes 152.4 mm to the cylinder.
+
+Files: `backends/gaps.py` (new), `backends/sync_edits.py`, `backends/comutil.py`,
+`backends/query/_physical_props.py`, `backends/assembly/_transforms.py`, `tools/query.py`,
+`tools/assembly.py`, `tools/features/_misc.py`.
+
 ## 2026-12-24
 
 ### Tools run off the server's event loop
@@ -58,10 +99,11 @@ Called through `IDispatch.InvokeTypes` with a type per parameter
 - A part inside a subassembly comes back as a Reference; its name is read from
   `Reference.Object`.
 - Verified live: a shaft moved 5 mm into its neighbours went from 0 to 3 clashes and back
-  to 0. The imported SolidWorks sample has 17 on its own: 16 screws in threaded holes
-  (352 mm3 each) and one real one. The thread options of `CheckInterference` and
+  to 0. The imported SolidWorks sample has 17 on its own: 16 of 352.3 mm3 between screws
+  and `fixed plate`, and one other. The thread options of `CheckInterference` and
   `CheckInterference2` are accepted and change nothing on imported parts, so the tool does
-  not offer them; the volume is what tells a screw from a real clash.
+  not offer them. Corrected on 2026-12-25: this said that the 16 are screws in threaded
+  holes. `fixed plate` has no holes there; why they overlap is not known.
 - Not reachable: the "confirmed" flags (argument 13) and the clash bodies (argument 14)
   answer E_INVALIDARG in every shape tried. Neither is needed.
 

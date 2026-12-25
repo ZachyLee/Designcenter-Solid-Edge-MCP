@@ -32,19 +32,42 @@ Three things the caller must know, all verified on Solid Edge 2026:
   So the body is always made synchronous first, the box is clicked away if it
   still comes, and the radius is read back.
 
+* ``Holes.RecognizeAndCreateHoleGroups`` finds the holes of an imported body and
+  ``Patterns.RecognizeAndCreatePatterns`` their patterns; the shape and the face ids stay.
+  Solid Edge then refuses SyncRadiate on those holes, so their size is set through
+  ``Hole.HoleData.HoleDiameter`` and equal holes follow. One of several equal holes cannot
+  be sized alone: a new HoleData on one hole changed its label and not its shape, and once
+  2 of 4 holes changed while all 4 labels did (25 Dec 2026). Hence the radii are read back.
+  The copies in a pattern get new face ids from it, so a round face that is gone is looked for
+  by its place, and the record for undo follows. ``Pattern.NumberOfOccurrences`` is not the
+  number of holes: it said 22 for 8.
+
 All lengths here are metres and all angles radians, as in every backend.
 """
 
 from __future__ import annotations
 
 import contextlib
+import math
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
-from .comutil import com_get
+from .comutil import com_get, late_bound
 from .constants import DocumentTypeConstants, FaceQueryConstants
 from .dialogs import dismiss_informational_dialog
-from .invoke import IN, VT_ARRAY, VT_BOOL, VT_BYREF, VT_DISPATCH, VT_I4, VT_R8, invoke_method
+from .errors import com_hresult
+from .invoke import (
+    IN,
+    IN_OUT,
+    OUT,
+    VT_ARRAY,
+    VT_BOOL,
+    VT_BYREF,
+    VT_DISPATCH,
+    VT_I4,
+    VT_R8,
+    invoke_method,
+)
 
 #: SyncLinearMove / SyncRotate: the faces next to the moved one extend or trim.
 _CONNECTED_EXTEND_TRIM = 0
@@ -54,6 +77,9 @@ _PRECEDENCE_SELECTED = 1
 #: ModelingModeConstants: seModelingModeSynchronous, seModelingModeOrdered.
 _SYNCHRONOUS = 1
 _ORDERED = 2
+_E_FAIL = 0x80004005
+#: GNTTypePropertyConstants.igCylinder: Face.Geometry.Type of a cylinder.
+_CYLINDER = -114972029
 #: Model.SyncRadiate(NumOfObjects, psaObjects, RadiateValue, bRadiateAllCoAxialFaces,
 #:   nNumberOfMovingGroups, MovingGroupPositions, NumberOfEntitiesInEachMovingGroup,
 #:   MovingGroupEntities). All eight must be given, with these types (Solid Edge 2026):
@@ -519,22 +545,117 @@ def resize_round(doc: Any, face_index: int, radius: float, face_id: int = -1) ->
     }
 
 
+def _measured_radius(face: Any) -> float | None:
+    """The radius of a cylinder from two points on it.
+
+    After a resize one hole of eight, and once its edges too, refused to say its radius
+    (E_FAIL, 25 Dec 2026), while the surface itself still answered.
+    """
+    try:
+        low_u, low_v, high_u, high_v = _flat(face.GetParamRange([0.0] * 2, [0.0] * 2))[:4]
+        # u runs round the cylinder, v along it. Two points at the same v, a quarter of u apart.
+        params = [low_u, (low_v + high_v) / 2, low_u + (high_u - low_u) / 4, (low_v + high_v) / 2]
+        points = _flat(face.GetPointAtParam(2, params, [0.0] * 6)[-1])
+        normals = _flat(face.GetNormal(2, params, [0.0] * 6)[-1])
+        return math.dist(points[:3], points[3:]) / math.dist(normals[:3], normals[3:])
+    except Exception:
+        return None
+
+
 def _radius(face: Any) -> float | None:
     """The radius of a round face, or None for a face that has none (a flat one)."""
-    radius = com_get(com_get(face, "Geometry"), "Radius")
+    shape = com_get(face, "Geometry")
+    radius = com_get(shape, "Radius")
+    if radius is None and com_get(shape, "Type") == _CYLINDER:
+        radius = _measured_radius(face)
     return float(radius) if isinstance(radius, (int, float)) else None
 
 
-def _radii(doc: Any) -> dict[Any, float]:
-    """Face id -> radius, for every round face of the body."""
-    faces = _model(doc).Body.Faces(FaceQueryConstants.igQueryAll)
-    found: dict[Any, float] = {}
-    for index in range(1, int(faces.Count) + 1):
-        face = faces.Item(index)
+class _RoundFace(NamedTuple):
+    radius: float
+    centre: Vector
+
+
+def _round_faces(doc: Any) -> dict[Any, _RoundFace]:
+    """Face id -> radius and the middle of its box, for every round face of the body."""
+    found: dict[Any, _RoundFace] = {}
+    for face in _items(_model(doc).Body.Faces(FaceQueryConstants.igQueryAll)):
         radius = _radius(face)
         if radius is not None:
-            found[com_get(face, "ID")] = radius
+            low, high = face_box(face)
+            x, y, z = ((low[axis] + high[axis]) / 2 for axis in range(3))
+            found[com_get(face, "ID")] = _RoundFace(radius, (x, y, z))
     return found
+
+
+def _new_ids(
+    before: dict[Any, _RoundFace], after: dict[Any, _RoundFace], change: float
+) -> dict[Any, Any]:
+    """Old id -> new id, for the round faces that Solid Edge made again at the same place."""
+    made = {each: face for each, face in after.items() if each not in before}
+    found: dict[Any, Any] = {}
+    for old, face in before.items():
+        if old in after or not made:
+            continue
+        near = min(made, key=lambda each: math.dist(made[each].centre, face.centre))
+        # The middle of a half-round face shifts by half the change.
+        if math.dist(made[near].centre, face.centre) <= abs(change) + 1e-6:
+            found[old] = near
+            del made[near]
+    return found
+
+
+def _items(collection: Any) -> list[Any]:
+    count = com_get(collection, "Count", 0)
+    return [collection.Item(at + 1) for at in range(count)] if type(count) is int else []
+
+
+def _face_ids(feature: Any) -> list[Any]:
+    return [com_get(face, "ID") for face in _items(feature.Faces(FaceQueryConstants.igQueryAll))]
+
+
+def _pattern_holes(pattern: Any) -> list[Any]:
+    """The holes a pattern repeats. The pattern's own faces are those of the copies only."""
+    # Pattern.GetInputFeatures(InputFeatures [in, out]).
+    found = pattern.GetInputFeatures([])
+    return [late_bound(each) for each in found or ()]
+
+
+def _found_hole(doc: Any, face_id: Any) -> Any:
+    """The hole feature in the tree that a face belongs to, or None for a bare face."""
+    model = _model(doc)
+    for hole in _items(com_get(model, "Holes")):
+        if face_id in _face_ids(hole):
+            return hole
+    for pattern in _items(com_get(model, "Patterns")):
+        if face_id in _face_ids(pattern):
+            return next(iter(_pattern_holes(pattern)), None)
+    return None
+
+
+def _change_radius(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
+    """Change the radius of a round face, by the way Solid Edge accepts for that face."""
+    hole = _found_hole(doc, com_get(face, "ID"))
+    data = com_get(hole, "HoleData")
+    old = _radius(face)
+    if data is None or old is None or abs(data.HoleDiameter / 2 - old) > 1e-6:
+        _radiate(doc, face, change, only_this_face)
+        return
+    own = _face_ids(hole)
+    equal = [
+        each
+        for each, other in _round_faces(doc).items()
+        if each not in own and abs(other.radius - old) <= _SAME_RADIUS
+    ]
+    if only_this_face and equal:
+        raise EditRefused(
+            "Nothing was changed. This is a hole feature and other round faces have the same "
+            "size. Holes from find_holes cannot be sized one at a time: Solid Edge changes the "
+            "label and not the shape. Leave only_this_face false: holes from find_holes then go "
+            "together, holes made one by one do not. For one bigger hole among found ones, cut "
+            "a new one at the same centre (create_hole)."
+        )
+    _watched(lambda: setattr(data, "HoleDiameter", (old + change) * 2))
 
 
 def _radiate(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
@@ -570,6 +691,57 @@ def _radiate(doc: Any, face: Any, change: float, only_this_face: bool) -> None:
             doc.SuspendLiveRules(False)
 
 
+def _resize(
+    doc: Any, face_index: int, face_id: int, change: float, only_this_face: bool
+) -> dict[str, Any]:
+    """Change a radius, read every radius back, and follow the faces that got a new id."""
+    # Looked up here: making the body synchronous can stale the face.
+    face = _face(_model(doc), face_index, face_id)
+    picked, before = com_get(face, "ID"), _round_faces(doc)
+    old = before[picked].radius
+    _change_radius(doc, face, change, only_this_face)
+    after = _round_faces(doc)
+    renamed = _new_ids(before, after, change)
+    now = {each: renamed.get(each, each) for each in before}
+    changed = [
+        now[each]
+        for each, was in before.items()
+        if now[each] in after and abs(after[now[each]].radius - was.radius) > _SAME_RADIUS
+    ]
+    new = after[now[picked]].radius if now[picked] in after else None
+    if new is None or abs(new - old - change) > 1e-6:
+        raise RuntimeError(
+            "Solid Edge did not give the face the new radius "
+            f"(asked {(old + change) * 1000:g} mm, it reads "
+            f"{'nothing' if new is None else format(new * 1000, 'g') + ' mm'}). "
+            + (
+                f"But {len(changed) or 'some'} round faces did change: check the part."
+                if changed or new is None
+                else "No round face changed."
+            )
+        )
+    # Every edit on record follows its face to the new id.
+    for entries in (_undo, _redo):
+        entries[:] = [
+            (*each[:4], renamed.get(each[4], each[4]), *each[5:]) if each[0] == _key(doc) else each
+            for each in entries
+        ]
+    reply: dict[str, Any] = {
+        "face_id": now[picked],
+        "radius": new,
+        "faces_changed": len(changed),
+        "face_ids_changed": changed,
+    }
+    left = [
+        now[each]
+        for each, was in before.items()
+        if abs(was.radius - old) <= _SAME_RADIUS and now[each] not in changed
+    ]
+    if left and not only_this_face:
+        reply["equal_faces_not_changed"] = left[:_MOST_IDS_LISTED]
+    return reply
+
+
 def resize_cylinder(
     doc: Any, face_index: int, radius: float, only_this_face: bool = False, face_id: int = -1
 ) -> dict[str, Any]:
@@ -589,38 +761,103 @@ def resize_cylinder(
         return {"status": "unchanged", "type": "resize_cylinder", "face_id": kept_id, "radius": old}
     state = _state(doc)
     made = ensure_synchronous(doc)
-    before = _radii(doc)
-    # Looked up again: making the body synchronous can stale the face.
-    _radiate(doc, _face(_model(doc), face_index, face_id), change, only_this_face)
-    after = _radii(doc)
-    changed = [
-        each
-        for each, value in after.items()
-        if each in before and abs(value - before[each]) > _SAME_RADIUS
-    ]
-    new = after.get(kept_id)
-    if new is None or abs(new - radius) > 1e-6:
-        raise RuntimeError(
-            "Solid Edge did not give the face the new radius "
-            f"(asked {radius * 1000:g} mm, it reads "
-            f"{'nothing' if new is None else format(new * 1000, 'g') + ' mm'})."
-        )
+    done = _resize(doc, face_index, face_id, change, only_this_face)
     if kept_id is not None:
-        _remember(doc, state, ("radiate", kept_id, change, only_this_face))
+        _remember(doc, state, ("radiate", done["face_id"], change, only_this_face))
     return {
         "status": "resized",
         "type": "resize_cylinder",
         "face_index": face_index,
-        "face_id": kept_id,
         "old_radius": old,
-        "radius": new,
-        "diameter": new * 2,
-        "faces_changed": len(changed),
-        "face_ids_changed": changed,
+        "diameter": done["radius"] * 2,
+        **done,
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, gives the old radius back.",
     }
+
+
+def _recognise(collection: Any, name: str, count_flag: int, items: list[Any]) -> bool:
+    """Run one of the two recognitions. False when Solid Edge finds nothing (it answers E_FAIL)."""
+    types = (
+        (VT_I4, IN),
+        (VT_ARRAY | VT_DISPATCH, IN),
+        (VT_BYREF | VT_I4, count_flag),
+        (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN_OUT),
+    )
+    try:
+        return int(invoke_method(collection, name, types, len(items), items, 0, [])[0]) > 0
+    except Exception as e:
+        if com_hresult(e) == _E_FAIL:
+            return False
+        raise
+
+
+def find_holes(doc: Any) -> dict[str, Any]:
+    """Find the holes and hole patterns of a body, as features in the tree. The shape stays."""
+    made = ensure_synchronous(doc)
+    model = _model(doc)
+    state, names = _state(doc), _feature_names(doc)
+    _recognise(model.Holes, "RecognizeAndCreateHoleGroups", OUT, [model.Body])
+
+    def patterns() -> list[tuple[Any, list[Any]]]:
+        return [(each, _pattern_holes(each)) for each in _items(model.Patterns)]
+
+    in_pattern = {str(hole.Name) for _, holes in patterns() for hole in holes}
+    equal: dict[int, list[Any]] = {}
+    for hole in _items(model.Holes):
+        if str(hole.Name) not in in_pattern:
+            equal.setdefault(round(hole.HoleData.HoleDiameter * 1e6), []).append(hole)
+    for holes in equal.values():
+        if len(holes) > 1:
+            _recognise(model.Patterns, "RecognizeAndCreatePatterns", IN_OUT, holes)
+
+    # The new features are not a later edit: without this, undo would refuse to go past them.
+    new = _feature_names(doc) - names
+    for entries in (_undo, _redo):
+        entries[:] = [
+            (each[0], each[1] | new, *each[2:]) if each[0] == _key(doc) else each
+            for each in entries
+        ]
+
+    groups: list[dict[str, Any]] = []
+    in_pattern = set()
+    for pattern, holes in patterns():
+        in_pattern |= {str(hole.Name) for hole in holes}
+        own = [each for hole in holes for each in _face_ids(hole)]
+        copies = _face_ids(pattern)
+        groups.append(
+            {
+                "diameter": holes[0].HoleData.HoleDiameter if holes else None,
+                # Every copy has as many faces as its hole.
+                "count": len(holes) + round(len(copies) * len(holes) / (len(own) or 1)),
+                "pattern": str(pattern.Name),
+                "face_ids": (own + copies)[:_MOST_IDS_LISTED],
+            }
+        )
+    alone: dict[int, dict[str, Any]] = {}
+    for hole in _items(model.Holes):
+        if str(hole.Name) in in_pattern:
+            continue
+        diameter = hole.HoleData.HoleDiameter
+        group = alone.setdefault(
+            round(diameter * 1e6),
+            {"diameter": diameter, "count": 0, "pattern": None, "face_ids": []},
+        )
+        group["count"] += 1
+        group["face_ids"] = (group["face_ids"] + _face_ids(hole))[:_MOST_IDS_LISTED]
+    groups += alone.values()
+    reply = {
+        "status": "found" if groups else "no_holes_found",
+        "type": "find_holes",
+        "hole_count": sum(group["count"] for group in groups),
+        "holes": groups,
+        "made_synchronous": made,
+    }
+    now = _state(doc)
+    if state and now and (now[1] != state[1] or abs(now[0] - state[0]) > _SAME_VOLUME * state[0]):
+        reply["warning"] = "The shape of the part changed while the holes were read. Say so."
+    return reply
 
 
 def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
@@ -641,8 +878,7 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
         }
     if kind == "radiate":
         _, _, change, only = entry
-        _radiate(doc, face(), sign * change, only)
-        return {"type": "resize_cylinder", "face_id": face_id, "radius": _radius(face())}
+        return {"type": "resize_cylinder", **_resize(doc, 0, face_id, sign * change, only)}
     _, _, point1, point2, angle, only = entry
     _, before = _edit(doc, only, lambda: _turn(doc, face(), point1, point2, sign * angle))
     return {
@@ -674,8 +910,8 @@ def _step(
                 }
             done = _again(doc, entry[3:], sign)
             # Only once the opposite edit worked: a failed undo can be tried again.
-            source.pop(at)
-            target.append(entry)
+            # Taken from the list again: a resize can have given its face a new id.
+            target.append(source.pop(at))
             return {"status": status, **done, **(_as_before(entry[2], doc) if sign < 0 else {})}
     raise LookupError
 

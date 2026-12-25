@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from solidedge_mcp.backends import sync_edits
+from solidedge_mcp.backends import errors, sync_edits
 
 E_INVALIDARG = "The parameter is incorrect."
 
@@ -166,7 +166,9 @@ class _Doc:
 
 
 @pytest.fixture(autouse=True)
-def _empty():
+def _empty(monkeypatch):
+    # A fake is no dispatch object to wrap.
+    monkeypatch.setattr(sync_edits, "late_bound", lambda item: item)
     sync_edits.forget()
     yield
     sync_edits.forget()
@@ -523,3 +525,159 @@ def test_an_undo_with_faces_that_merged_is_not_as_before():
     sync_edits.move_face(doc, 1, 0.01, face_id=7)
     doc.holes = {11: 0.005}
     assert sync_edits.undo(doc)["as_before"] is False
+
+
+class _HolesDoc(_Doc):
+    """Holes 11 and 12, which find_holes makes into a hole and a pattern with one copy.
+
+    As on Solid Edge 2026: SyncRadiate is refused on them, a new diameter goes to both, and
+    the copy's face gets a new id.
+    """
+
+    def __init__(self, finds=True):
+        super().__init__(name="plate.par", ordered=False)
+        self.finds = finds
+        self.changes_shape = True
+        self.next_id = 100
+        self.copy = 12
+        self.silent = None
+        hole, pattern, data = MagicMock(), MagicMock(), MagicMock()
+        hole.Name, pattern.Name = "Hole_1", "Pattern_1"
+        hole.Faces.side_effect = lambda query: _Faces([_Face(11, [0.0] * 6, None)])
+        pattern.Faces.side_effect = lambda query: _Faces([_Face(self.copy, [0.0] * 6, None)])
+        pattern.GetInputFeatures.side_effect = lambda buffer: (hole,)
+        pattern.NumberOfOccurrences = 22
+        hole.HoleData = data
+        type(data).HoleDiameter = property(lambda _: self.label, self._set_diameter)
+        self.label = 0.01
+        self.hole = hole
+        other = MagicMock(HoleData=data)
+        other.Name = "Hole_2"
+        other.Faces.side_effect = pattern.Faces.side_effect
+        for name, found in (("Holes", hole), ("Patterns", pattern)):
+            collection = getattr(self.model, name)
+            collection.Count = 0
+            collection.Item.side_effect = [None, found, other].__getitem__
+            collection._oleobj_.InvokeTypes.side_effect = self._finder(collection)
+
+    def _finder(self, collection):
+        def find(dispid, lcid, flags, result, types, count, items, *rest):
+            assert count == len(items) and types[0] == (3, 1) and types[1] == (0x2009, 1)
+            if not self.finds:
+                raise errors._ComError(-2147467259, "Unspecified error", None, None)
+            # The second hole goes from Holes into the pattern.
+            holes, patterns = self.model.Holes, self.model.Patterns
+            holes.Count, patterns.Count = (2, 0) if collection is holes else (1, 1)
+            return (1, ())
+
+        return find
+
+    def _set_diameter(self, _, value):
+        self.label = value
+        if self.changes_shape:
+            self.next_id += 1
+            self.copy = self.next_id
+            self.holes = {11: value / 2, self.copy: value / 2}
+
+    def _faces(self):
+        faces = super()._faces()
+        for face in faces:
+            if face.ID in self.holes:
+                x = 0.1 if face.ID == 11 else 0.3
+                face.box = [x, 0.0, 0.0, x, 0.0, 0.0]
+            if self.silent == face.ID:
+                face.Geometry = MagicMock(spec=["Type"], Type=sync_edits._CYLINDER)
+                radius = self.holes[face.ID]
+                face.GetParamRange = lambda low, high: ((0.0, 0.0), (2 * math.pi, 1.0))
+                face.GetPointAtParam = lambda count, at, buffer, r=radius: (
+                    at,
+                    (r * math.cos(at[0]), r * math.sin(at[0]), at[1])
+                    + (r * math.cos(at[2]), r * math.sin(at[2]), at[3]),
+                )
+                face.GetNormal = lambda count, at, buffer: (
+                    at,
+                    (math.cos(at[0]), math.sin(at[0]), 0.0, math.cos(at[2]), math.sin(at[2]), 0.0),
+                )
+        return faces
+
+
+def test_find_holes_counts_by_faces_and_names_the_pattern():
+    doc = _HolesDoc()
+    reply = sync_edits.find_holes(doc)
+    assert reply["status"] == "found" and reply["hole_count"] == 2
+    # Not Pattern.NumberOfOccurrences, which said 22.
+    assert reply["holes"] == [
+        {"diameter": 0.01, "count": 2, "pattern": "Pattern_1", "face_ids": [11, 12]}
+    ]
+    assert "warning" not in reply
+
+
+def test_find_holes_on_a_shaft_finds_nothing_and_other_errors_are_not_hidden():
+    doc = _HolesDoc(finds=False)
+    assert sync_edits.find_holes(doc)["status"] == "no_holes_found"
+    doc.model.Holes._oleobj_.InvokeTypes.side_effect = RuntimeError("Solid Edge is gone")
+    with pytest.raises(RuntimeError, match="gone"):
+        sync_edits.find_holes(doc)
+
+
+def test_found_holes_are_sized_through_their_hole_data_and_new_face_ids_are_followed():
+    doc = _HolesDoc()
+    sync_edits.find_holes(doc)
+    first = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=12)
+    assert (first["face_id"], first["faces_changed"]) == (101, 2)
+    assert first["radius"] == pytest.approx(0.006) and "equal_faces_not_changed" not in first
+    assert doc.calls == [], "SyncRadiate is refused on a found hole"
+    sync_edits.resize_cylinder(doc, 0, 0.007, face_id=101)
+    # Each undo gives the copy a new id again; the older record has to follow it.
+    assert sync_edits.undo(doc)["radius"] == pytest.approx(0.006)
+    assert sync_edits.undo(doc)["radius"] == pytest.approx(0.005)
+    assert sync_edits.redo(doc)["radius"] == pytest.approx(0.006)
+    assert sync_edits.redo(doc)["radius"] == pytest.approx(0.007)
+
+
+def test_one_of_several_equal_found_holes_is_refused_before_anything_changes():
+    doc = _HolesDoc()
+    sync_edits.find_holes(doc)
+    with pytest.raises(sync_edits.EditRefused, match="Nothing was changed"):
+        sync_edits.resize_cylinder(doc, 0, 0.006, only_this_face=True, face_id=12)
+    assert doc.label == 0.01 and not sync_edits.has_record(doc)
+
+
+def test_a_new_label_on_the_old_shape_is_a_failure():
+    doc = _HolesDoc()
+    sync_edits.find_holes(doc)
+    doc.changes_shape = False
+    with pytest.raises(RuntimeError, match="it reads 5 mm.*No round face changed"):
+        sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11)
+    assert not sync_edits.has_record(doc)
+
+
+def test_equal_holes_that_stay_behind_are_named():
+    doc = _HolesDoc()
+    sync_edits.find_holes(doc)
+    doc.holes[55] = 0.005
+    type(doc.hole.HoleData).HoleDiameter = property(
+        lambda _: 0.01, lambda _, value: doc.holes.update({11: value / 2, 12: value / 2})
+    )
+    reply = sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11)
+    assert reply["faces_changed"] == 2 and reply["equal_faces_not_changed"] == [55]
+
+
+def test_a_cylinder_that_does_not_say_its_radius_is_measured():
+    doc = _HolesDoc()
+    sync_edits.find_holes(doc)
+    doc.silent = 11
+    assert sync_edits.resize_cylinder(doc, 0, 0.006, face_id=11)["radius"] == pytest.approx(0.006)
+
+
+def test_a_face_edit_from_before_find_holes_can_still_be_undone(monkeypatch):
+    doc = _HolesDoc()
+    names = frozenset({"BodyFeature_1"})
+    monkeypatch.setattr(
+        sync_edits,
+        "_feature_names",
+        lambda _: names | ({"Hole_1"} if doc.model.Holes.Count else set()),
+    )
+    sync_edits.move_face(doc, 0, 0.01, face_id=7)
+    sync_edits.find_holes(doc)
+    assert sync_edits.undo(doc)["status"] == "undone"
