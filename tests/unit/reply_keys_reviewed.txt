@@ -103,6 +103,7 @@ add_end_caps
 adjustable
 adjustable_name
 adjustable_note
+advice
 after
 all_attributes
 all_sheets
@@ -144,6 +145,7 @@ center_marks
 centered_on_origin
 chain_result
 chamfer_count
+changes_unknown
 child_count
 children
 circle
@@ -239,6 +241,7 @@ end_angle
 end_caps
 ended
 equal_faces_not_changed
+equal_faces_of_old_size
 error
 error_detail
 error_note
@@ -256,6 +259,7 @@ face_id
 face_ids
 face_ids_changed
 face_ids_gone
+face_ids_new
 face_index
 face_index1
 face_index2
@@ -269,6 +273,9 @@ faces_around_gaps
 faces_before
 faces_changed
 faces_gone
+faces_gone_where
+faces_moved
+faces_new_where
 faces_thickened
 faces_unreadable
 facet_count
@@ -306,6 +313,7 @@ from_plane_index
 ft
 full_name
 full_path
+gaps
 geometry
 geometry_2d
 geometry_type
@@ -584,6 +592,7 @@ show_tangent_edges
 side
 sides
 size_bytes
+sizes_changed
 sketch_id
 sketch_lines
 sketch_x_axis
@@ -698,9 +707,11 @@ wall_type
 want_end_caps
 warning
 warnings
+was_faulty
 weld_symbols
 weld_type
 weldment
+where
 which
 winding
 window

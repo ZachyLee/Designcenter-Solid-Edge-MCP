@@ -251,7 +251,9 @@ def face_operation(
     repair_body: repairs the faults that query_body, property check, finds;
     no other argument. Only faults_left 0 means that the part is sound. When
     nothing could be repaired the reply is an error and the part is as it was.
-    It can not close a part with a missing face.
+    It can not close a part with a missing face. sizes_changed names each hole
+    or round face with a new size (old_diameter, new_diameter, where), and
+    faces_moved every other face that moved: tell the user all of them.
 
     By default Solid Edge keeps symmetric, equal and parallel faces together
     (move one of four equal holes and all four move; move the floor of a

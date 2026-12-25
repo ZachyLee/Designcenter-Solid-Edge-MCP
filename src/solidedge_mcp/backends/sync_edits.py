@@ -53,7 +53,6 @@ import time
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from . import body_check
 from .comutil import com_get, late_bound
 from .constants import DocumentTypeConstants, FaceQueryConstants
 from .dialogs import dismiss_informational_dialog
@@ -1014,6 +1013,8 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
     """Run a recorded edit forwards (sign 1) or backwards (sign -1)."""
     kind, face_id = entry[0], entry[1]
     if kind == "repair":
+        from . import body_check  # imported here: it imports this module
+
         if sign > 0:
             return {"type": "repair_body", **body_check.again(doc)}
         body_check.take_back(doc, *face_id)
@@ -1074,6 +1075,8 @@ def _step(
 
 def repair_body(doc: Any) -> dict[str, Any]:
     """Repair the faults of the body; the record keeps its undo in order with the face edits."""
+    from . import body_check  # imported here: it imports this module
+
     state = _state(doc)
     reply, undo_with = body_check.repair(doc)
     if undo_with:

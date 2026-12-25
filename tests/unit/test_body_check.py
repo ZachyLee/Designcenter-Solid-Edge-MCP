@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from solidedge_mcp.backends import body_check, sync_edits
+from solidedge_mcp.backends import body_check, face_places, sync_edits
 from solidedge_mcp.backends.volume_report import annotate_volume
 
 FACE, EDGE, VERTEX = 167551075, 167551093, 167551101
@@ -345,3 +345,27 @@ def test_check_admits_surfaces_beside_the_solid_and_does_not_walk_a_huge_skin():
 def test_a_repair_that_keeps_the_volume_gets_no_volume_warning():
     reply = annotate_volume({"status": "repaired", "type": "repair_body"}, 1.0, 1.0, "change")
     assert "volume_warning" not in reply
+
+
+def test_check_says_where_the_fault_is_the_hole_first(monkeypatch):
+    fault = _off_edge()
+    doc = _Doc([fault], faces=[_Entity(FACE, 20), fault[0]])
+    monkeypatch.setattr(sync_edits, "face_box", lambda thing: ((0.0,) * 3, (1.0,) * 3))
+    monkeypatch.setattr(
+        face_places, "read", lambda face: SimpleNamespace(radius=1.0 if face.ID == 405 else None)
+    )
+    monkeypatch.setattr(face_places, "describe", lambda place, body: str(place.radius))
+    assert body_check.check(doc)["bodies"][0]["faults"][0]["where"] == "1.0; None"
+
+
+def test_the_repair_lists_what_changed_or_says_that_it_does_not_know(monkeypatch):
+    reply = sync_edits.repair_body(_Doc([_off_edge()]))  # the fake faces have no box
+    assert reply["status"] == "repaired" and "Say so" in reply["changes_unknown"]
+    monkeypatch.setattr(sync_edits, "face_box", lambda thing: ((0.0,) * 3, (1.0,) * 3))
+    seen = []
+    monkeypatch.setattr(face_places, "read_all", lambda body: {"volume": body.Volume})
+    monkeypatch.setattr(
+        face_places, "changes", lambda *args: seen.append(args[:2]) or {"sizes_changed": ["x"]}
+    )
+    assert sync_edits.repair_body(_Doc([_off_edge()]))["sizes_changed"] == ["x"]
+    assert seen == [({"volume": 100.0}, {"volume": 99.0})]

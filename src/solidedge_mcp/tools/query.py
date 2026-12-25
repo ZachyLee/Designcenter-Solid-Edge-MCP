@@ -557,7 +557,9 @@ def query_body(
     facet_data: tessellate at tolerance (0 = default).
     check: is the part one sound solid? Use it on an imported part, or when an
     edit is refused for no clear reason. Lists the faults with the face_ids at
-    each, and for a part that is not solid the faces around the gaps.
+    each, and for a part that is not solid the faces around the gaps. "where"
+    gives the place in words, in mm and in the axes of the part itself: tell
+    the user that, not the ids.
     thin_faces, tiny_faces and short_edges (smaller than tolerance, 0 = 0.1)
     are no faults: sound parts have them too.
     spatial_context: body count, bounding box with center, whether the body

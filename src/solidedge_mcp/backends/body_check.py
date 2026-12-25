@@ -27,9 +27,11 @@ import tempfile
 import uuid
 from typing import Any
 
+from . import face_places, sync_edits
 from .comutil import com_get, late_bound
 from .constants import DocumentTypeConstants, FaceQueryConstants
 from .errors import com_hresult
+from .face_places import Box, Place
 from .invoke import (
     IN,
     OUT,
@@ -68,6 +70,10 @@ _MOST_PASSES = 3
 _MORE_UNDOS = 3
 #: Looking for gaps asks for every edge of every face: not on a body with more faces than this.
 _MOST_FACES_WALKED = 1000
+#: Open edges this close belong to the same gap.
+_TOUCH = 1e-5
+#: Most faces put into words at one fault.
+_MOST_WORDS = 4
 _NOT_SOUND = "The part is NOT sound yet: faults are left. "
 
 #: Per body: the volume, the number of faces, whether it is a solid, and the faults (code and
@@ -99,9 +105,21 @@ def _face_ids(entity: Any, kind: str) -> list[int]:
     return [face.ID for face in _items(entity.Faces)]
 
 
-def _faults(model: Any) -> list[dict[str, Any]]:
+def _where(faces: dict[int, Any], ids: Any, body: Box) -> str:
+    """The faces at a fault in words, the round ones first: a hole is what people recognise."""
+    places = [face_places.read(faces[each]) for each in ids if each in faces]
+    places.sort(key=lambda place: place.radius is None)
+    return "; ".join(face_places.describe(place, body) for place in places[:_MOST_WORDS])
+
+
+def _faults(model: Any, words: bool = False) -> list[dict[str, Any]]:
     _, first, _, second, states, _ = invoke_method(model, "GetFaultsOfBody", _FAULT_TYPES)
     faults = []
+    body, faces = None, {}
+    if words and first:
+        with contextlib.suppress(Exception):
+            body = sync_edits.face_box(model.Body)
+            faces = {each.ID: each for each in _items(_all_faces(model.Body))}
     for index, entity in enumerate(first or ()):
         code = states[index] if index < len(states or ()) else None
         between, ids = [], set()
@@ -113,15 +131,55 @@ def _faults(model: Any) -> list[dict[str, Any]]:
             between.append(f"{kind} {com_get(each, 'ID')}")
             with contextlib.suppress(Exception):
                 ids.update(_face_ids(each, kind))
-        faults.append(
-            {
-                "problem": _MEANING.get(int(code or 0), "a fault that Solid Edge does not explain"),
-                "between": between,
-                "face_ids": sorted(ids),
-                "code": code,
-            }
-        )
+        fault = {
+            "problem": _MEANING.get(int(code or 0), "a fault that Solid Edge does not explain"),
+            "between": between,
+            "face_ids": sorted(ids),
+            "code": code,
+        }
+        if body and index < _MOST_ITEMS:
+            with contextlib.suppress(Exception):
+                fault["where"] = _where(faces, fault["face_ids"], body)
+        faults.append(fault)
     return faults
+
+
+def _all_faces(body: Any) -> Any:
+    return body.Faces(FaceQueryConstants.igQueryAll)
+
+
+def _gaps(edges: list[Any], body: Any) -> list[dict[str, Any]]:
+    """Each gap in words: the open edges that touch each other go round one gap."""
+    whole = sync_edits.face_box(body)
+    groups: list[Box] = []
+    for edge in edges:
+        low, high = sync_edits.face_box(edge)
+        apart = []
+        for other_low, other_high in groups:
+            if all(
+                low[k] <= other_high[k] + _TOUCH and other_low[k] <= high[k] + _TOUCH
+                for k in range(3)
+            ):
+                low = (
+                    min(low[0], other_low[0]),
+                    min(low[1], other_low[1]),
+                    min(low[2], other_low[2]),
+                )
+                high = (
+                    max(high[0], other_high[0]),
+                    max(high[1], other_high[1]),
+                    max(high[2], other_high[2]),
+                )
+            else:
+                apart.append((other_low, other_high))
+        groups = [*apart, (low, high)]
+    return [
+        {
+            "where": face_places.where(group, whole),
+            "size": [group[1][k] - group[0][k] for k in range(3)],
+        }
+        for group in groups[:_MOST_ITEMS]
+    ]
 
 
 def _open_faces(body: Any) -> dict[str, Any]:
@@ -130,11 +188,17 @@ def _open_faces(body: Any) -> dict[str, Any]:
     if faces.Count > _MOST_FACES_WALKED:
         return {"note": f"Not looked for: the body has {faces.Count} faces, too many to walk."}
     owners: dict[int, list[int]] = {}
+    edges: dict[int, Any] = {}
     for face in _items(faces):
         for edge in _items(face.Edges):
             owners.setdefault(edge.ID, []).append(face.ID)
-    ids = sorted({each[0] for each in owners.values() if len(each) == 1})
-    return {"count": len(ids), "face_ids": ids[:_MOST_ITEMS]}
+            edges[edge.ID] = edge
+    alone = [each for each, ids in owners.items() if len(ids) == 1]
+    ids = sorted({owners[each][0] for each in alone})
+    found: dict[str, Any] = {"count": len(ids), "face_ids": ids[:_MOST_ITEMS]}
+    with contextlib.suppress(Exception):
+        found["gaps"] = _gaps([edges[each] for each in alone], body)
+    return found
 
 
 def _small(model: Any, name: str, size: float, id_key: str, size_key: str) -> dict[str, Any]:
@@ -151,7 +215,7 @@ def check(doc: Any, tolerance: float = 0.0) -> dict[str, Any]:
     size = tolerance if tolerance > 0 else _SMALL
     bodies = []
     for index, model in enumerate(_models(doc)):
-        faults = _faults(model)
+        faults = _faults(model, words=True)
         solid = bool(model.Body.IsSolid)
         found: dict[str, Any] = {
             "index": index,
@@ -170,14 +234,15 @@ def check(doc: Any, tolerance: float = 0.0) -> dict[str, Any]:
     reply = {"status": "checked", "sound": sound, "tolerance": size, "bodies": bodies}
     if any(not body["solid"] for body in bodies):
         reply["note"] = (
-            "The part is not a solid: it is a skin of surfaces, and faces_around_gaps border on "
-            "what is missing. Its volume and mass mean nothing. repair_body cannot close it: ask "
-            "for a new export, or model the part again."
+            "The part is not a solid: it is a skin of surfaces, and faces_around_gaps says where "
+            "something is missing. Tell the user the place in words. Its volume and mass mean "
+            "nothing. repair_body cannot close it: ask for a new export, or model the part again."
         )
     elif not sound:
         reply["note"] = (
-            "Solid Edge can stop at the first fault of a face, so there can be more. "
-            "face_operation, type repair_body, tries to repair it and can be undone."
+            "Tell the user where it is in words, not by face id. Solid Edge can stop at the first "
+            "fault of a face, so there can be more. face_operation, type repair_body, tries to "
+            "repair it and can be undone."
         )
     surfaces = int(com_get(com_get(doc, "Constructions"), "Count", 0) or 0)
     if surfaces and com_get(com_get(doc, "Models"), "Count", 0):
@@ -299,6 +364,24 @@ def again(doc: Any) -> dict[str, Any]:
     return {"faults_left": 0}
 
 
+def _differences(doc: Any, before: list[dict[int, Place] | None]) -> dict[str, Any]:
+    """What the repair did to the faces, body by body, in one list."""
+    unread = {"changes_unknown": "The faces could not be compared: sizes can differ. Say so."}
+    reply: dict[str, Any] = {}
+    # The repair is done: a face that cannot be read must not hide that, or lose its undo.
+    try:
+        for model, old in zip(_models(doc), before, strict=True):
+            new = face_places.read_all(model.Body)
+            if old is None or new is None:
+                return unread
+            found = face_places.changes(old, new, sync_edits.face_box(model.Body))
+            for key, entries in found.items():
+                reply.setdefault(key, []).extend(entries)
+    except Exception:
+        return unread
+    return reply
+
+
 def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
     """Repair the faults. Returns the reply and, when something changed, what undo needs."""
     before = _state(doc)
@@ -316,6 +399,7 @@ def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
             "note": "Solid Edge finds no faults in this part, so there was nothing to repair.",
         }, None
     copy = _copy(doc)
+    faces = [face_places.read_all(model.Body) for model in _models(doc)]
     try:
         run(doc)
         after = _state(doc)
@@ -340,9 +424,11 @@ def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
         "faults_left": left,
         "copy_before_repair": copy,
         "note": (
-            "A repair moves edges or faces to make them fit, so sizes at the repaired place can "
-            "differ from the original design: say so. undo_redo takes it back until a save."
+            "A repair moves edges or faces to make them fit. Tell the user every entry of "
+            "sizes_changed and faces_moved: which hole or face, where, its old and its new size. "
+            "undo_redo takes the repair back until a save."
         ),
+        **_differences(doc, faces),
     }
     if left:
         reply["note"] = _NOT_SOUND + reply["note"]

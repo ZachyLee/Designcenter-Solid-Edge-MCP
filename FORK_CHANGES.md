@@ -25,13 +25,18 @@ of `fixed plate` damaged on purpose (a changed number or a face taken out of the
   the reply then says so and names a copy from before the repair. It sits beside
   the part, or in the temp folder when the part was never saved; a failed repair deletes it.
 - A resize after a repair, and a part that is no longer a solid after it, are handled and tested.
+- Every fault and every gap has `where`: what it is (a hole with its diameter, a flat face), on which
+  side of the part, and its centre in mm. Face ids alone meant nothing to the user.
+- After a repair `sizes_changed` names each round face with a new size (old and new diameter) and
+  `faces_moved` every other face that moved more than 0.01 mm. When a hole no longer matches its
+  twins, the reply names the call that makes it equal again. It never does that by itself.
 - Thin faces and short edges are listed apart. Sound parts of the sample have them (0.07 mm), and
   the repair leaves them.
 - The fault codes are documented nowhere; three are put into words, the others are given as they are.
 
-Files: `backends/body_check.py`, `backends/sync_edits.py`, `backends/query/_brep.py`,
+Files: `backends/body_check.py`, `backends/face_places.py`, `backends/sync_edits.py`, `backends/query/_brep.py`,
 `backends/features/_misc.py`, `tools/query.py`, `tools/features/_misc.py`. Tests:
-`tests/unit/test_body_check.py`.
+`tests/unit/test_body_check.py`, `tests/unit/test_face_places.py`.
 
 ### `face_operation` type `resize_cylinder`: `all_equal` sizes all equal holes in one call
 
