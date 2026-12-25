@@ -26,7 +26,9 @@ def _manager(names_now: list[str], features: dict[str, _Feature]) -> FeatureMana
     manager = FeatureManagerBase.__new__(FeatureManagerBase)
     manager.doc_manager = MagicMock()
     manager.doc_manager.get_active_document.return_value = _Doc()
-    manager._enumerate_features = lambda doc: [{"name": name} for name in names_now]
+    manager._enumerate_features = lambda doc: [
+        {"name": name} for name in names_now if not getattr(features.get(name), "deleted", False)
+    ]
     manager._get_feature_by_index = lambda index: (features.get(names_now[index]), None)
     return manager
 

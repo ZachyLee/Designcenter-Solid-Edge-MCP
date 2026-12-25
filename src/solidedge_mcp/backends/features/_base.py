@@ -725,8 +725,9 @@ class FeatureManagerBase:
             return None, {
                 "error": (
                     f"Invalid feature index: {index}. The active part has "
-                    f"{len(entries)} feature(s). Read them with list_features."
+                    f"{len(entries)} feature(s). Give the feature_name or the 0-based index."
                 ),
+                "available_features": [entry.get("name") for entry in entries],
             }
 
         entry = entries[index]
@@ -735,17 +736,52 @@ class FeatureManagerBase:
         model = doc.Models.Item(entry["body_index"] + 1)
         return model.Features.Item(entry["position_in_body"]), None
 
-    def delete_feature(self, index: int) -> dict[str, Any]:
-        """Delete a feature by 0-based index."""
+    def named_feature_index(self, feature_name: str) -> int | dict[str, Any]:
+        """The index of ``feature_name``, or an error that lists the names there are."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            index = feature_index_of(doc, feature_name)
+            if index is not None:
+                return index
+            return {
+                "error": f"No feature is named '{feature_name}'. Nothing was changed.",
+                "available_features": [each.get("name") for each in self._enumerate_features(doc)],
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def delete_feature(self, index: int, delete_body: bool = False) -> dict[str, Any]:
+        """Delete a feature by 0-based index.
+
+        An imported body goes only with ``delete_body``: it is the whole part. Features
+        that Solid Edge takes away with this one (the pattern of a hole) are in the reply.
+        """
         try:
             feat, err = self._get_feature_by_index(index)
             if err:
                 return err
             assert feat is not None
             name = getattr(feat, "Name", f"Feature_{index}")
+            if describe_feature_type(com_get(feat, "Type"))["type"] == "body" and not delete_body:
+                return {
+                    "error": (
+                        f"Nothing was deleted: '{name}' is an imported body, the solid itself. "
+                        "To take one hole or round away, delete that feature by its name or use "
+                        "delete_topology. To delete the whole body, pass delete_body=true."
+                    )
+                }
+            before = self._feature_names()
             feat.Delete()
             _logger.info(f"Deleted feature: {name} (index={index})")
-            return {"status": "deleted", "feature_name": name, "index": index}
+            reply = {"status": "deleted", "feature_name": name, "index": index}
+            after = self._feature_names()
+            if before is not None and after is not None:
+                if name in after:
+                    return {"error": f"Solid Edge did not delete '{name}'. It is still there."}
+                gone = [each for each in before if each not in after and each != name]
+                if gone:
+                    reply["also_removed"] = gone
+            return reply
         except Exception as e:
             _logger.error(f"Delete feature failed: {e}")
             return error_result(e)

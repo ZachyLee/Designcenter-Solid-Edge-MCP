@@ -27,6 +27,21 @@ new one). Without `find_holes` it works, so it stays in the refusal for a plain 
 
 Files: `backends/sync_edits.py`, `backends/features/_misc.py`, `tools/features/_misc.py`. Tests:
 `tests/unit/test_sync_edits.py`, `tests/unit/test_tools_features.py`.
+### `manage_feature`: `feature_name` picks the feature
+
+`delete`, `suppress`, `unsuppress`, `reorder` and `rename` took a `feature_name` and did not read
+it. They used `index`, whose default was 0. So "delete Hole_1" on an imported part deleted
+`BodyFeature_1`, the whole body. Now:
+
+- `feature_name` picks the feature and wins over `index`. There is no default feature any more:
+  an unknown or missing one changes nothing, and the error lists the names (`available_features`).
+- An imported body is deleted only with `delete_body=true`.
+- `delete` reads the tree again. `also_removed` names features that Solid Edge took away too:
+  deleting a found hole also deletes the pattern that repeats it.
+- Solid Edge 2026 refuses `suppress` on a synchronous part (0x80004021), by name and by index.
+
+Files: `backends/features/_base.py`, `tools/features/_misc.py`. Tests:
+`tests/unit/test_features_index.py`, `tests/unit/test_dead_feature_cleanup.py`.
 
 ### `face_operation` type `find_holes`, and sizing the holes it found
 
