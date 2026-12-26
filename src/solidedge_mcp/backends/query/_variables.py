@@ -6,6 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import describe_exception, error_result
 
+from .. import variants
 from ..comutil import com_get
 from ..constants import (
     DocumentTypeConstants,
@@ -108,6 +109,39 @@ class VariablesMixin:
                 result["formula"] = var.Formula
             result.update(_units_of(var))
             return result
+        except Exception as e:
+            return error_result(e)
+
+    def variants(
+        self,
+        action: str,
+        name: str = "",
+        values: dict[str, float] | None = None,
+        face_id: int = -1,
+        without: list[int] | None = None,
+    ) -> dict[str, Any]:
+        """Family of parts, family of assemblies, SolidWorks configurations (see ``variants``).
+
+        values holds mm or degrees, by the size's own unit.
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            match action:
+                case "variants":
+                    return variants.listing(doc)
+                case "variant_add":
+                    return variants.add(doc, name, values, without)
+                case "variant_use":
+                    return variants.use(doc, name)
+                case "variant_delete":
+                    return variants.delete(doc, name)
+                case "variant_files":
+                    return variants.files(doc, name)
+                case "variant_sizes":
+                    app = self.doc_manager.connection.get_application()
+                    return variants.sizes(app, doc, face_id, values or {})
+                case _:
+                    return variants.from_solidworks(doc)
         except Exception as e:
             return error_result(e)
 

@@ -200,7 +200,9 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "manage_relation": _names("angle"),
     "manage_sheet": _names("views"),
     "measure": _names("path_a", "path_b"),  # 0-based indexes down the assembly tree
-    "manage_variable": _names("value"),  # by the variable's own unit type
+    # value: by the variable's own unit type; values: mm or degrees, read by the backend;
+    # without: 0-based component indexes
+    "manage_variable": _names("value", "values", "without"),
     "print_control": _names("scale"),
     "transform_component": _names("ignore"),  # 0-based component indexes
     "query_body": _names("direction_x", "direction_y", "direction_z"),

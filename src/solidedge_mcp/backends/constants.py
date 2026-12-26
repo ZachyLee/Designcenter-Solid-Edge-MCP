@@ -169,6 +169,12 @@ class VariableNameBy:
     seVariableNameByBoth = 2
 
 
+class VariableVarType:
+    """constant.tlb > VariableVarType: the kinds Variables.Query lists (measured on 2026)."""
+
+    SeVariableVarTypeBoth = 3
+
+
 class seVariableTypeConstants:  # noqa: N801
     """framewrk.tlb > seVariableTypeConstants (named to match the enum).
 

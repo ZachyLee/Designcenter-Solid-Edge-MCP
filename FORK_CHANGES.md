@@ -4,6 +4,28 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-27
+
+### Variants: SolidWorks configurations, family of parts, family of assemblies
+
+New actions on `manage_variable` (the tool count stays 122):
+
+- `variants` lists the variants of the open file, and the configurations the SolidWorks file of the same name
+  beside it holds: how many parts each leaves out, hides or moves, and which SolidWorks had not rebuilt.
+- `solidworks_variants` makes those that differ as variants of the assembly.
+- `variant_add`, `variant_use`, `variant_delete`, `variant_files`: on a part with sizes a family of parts, on an
+  assembly a family of assemblies. What is moved, hidden or left out belongs to the active variant.
+- `variant_sizes` makes one part file per length from an imported part, which has no sizes to drive.
+
+Solid Edge 2026 imports only the configuration that was last saved in SolidWorks. The others are read from the
+file itself (`backends/solidworks_file.py`): SolidWorks 2015 and newer, assemblies. Limits: a configuration that
+SolidWorks had not rebuilt can hold old places; another size of a part is named, not made; the sizes of a
+SolidWorks part file are listed by name only.
+
+Also: a drawing of a family shows the active variant, and names and paths no longer end in `!Master`.
+
+Files: `backends/variants.py` and `backends/solidworks_file.py` (new), `comutil.py`, `invoke.py`.
+
 ## 2026-12-26
 
 ### Drawings: views that fit, sections, hole table, break lines

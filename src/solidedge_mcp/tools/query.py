@@ -73,6 +73,13 @@ def manage_variable(
         "copy_clipboard",
         "add_from_clipboard",
         "set_formula",
+        "variants",
+        "variant_add",
+        "variant_use",
+        "variant_delete",
+        "variant_files",
+        "variant_sizes",
+        "solidworks_variants",
     ] = "set",
     name: str = "",
     value: float | None = None,
@@ -81,8 +88,11 @@ def manage_variable(
     new_name: str | None = None,
     pattern: str = "*",
     case_insensitive: bool = True,
+    values: dict[str, float] | None = None,
+    without: list[int] | None = None,
+    face_id: int = -1,
 ) -> dict[str, Any]:
-    """Manage document variables (Variable Table), the named sizes, of the active document.
+    """Manage the named sizes (Variable Table) and the variants of the active document.
 
     An assembly lists only its own: open the part file first to read a part's sizes.
 
@@ -96,8 +106,34 @@ def manage_variable(
     "Width * 2" survive as formulas.
     rename: name + new_name. query: wildcard pattern [+ case_insensitive].
     translate/copy_clipboard/add_from_clipboard: name [+ units_type].
+
+    Variants (SolidWorks configurations, family of parts, family of assemblies):
+    variants: list them, and what the SolidWorks file beside this one holds. An
+    import brings in one configuration only.
+    solidworks_variants: make the SolidWorks configurations of this assembly as
+    variants, from what the file stores.
+    variant_add: name; a part with sizes: + values {size: mm or degrees}; an
+    assembly: a copy of the active variant [+ without, component indexes to leave
+    out]. What is moved or hidden afterwards belongs to the active variant.
+    variant_use: name, switch to it. variant_delete: name.
+    variant_files: write each variant (or name) as a file of its own beside this one.
+    variant_sizes: an imported part without sizes: face_id of an end face + values
+    {name: overall length in mm}; makes one new part file per length.
+    Assembly variants are saved in the file at once.
     """
     match action:
+        case (
+            "variants"
+            | "variant_add"
+            | "variant_use"
+            | "variant_delete"
+            | "variant_files"
+            | "variant_sizes"
+            | "solidworks_variants"
+        ):
+            return query_manager.variants(
+                action=action, name=name, values=values, face_id=face_id, without=without
+            )
         case "set":
             if value is None:
                 return {"error": "value is required for 'set' action"}

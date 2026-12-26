@@ -76,6 +76,27 @@ UNVERIFIED: frozenset[str] = frozenset(
         "QueryValue",
         "Structure",
         "TerminateProcess",
+        # --- stdlib: re, struct, ctypes, xml ---
+        "DOTALL",
+        "IGNORECASE",
+        "POINTER",
+        "Struct",
+        "Element",
+        "ParseError",
+        # --- oleaut32 and user32 through ctypes ---
+        "GetWindowThreadProcessId",
+        "SafeArrayAccessData",
+        "SafeArrayCreateVector",
+        "SafeArrayDestroy",
+        "SafeArrayGetLBound",
+        "SafeArrayGetUBound",
+        "SafeArrayUnaccessData",
+        "SendMessageTimeoutW",
+        "SysFreeString",
+        # --- IDispatch itself, and our own classes ---
+        "Invoke",
+        "ConvertRefused",
+        "Placed",
         # --- plain Python attributes on our own value objects ----------------
         "X",
         "Y",

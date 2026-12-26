@@ -26,7 +26,7 @@ from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from . import placement_undo, sync_edits
-from .comutil import com_get, late_bound, solid_models
+from .comutil import com_get, document_path, late_bound, solid_models
 from .constants import AssemblyRelationConstants, FaceQueryConstants
 from .gaps import CONTACT, Part, Vector, _chain, _parts, turned
 
@@ -146,7 +146,7 @@ def missing_files(doc: Any) -> dict[str, Any]:
     missing = [
         {"file": str(file), "placed": len(places)} for file, places in doc.GetMissingFilesInfo()
     ]
-    folder = os.path.normcase(os.path.dirname(str(doc.FullName)))
+    folder = os.path.normcase(os.path.dirname(document_path(doc)))
     placed: dict[str, int] = {}
     complete = True
     try:
@@ -196,7 +196,7 @@ def copies(doc: Any, path: list[int]) -> list[list[int]]:
 def swap(doc: Any, paths: list[list[int]], new_file: str) -> dict[str, Any]:
     """Put ``new_file`` in the place of the parts at ``paths``, all in one step."""
     placement_undo.need_together(doc)
-    if _same_file(new_file, str(doc.FullName)):
+    if _same_file(new_file, document_path(doc)):
         raise ValueError("An assembly cannot hold itself.")
     before: dict[tuple[int, ...], tuple[str, str, tuple[Vector, Vector], list[float]]] = {}
     shapes: dict[tuple[str, int], Any] = {}

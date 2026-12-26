@@ -160,6 +160,24 @@ class TestManageVariable:
         manage_variable(action="set", name="Width", value=0.1)
         mock_mgr.set_variable.assert_called_once_with(name="Width", value=0.1)
 
+    @pytest.mark.parametrize(
+        "action",
+        [
+            "variants",
+            "variant_add",
+            "variant_use",
+            "variant_delete",
+            "variant_files",
+            "variant_sizes",
+            "solidworks_variants",
+        ],
+    )
+    def test_variants_get_everything_they_need(self, mock_mgr, action):
+        manage_variable(action=action, name="Long", values={"a": 80.0}, without=[1], face_id=7)
+        mock_mgr.variants.assert_called_once_with(
+            action=action, name="Long", values={"a": 80.0}, face_id=7, without=[1]
+        )
+
     def test_unknown(self, mock_mgr):
         result = manage_variable(action="bogus")
         assert "error" in result

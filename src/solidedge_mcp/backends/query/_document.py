@@ -3,7 +3,7 @@
 import contextlib
 from typing import Any
 
-from solidedge_mcp.backends.comutil import com_get
+from solidedge_mcp.backends.comutil import com_get, document_name, document_path
 from solidedge_mcp.backends.errors import error_result
 
 from ..constants import ModelingModeConstants
@@ -21,8 +21,8 @@ class DocumentQueryMixin:
             doc = self.doc_manager.get_active_document()
 
             properties = {
-                "name": com_get(doc, "Name", "Unknown"),
-                "path": com_get(doc, "FullName", "Unsaved"),
+                "name": document_name(doc),
+                "path": document_path(doc) or "Unsaved",
                 "modified": com_get(doc, "Dirty", False),
                 "read_only": com_get(doc, "ReadOnly", False),
             }

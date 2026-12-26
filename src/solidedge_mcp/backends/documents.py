@@ -13,7 +13,7 @@ from solidedge_mcp.backends.errors import error_result
 
 from . import placement_undo as _placement_undo
 from . import sync_edits as _sync_edits
-from .comutil import com_get
+from .comutil import com_get, document_name, document_path
 from .constants import DocumentTypeConstants, FaceQueryConstants, SheetSectionTypeConstants
 from .features._base import verifies_collection_growth
 from .logging import get_logger
@@ -301,7 +301,7 @@ class DocumentManager:
             return {
                 "status": "opened",
                 "path": file_path,
-                "name": doc.Name,
+                "name": document_name(doc),
                 "type": self._get_document_type(doc),
                 # A file that a crashed Solid Edge still holds opens read-only.
                 "read_only": bool(com_get(doc, "ReadOnly")),
@@ -347,8 +347,8 @@ class DocumentManager:
                 _logger.info(f"Saved document: {doc.Name}")
                 return {
                     "status": "saved",
-                    "path": doc.FullName,
-                    "name": doc.Name,
+                    "path": document_path(doc),
+                    "name": document_name(doc),
                 }
         except Exception as e:
             _logger.error(f"Failed to save document: {e}")
@@ -361,7 +361,7 @@ class DocumentManager:
             if doc is None:
                 return {"error": "No active document"}
 
-            doc_name = doc.Name
+            doc_name = document_name(doc)
             app = self.connection.get_application()
 
             if save:
@@ -426,8 +426,8 @@ class DocumentManager:
                 documents.append(
                     {
                         "index": i,
-                        "name": doc.Name,
-                        "full_path": doc.FullName if doc.FullName else "untitled",
+                        "name": document_name(doc),
+                        "full_path": document_path(doc) or "untitled",
                         "type": self._get_document_type(doc),
                         "modified": bool(doc.Dirty),
                         "read_only": doc.ReadOnly,
@@ -469,7 +469,10 @@ class DocumentManager:
                 # Search by name
                 for i in range(1, docs.Count + 1):
                     d = docs.Item(i)
-                    if d.Name.lower() == name_or_index.lower():  # as Windows does
+                    if name_or_index.lower() in (
+                        d.Name.lower(),
+                        document_name(d).lower(),
+                    ):  # as Windows does
                         doc = d
                         break
                 if doc is None:
@@ -482,8 +485,8 @@ class DocumentManager:
             _logger.info(f"Activated document: {doc.Name}")
             return {
                 "status": "activated",
-                "name": doc.Name,
-                "path": com_get(doc, "FullName", "untitled"),
+                "name": document_name(doc),
+                "path": document_path(doc) or "untitled",
                 "type": self._get_document_type(doc),
             }
         except Exception as e:
@@ -608,8 +611,8 @@ class DocumentManager:
 
             return {
                 "type": doc_type,
-                "name": com_get(doc, "Name", "Unknown"),
-                "path": com_get(doc, "FullName", "untitled"),
+                "name": document_name(doc),
+                "path": document_path(doc) or "untitled",
             }
         except Exception as e:
             return error_result(e)
@@ -882,7 +885,7 @@ class DocumentManager:
             return {
                 "status": "copy_saved",
                 "path": file_path,
-                "active_document": doc.Name,
+                "active_document": document_name(doc),
             }
         except Exception as e:
             return error_result(e)

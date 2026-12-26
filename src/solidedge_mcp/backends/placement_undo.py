@@ -18,7 +18,7 @@ import contextlib
 from collections.abc import Iterator
 from typing import Any
 
-from .comutil import com_get
+from .comutil import com_get, document_path
 
 NOTHING_TO_UNDO = (
     "Nothing to undo in this assembly. Only component moves and turns made "
@@ -36,7 +36,7 @@ _apart: dict[str, _Places] = {}
 
 
 def _key(doc: Any) -> str:
-    return str(com_get(doc, "FullName", "") or id(doc))
+    return document_path(doc) or str(id(doc))
 
 
 def _matrix(occurrence: Any) -> list[float]:

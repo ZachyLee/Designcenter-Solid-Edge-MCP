@@ -410,6 +410,8 @@ RevolvedCutout, Round, Chamfer, Hole, etc.) and allow editing after creation:
 - [x] `PutMatrix` - via `update_component_position`
 - [x] `AssemblyDocument.ReplaceComponents` - via `replace_component`
 - [x] `AssemblyDocument.GetMissingFilesInfo` - via `query_component` property `missing_files`
+- [x] `AssemblyDocument.CreateFamilyFile`, `AssemblyFamilyMembers.NewMember` / `ActivateMember` / `DeleteMember` / `SaveMember`, `AssemblyFamilyMember.ExcludeObject` - via `manage_variable` actions `variant_*` and `solidworks_variants`
+- [x] `FamilyMembers.Add` / `AddFamilyVariable`, `FamilyMember.Value` / `Apply` / `Populate` / `Delete` - via `manage_variable` actions `variant_*` on a part
 - [x] `AssemblyPatterns.CreateDuplicateEx` - via `manage_component` action `pattern_along`
 - [x] `AssemblyDocument.DragComponentRotation` - via `rotate_component` on a linked part
 - [x] `Select` (implicit) - via selection tools

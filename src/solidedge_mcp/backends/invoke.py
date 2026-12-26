@@ -30,6 +30,7 @@ OUT = 2
 IN_OUT = 3
 
 _DISPATCH_METHOD = 1
+_DISPATCH_PROPERTYPUT = 4
 
 ParamType = tuple[int, int]
 
@@ -42,3 +43,9 @@ def invoke_method(obj: Any, name: str, types: tuple[ParamType, ...], *args: Any)
     ole = obj._oleobj_
     dispid = ole.GetIDsOfNames(0, name)
     return ole.InvokeTypes(dispid, 0, _DISPATCH_METHOD, (VT_VOID, 0), types, *args)
+
+
+def put_indexed(obj: Any, name: str, index: int, value: Any) -> None:
+    """Assign ``obj.name(index) = value``, which Python has no way to write for a COM object."""
+    ole = obj._oleobj_
+    ole.Invoke(ole.GetIDsOfNames(0, name), 0, _DISPATCH_PROPERTYPUT, False, index, value)
