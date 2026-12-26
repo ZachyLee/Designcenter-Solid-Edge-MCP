@@ -257,9 +257,12 @@ class TablesMixin:
                 start, key = middle["circle"], KeypointIndexConstants.igCircleCenter
                 origin = "the middle of the hole nearest to the middle of the view"
 
+            home = doc.ActiveSheet
+
             def build() -> Any:
                 table = doc.HoleTables2.Add("", HoleTableType.igByUserSelection)
                 try:
+                    home.Activate()  # the origin mark lands on the active sheet
                     table.AddNewXYoriginEx(start.Reference, key)
                     for hole in holes:
                         table.AddHole(hole["circle"].Reference, 1)

@@ -73,6 +73,7 @@ class View:
     def __init__(
         self, model: Any, code: int, scale: float, at: Any, base: Any = None, kind: int = 1
     ) -> None:
+        self.in_line: Any = None
         self.model, self.code, self.base, self.kind = model, code, base, kind
         self._scale, self.origin = scale, list(at)
         self.DrawingViewType = kind
@@ -110,6 +111,8 @@ class View:
     @ScaleFactor.setter
     def ScaleFactor(self, value: float) -> None:
         self._scale, self.base = value, None
+        if self.in_line is not None:  # Solid Edge gives it to the parent too
+            self.in_line.ScaleFactor = value
 
     def Update(self) -> None:
         self.empty = self.kind == 4 and not self.model.planes[-1].lines
@@ -167,7 +170,7 @@ class Planes(Items):
         def create(section_type: int) -> View:
             plane.section_type = section_type
             view = View(model, VIEW.igLeftView, self.view.ScaleFactor, self.view.origin, kind=4)
-            view.empty = not lines
+            view.empty, view.in_line = not lines, self.view
             model.views.append(view)
             return view
 
@@ -200,7 +203,7 @@ class Views(Items):
     def __init__(self, folds: dict[int, int]) -> None:
         super().__init__()
         self.folds, self.calls = folds, []
-        self.Unalign = MagicMock()
+        self.Unalign = MagicMock(side_effect=lambda: setattr(self[-1], "in_line", None))
 
     def _model(self, name: str, *args: Any) -> View:
         link, code, scale, x, y = args[:5]
@@ -299,7 +302,7 @@ class Table:
         self.cells = [[f"1.{i}", "", "", ""] for i, _ in enumerate(self.holes, 1)]
 
     def AddNewXYoriginEx(self, element: Any, key: int) -> None:
-        self.origin = (element.of, key)
+        self.origin, self.origin_on = (element.of, key), self.draft.active.Name
 
     def AddHole(self, element: Any, origin: int) -> None:
         self.holes.append((element.of, origin))
@@ -606,6 +609,17 @@ class TestSectionView:
         views.Unalign.assert_called_once_with()
         assert "stands elsewhere" in reply["note"] and "overlaps" not in reply
 
+    @pytest.mark.parametrize("scale", [None, 0.5])
+    def test_a_smaller_section_leaves_its_parent_as_it_was(self, scale):
+        """The parent shrank along: the next cut, at places read before, missed its holes."""
+        em, doc, views = drawing(model((0.3, 0.2, 0.1)), "Top", "Front", "Isometric")
+        views[0].SetOrigin(0.25, 0.3)
+        views[1].SetOrigin(0.25, 0.1)
+
+        reply = em.add_section_view(0, "horizontal", scale=scale)
+
+        assert reply["scale"] < 1 and views[0].ScaleFactor == 1.0, reply
+
     def test_bad_input(self):
         em, _, _ = drawing()
         assert "Invalid cut" in em.add_section_view(0, "diagonal")["error"]
@@ -803,6 +817,7 @@ class TestHoleTable:
         def add(settings: str, kind: int) -> Table:
             assert (settings, kind) == ("", 1)
             table = Table(doc.active, (0.105, 0.05), ["Hole", "X", "Y", "Size"])
+            table.draft = doc  # type: ignore[attr-defined]
             doc.HoleTables2.append(table)
             table.Delete = lambda: doc.HoleTables2.remove(table)  # type: ignore[attr-defined]
             return table
@@ -832,6 +847,19 @@ class TestHoleTable:
         [box] = layout.table_boxes(doc.HoleTables2[0], "Sheet1")
         others = [t for t in layout.occupied(doc, doc.active) if t[0] != "hole table"]
         assert not layout.covered_by(box, others) and layout.inside_frame(box, doc.active)
+
+    def test_on_a_new_sheet_the_origin_mark_stays_with_the_view(self, hole_edges, monkeypatch):
+        em, doc, _ = self._doc("Top")
+        real = layout.free_spot
+        monkeypatch.setattr(
+            layout,
+            "free_spot",
+            lambda size, sheet, *a: sheet.Name != "Sheet1" and real(size, sheet, *a) or None,
+        )
+        reply = em.create_hole_table(0)
+        assert reply["sheet_name"] == "Sheet2" and "new sheet" in reply["note"], reply
+        [table] = doc.HoleTables2
+        assert table.sheet.Name == "Sheet2" and table.origin_on == "Sheet1"
 
     def test_or_where_asked(self, hole_edges):
         em, doc, _ = self._doc("Top")

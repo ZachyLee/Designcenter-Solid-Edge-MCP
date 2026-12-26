@@ -248,6 +248,10 @@ def _place_anywhere(
     taken: list[tuple[str, Box]],
     notes: list[str],
 ) -> None:
+    if aligned:
+        # First of all: a new scale goes to every view it is still in line with.
+        unalign(doc, sheet, view)
+        notes.append("There was no room in line with its parent view, so it stands elsewhere.")
     first = float(view.ScaleFactor)
     scales = [first, *(s for s in SCALES if s < first and first / s <= 10.0 and may_shrink)]
     for scale in scales:
@@ -260,9 +264,6 @@ def _place_anywhere(
         spot = layout.free_spot((box[2] - box[0], box[3] - box[1]), sheet, taken)
         if spot is None:
             continue
-        if aligned:
-            unalign(doc, sheet, view)
-            notes.append("There was no room in line with its parent view, so it stands elsewhere.")
         if scale != first:
             notes.append(
                 f"It is drawn at {layout.scale_text(scale)} instead of "
@@ -280,7 +281,7 @@ def _place_anywhere(
 
 
 def unalign(doc: Any, sheet: Any, view: Any) -> None:
-    """Release a view from the ones it lines up with, so that moving it moves only it."""
+    """Release a view from the ones it lines up with, so that moving or scaling it leaves them."""
     selected = doc.SelectSet
     selected.RemoveAll()
     selected.Add(view)

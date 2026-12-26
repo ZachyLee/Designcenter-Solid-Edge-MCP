@@ -933,11 +933,11 @@ class ViewsMixin:
             # on the right or below, where a new view reads best.
             plane.ViewSide = _FAR_SIDE
             view = plane.CreateView(section_type)
+            sides = ("right", "left") if upright else ("down", "up")
+            if scale is not None or (y if upright else x) is not None:
+                unalign(doc, doc.ActiveSheet, view)
             if scale is not None:
                 view.ScaleFactor = scale
-            sides = ("right", "left") if upright else ("down", "up")
-            if (y if upright else x) is not None:
-                unalign(doc, doc.ActiveSheet, view)
             result = finish_view(
                 doc,
                 view,

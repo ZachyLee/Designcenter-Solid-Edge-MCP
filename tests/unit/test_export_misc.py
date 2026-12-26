@@ -80,7 +80,7 @@ class TestActivateDocument:
         docs.Item.side_effect = lambda i: [None, doc1, doc2][i]
         app.Documents = docs
 
-        result = dm.activate_document("Part2.par")
+        result = dm.activate_document("part2.PAR")
         assert result["status"] == "activated"
         doc2.Activate.assert_called_once()
 

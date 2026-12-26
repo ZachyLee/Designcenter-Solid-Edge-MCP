@@ -469,7 +469,7 @@ class DocumentManager:
                 # Search by name
                 for i in range(1, docs.Count + 1):
                     d = docs.Item(i)
-                    if d.Name == name_or_index:
+                    if d.Name.lower() == name_or_index.lower():  # as Windows does
                         doc = d
                         break
                 if doc is None:
