@@ -119,7 +119,7 @@ def test_a_save_and_a_close_with_save_store_the_real_places(monkeypatch):
     saved = []
     doc.Save.side_effect = lambda: saved.append(place["now"][14])
     documents = DocumentManager(MagicMock())
-    documents.active_document = doc
+    documents.connection.get_application.return_value.ActiveDocument = doc
     apart = [0.0] * 14 + [0.5, 0.0]
     placement_undo.explode(doc, [(part, apart)])
     documents.save_document()

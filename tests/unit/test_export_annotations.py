@@ -118,11 +118,11 @@ class FakeDimensions:
     def AddRadialDiameter(self, *args):
         return self._record("AddRadialDiameter", args, 0.06)
 
-    def AddCoordinateOrigin(self, *args):
-        return self._record("AddCoordinateOrigin", args, 0.0)
+    def AddCoordinateOriginEx(self, *args):
+        return self._record("AddCoordinateOriginEx", args, 0.0)
 
-    def AddCoordinate(self, *args):
-        return self._record("AddCoordinate", args, 0.1)
+    def AddCoordinateEx(self, *args):
+        return self._record("AddCoordinateEx", args, 0.1)
 
     def AddLength(self, *args):
         return self._record("AddLength", args, 0.1)
@@ -329,7 +329,7 @@ class TestAddOrdinateDimension:
         result = em.add_ordinate_dimension(0.05, 0.05, 0.15, 0.05)
 
         assert result["status"] == "created"
-        assert sheet.Dimensions.names() == ["AddCoordinateOrigin", "AddCoordinate"]
+        assert sheet.Dimensions.names() == ["AddCoordinateOriginEx", "AddCoordinateEx"]
         assert len(result["attached_to"]) == 2
 
     def test_empty_sheet(self, export_mgr):

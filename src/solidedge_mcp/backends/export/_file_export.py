@@ -2,17 +2,24 @@
 
 import contextlib
 import os
+import re
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from .. import sheet_parts
+from ..comutil import com_get
+from ..constants import ApplicationGlobalConstants, DocumentTypeConstants, SheetFitConstants
 from ..logging import get_logger
 from ..validation import guard_overwrite
 from ..volume_report import active_body_box, assembly_box
+from ._drawing import out_of_date, working_sheets
+from ._sheet_layout import views_on
 from ._stl_units import stl_to_millimetres
 
 _logger = get_logger(__name__)
+
+_ALL_SHEETS = 1  # of seApplicationGlobalDraftSaveAsPDFSheetOptions; 0 is the active sheet
 
 
 class FileExportMixin:
@@ -157,26 +164,80 @@ class FileExportMixin:
         except Exception as e:
             return error_result(e)
 
-    def export_to_pdf(
-        self,
-        file_path: str,
-        overwrite: bool = False,
-    ) -> dict[str, Any]:
-        """Export drawing to PDF"""
+    def export_to_pdf(self, file_path: str, overwrite: bool = False) -> dict[str, Any]:
+        """Export the active document to PDF, a drawing with all of its sheets.
+
+        Solid Edge writes only the sheet on screen unless its own option says
+        otherwise, so that option is changed for this one export.
+        """
+        if not file_path.lower().endswith(".pdf"):
+            file_path += ".pdf"
+        return self._export_drawing(file_path, "PDF", overwrite)
+
+    def export_to_dwg(self, file_path: str, overwrite: bool = False) -> dict[str, Any]:
+        """Export the active drawing to DWG."""
+        if not file_path.lower().endswith(".dwg"):
+            file_path += ".dwg"
+        err = self._require_draft(
+            self.doc_manager.get_active_document(),
+            "Only a drawing can be exported to DWG. Make one first with "
+            "manage_sheet(action='create_drawing').",
+        )
+        return err or self._export_drawing(file_path, "DWG", overwrite)
+
+    def _export_drawing(self, file_path: str, kind: str, overwrite: bool) -> dict[str, Any]:
         try:
             doc = self.doc_manager.get_active_document()
-
-            if not file_path.lower().endswith(".pdf"):
-                file_path += ".pdf"
-
-            # PDF export typically works for draft documents
             err = guard_overwrite(file_path, overwrite)
             if err:
                 return err
-
-            doc.SaveCopyAs(file_path)
-
-            return {"status": "exported", "format": "PDF", "path": file_path}
+            sheets = None
+            if com_get(doc, "Type") == DocumentTypeConstants.igDraftDocument:
+                if not com_get(doc, "Path"):
+                    return {
+                        "error": "Save the drawing first (save_document, a .dft file): until then "
+                        "its title block prints an error where the date and file name belong."
+                    }
+                sheets = len(working_sheets(doc))
+                with contextlib.suppress(Exception):
+                    doc.UpdatePropertyTextCacheAndDisplay()
+            app = self.doc_manager.connection.get_application()
+            if kind == "PDF" and sheets:
+                option = ApplicationGlobalConstants.seApplicationGlobalDraftSaveAsPDFSheetOptions
+                before = app.GetGlobalParameter(option)
+                app.SetGlobalParameter(option, _ALL_SHEETS)
+                try:
+                    doc.SaveCopyAs(file_path)
+                finally:
+                    app.SetGlobalParameter(option, before)
+            else:
+                doc.SaveCopyAs(file_path)
+            if not os.path.exists(file_path):
+                return {"error": f"Solid Edge wrote no {kind} file.", "path": file_path}
+            result: dict[str, Any] = {
+                "status": "exported",
+                "format": kind,
+                "path": file_path,
+                "size_bytes": os.path.getsize(file_path),
+            }
+            if sheets:
+                result["sheet_count"] = sheets
+                old = [
+                    f"{sheet.Name}: view {index}"
+                    for sheet in working_sheets(doc)
+                    for index, view in enumerate(views_on(sheet))
+                    if out_of_date(view)
+                ]
+                if old:
+                    result["warning"] = (
+                        f"The model changed after these views were drawn ({', '.join(old)}). "
+                        "Update them with manage_drawing_view(action='update_all') and export "
+                        "again."
+                    )
+            if kind == "PDF":
+                with open(file_path, "rb") as written:
+                    result["pages"] = len(re.findall(rb"/Type\s*/Page\b", written.read()))
+            return result
         except Exception as e:
             return error_result(e)
 
@@ -326,10 +387,14 @@ class FileExportMixin:
             if not any(file_path.lower().endswith(ext) for ext in valid_exts):
                 file_path += ".png"
 
-            # Get the window and view
-            view, err = self._resolve_view(doc, "No window available for screenshot")
-            if err:
-                return err
+            # A drawing's window has no View: the window itself fits and saves.
+            if com_get(doc, "Type") == DocumentTypeConstants.igDraftDocument:
+                view = doc.Windows.Item(1)
+                view.FitEx(SheetFitConstants.igFitAll)
+            else:
+                view, err = self._resolve_view(doc, "No window available for screenshot")
+                if err:
+                    return err
 
             # View.SaveAsImage(Filename, Width, Height)
             err = guard_overwrite(file_path, overwrite)
@@ -450,6 +515,10 @@ class FileExportMixin:
     def export_pdf(self, file_path: str, overwrite: bool = False) -> dict[str, Any]:
         """Alias for export_to_pdf"""
         return self.export_to_pdf(file_path, overwrite=overwrite)
+
+    def export_dwg(self, file_path: str, overwrite: bool = False) -> dict[str, Any]:
+        """Alias for export_to_dwg"""
+        return self.export_to_dwg(file_path, overwrite=overwrite)
 
     def export_dxf(self, file_path: str, overwrite: bool = False) -> dict[str, Any]:
         """Alias for export_to_dxf"""

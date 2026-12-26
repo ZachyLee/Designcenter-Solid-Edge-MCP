@@ -388,6 +388,7 @@ class TestCloseSaysWhetherToSave:
         doc = MagicMock()
         doc.Name = "Part1"
         doc.Dirty = dirty
+        app.ActiveDocument = doc
         dm = DocumentManager(conn)
         dm.active_document = doc
         return dm, doc

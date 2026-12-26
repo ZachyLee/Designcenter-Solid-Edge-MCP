@@ -329,9 +329,10 @@ class TestTheCollectionBackedCreatorsAreWrapped:
 
     def test_draft_tables(self):
         self._wrapped(
-            "solidedge_mcp.backends.export._drawing",
-            "DrawingMixin",
+            "solidedge_mcp.backends.export._tables",
+            "TablesMixin",
             "create_parts_list",
+            "create_hole_table",
         )
         self._wrapped(
             "solidedge_mcp.backends.export._draft",

@@ -77,7 +77,24 @@ class Hit:
     collection: str = ""
     index: int = 0
     center: tuple[float, float] | None = None
+    #: The radius of the model, not of the curve as drawn.
     radius: float | None = None
+    #: The ends, the middle and the four outermost points, on the sheet.
+    keypoints: tuple[tuple[float, float], ...] = ()
+
+    @property
+    def target(self) -> Any:
+        """What a dimension takes: geometry in a view goes in as its Reference.
+
+        The drawn element itself is accepted too, and then the coordinates are
+        read as if the view stood at scale 1 on the corner of the sheet, so the
+        dimension measures between two wrong points. Verified on Solid Edge 2026.
+        """
+        return self.obj if self.source == "sheet" else com_get(self.obj, "Reference", self.obj)
+
+    def snap(self, x: float, y: float) -> tuple[float, float]:
+        """The keypoint nearest to (x, y), or that point where there is none."""
+        return min(self.keypoints, key=lambda p: math.dist(p, (x, y)), default=(x, y))
 
     @property
     def identity(self) -> tuple[str, str, int]:
@@ -144,6 +161,16 @@ def _keypoint_distance(obj: Any, px: float, py: float, to_sheet: Mapper) -> floa
     return best
 
 
+def _curve_keypoints(
+    obj: Any, kind: str, centre: tuple[float, float], radius: float, to_sheet: Mapper
+) -> tuple[tuple[float, float], ...]:
+    x, y = centre
+    if kind == "circle":
+        return (centre, (x - radius, y), (x + radius, y), (x, y - radius), (x, y + radius))
+    ends = (_point(obj, "GetStartPoint"), _point(obj, "GetEndPoint"))
+    return (centre, *(to_sheet(*end) for end in ends if end is not None))
+
+
 def _measure(
     obj: Any,
     kind: str,
@@ -161,8 +188,9 @@ def _measure(
         end = _point(obj, "GetEndPoint")
         if start is None or end is None:
             return None
-        gap = _distance_to_segment(px, py, to_sheet(*start), to_sheet(*end))
-        return Hit(obj=obj, kind=kind, distance=gap, source=source, **tag)
+        ends = (to_sheet(*start), to_sheet(*end))
+        gap = _distance_to_segment(px, py, *ends)
+        return Hit(obj=obj, kind=kind, distance=gap, source=source, keypoints=ends, **tag)
 
     if kind in ("circle", "arc"):
         centre = _point(obj, "GetCenterPoint")
@@ -170,8 +198,11 @@ def _measure(
         if centre is None or radius is None:
             return None
         sheet_centre = to_sheet(*centre)
-        # Distance to the curve, not to the centre: a click lands on the ring.
-        gap = abs(math.hypot(px - sheet_centre[0], py - sheet_centre[1]) - float(radius))
+        # The radius is that of the model: on the sheet it has the view's scale.
+        drawn = math.dist(sheet_centre, to_sheet(centre[0] + float(radius), centre[1]))
+        # A click lands on the ring or on the middle, whichever is nearer.
+        off = math.hypot(px - sheet_centre[0], py - sheet_centre[1])
+        gap = min(abs(off - drawn), off)
         return Hit(
             obj=obj,
             kind=kind,
@@ -179,6 +210,7 @@ def _measure(
             source=source,
             center=sheet_centre,
             radius=float(radius),
+            keypoints=_curve_keypoints(obj, kind, sheet_centre, drawn, to_sheet),
             **tag,
         )
 
@@ -192,22 +224,94 @@ def _identity(x: float, y: float) -> tuple[float, float]:
     return (x, y)
 
 
-def _view_mapper(view: Any) -> Mapper:
-    """A view-to-sheet converter, falling back to the view origin."""
+def view_mapper(view: Any) -> Mapper:
+    """A view-to-sheet converter, falling back to the view origin.
 
-    def convert(x: float, y: float) -> tuple[float, float]:
-        try:
-            sheet_point = view.ViewToSheet(x, y)
-            return (float(sheet_point[0]), float(sheet_point[1]))
-        except Exception:
-            origin = _point(view, "GetOrigin") or (0.0, 0.0)
-            return (origin[0] + x, origin[1] + y)
+    A view is placed and scaled, never bent, so three points say where every
+    other one goes: asking Solid Edge for each point of a drawing of 94 parts
+    took 14 seconds.
+    """
+    try:
+        x0, y0 = (float(v) for v in view.ViewToSheet(0.0, 0.0)[:2])
+        x1, y1 = (float(v) for v in view.ViewToSheet(1.0, 0.0)[:2])
+        x2, y2 = (float(v) for v in view.ViewToSheet(0.0, 1.0)[:2])
+    except Exception:
+        origin = _point(view, "GetOrigin") or (0.0, 0.0)
+        return lambda x, y: (origin[0] + x, origin[1] + y)
+    return lambda x, y: (
+        x0 + (x1 - x0) * x + (x2 - x0) * y,
+        y0 + (y1 - y0) * x + (y2 - y0) * y,
+    )
 
-    return convert
+
+def outermost_points(view: Any) -> list[tuple[Any, tuple[float, float]]] | None:
+    """What to dimension at the far left, right, bottom and top of a view, or None.
+
+    ``Range`` of a drawn element is exact, unlike that of the view, which has a
+    margin and may hold more than is drawn. Of several elements equally far out
+    the one nearest the lower left is taken: the overall dimensions stand below
+    and to the left of the view. None when a far side is a free curve, which
+    has no point there to measure from.
+    """
+    # Each: how far out, how far from the lower left, the element and its kind.
+    best: list[tuple[float, float, Any, str] | None] = [None] * 4
+    for name, kind in _VIEW_COLLECTIONS.items():
+        collection = com_get(view, name)
+        for at in range(1, int(com_get(collection, "Count", 0) or 0) + 1):
+            element = collection.Item(at)
+            try:
+                x1, y1, x2, y2 = (float(v) for v in element.Range())
+            except Exception:
+                continue
+            for side, (out, across) in enumerate(((-x1, y1), (x2, y1), (-y1, x1), (y2, x1))):
+                now = best[side]
+                if (
+                    now is None
+                    or out > now[0] + _SAME
+                    or (out > now[0] - _SAME and across < now[1])
+                ):
+                    best[side] = (out, across, element, kind)
+    to_sheet = view_mapper(view)
+    found = []
+    for side, winner in enumerate(best):
+        if winner is None:
+            return None
+        out, _, element, kind = winner
+        hit = _measure(element, kind, 0.0, 0.0, lambda x, y: (x, y), "view")
+        if hit is None:
+            return None
+        points = list(hit.keypoints)
+        if hit.center and hit.radius:  # an arc's own keypoints leave out where it bulges
+            (x, y), r = hit.center, hit.radius
+            points += [(x - r, y), (x + r, y), (x, y - r), (x, y + r)]
+        axis, sign = side // 2, 1 if side % 2 else -1
+        there = [p for p in points if abs(sign * p[axis] - out) < _SAME]
+        if not there:
+            return None
+        found.append((hit.target, to_sheet(*min(there, key=lambda p: p[1 - axis]))))
+    return found
 
 
-def _sources(sheet: Any) -> Iterator[tuple[Any, str, Mapper, str, str]]:
-    """Yield (collection, kind, to_sheet, source, name) for the whole sheet."""
+#: A point this far outside a view cannot be meant for something in it.
+_REACH = 0.02
+#: Two places closer than this are the same place.
+_SAME = 1e-6
+
+
+def _out_of_reach(view: Any, near: tuple[float, float] | None) -> bool:
+    if near is None:
+        return False
+    try:
+        x1, y1, x2, y2 = (float(v) for v in view.Range())
+    except Exception:
+        return False
+    return not (x1 - _REACH <= near[0] <= x2 + _REACH and y1 - _REACH <= near[1] <= y2 + _REACH)
+
+
+def _sources(
+    sheet: Any, near: tuple[float, float] | None = None
+) -> Iterator[tuple[Any, str, Mapper, str, str]]:
+    """Yield (collection, kind, to_sheet, source, name) for the sheet, or for what is near."""
     for name, kind in _SHEET_COLLECTIONS.items():
         collection = com_get(sheet, name)
         if collection is not None:
@@ -220,7 +324,9 @@ def _sources(sheet: Any) -> Iterator[tuple[Any, str, Mapper, str, str]]:
             view = views.Item(index)
         except Exception:
             continue
-        convert = _view_mapper(view)
+        if _out_of_reach(view, near):
+            continue
+        convert = view_mapper(view)
         label = f"view {index - 1}"
         for name, kind in _VIEW_COLLECTIONS.items():
             collection = com_get(view, name)
@@ -252,7 +358,7 @@ def nearest_element(
     """
     best: Hit | None = None
     scanned = 0
-    for collection, kind, to_sheet, source, name in _sources(sheet):
+    for collection, kind, to_sheet, source, name in _sources(sheet, (x, y)):
         if kinds is not None and kind not in kinds:
             continue
         count = int(com_get(collection, "Count", 0) or 0)

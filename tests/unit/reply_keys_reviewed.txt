@@ -1,3 +1,7 @@
+.asm
+.par
+.psm
+.pwd
 1
 2
 3
@@ -109,6 +113,7 @@ after
 all_attributes
 all_sheets
 already_filled_by
+also_on_sheet
 also_removed
 analysis
 angle
@@ -126,7 +131,10 @@ available_features
 axes
 axis_face_index
 background
+balloon_note
 balloons
+balloons_added
+base
 bend
 bend_angle
 bend_count
@@ -209,6 +217,7 @@ crown_type
 curve_edge_index
 curve_end
 curve_result
+cut
 cutout
 cutout_related_methods
 datum_frames
@@ -222,6 +231,7 @@ dialog_dismissed
 dialogs
 dimension_type
 dimension_type_name
+dimension_values
 dimensions
 disconnected
 display_alerts
@@ -236,6 +246,7 @@ document_name
 document_type
 documents
 documents_count
+down
 draft
 draft_angle
 draft_name
@@ -253,6 +264,7 @@ elements
 elements_created
 ellipse
 ellipses
+empty
 end_angle
 end_caps
 ended
@@ -391,6 +403,7 @@ key
 keypoint_type
 kind
 layers
+layout
 leaders
 libraries
 library
@@ -413,6 +426,7 @@ mated
 material
 material_properties
 materials
+measured_from
 message
 method
 methods
@@ -480,6 +494,7 @@ occurrence1_name
 occurrence2
 occurrence2_index
 occurrence2_name
+off_sheet
 offset_side
 old_file
 old_formula
@@ -500,12 +515,15 @@ original_name
 origins_after
 origins_before
 other_holes
+out_of_date
 output
 outside
 outside_note
 outside_the_folder
 overlapping_at_start_not_checked
+overlaps
 override
+pages
 parameter
 parent_plane
 parent_plane_index
@@ -594,6 +612,9 @@ reversed_to_ccw
 revision_id
 revolutions
 round
+row_count
+rows
+rows_without_balloon
 running
 running_seconds
 same_holes
@@ -601,6 +622,7 @@ saved
 scale
 scale_factor
 scale_or_angle
+scale_text
 screen
 screen_updating
 screen_updating_error
@@ -655,6 +677,7 @@ status
 status_code
 status_ex
 stays
+stepped_holes
 stl
 style
 style_name
@@ -675,6 +698,7 @@ symbols
 symmetric
 synchronous
 system_name
+tables
 tag
 target_index
 target_type
@@ -745,6 +769,7 @@ view_index
 view_index1
 view_index2
 view_name
+views
 views_added
 views_failed
 views_requested

@@ -10,6 +10,7 @@ from ._draft import DraftMixin
 from ._drawing import DrawingMixin
 from ._file_export import FileExportMixin
 from ._part_meshes import PartMeshesMixin
+from ._tables import TablesMixin
 from ._view_model import ViewModel
 from ._views import ViewsMixin
 
@@ -19,6 +20,7 @@ class ExportManager(
     PartMeshesMixin,
     DrawingMixin,
     ViewsMixin,
+    TablesMixin,
     AnnotationsMixin,
     DraftMixin,
     ExportManagerBase,

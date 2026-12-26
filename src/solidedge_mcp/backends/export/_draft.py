@@ -13,6 +13,7 @@ from ..constants import DraftPrintOrientationConstants
 from ..features._base import verifies_collection_growth
 from ..logging import get_logger
 from ..query._base import BodyNotReachableError, all_faces, body_of
+from ..value_units import dimension_units
 from ._base import NOT_A_DRAFT, com_get
 
 _logger = get_logger(__name__)
@@ -266,6 +267,17 @@ class DraftMixin:
                     else:
                         result[key] = 0
 
+            # What the dimensions say, not only how many there are.
+            dimensions = com_get(pmi, "Dimensions")
+            values = []
+            for index in range(1, int(com_get(dimensions, "Count", 0) or 0) + 1):
+                dimension = dimensions.Item(index)
+                info: dict[str, Any] = {"index": index - 1, "name": com_get(dimension, "Name")}
+                info["value"] = com_get(dimension, "Value")
+                info.update(dimension_units(dimension))
+                values.append(info)
+            if values:
+                result["dimension_values"] = values
             return result
         except Exception as e:
             return error_result(e)

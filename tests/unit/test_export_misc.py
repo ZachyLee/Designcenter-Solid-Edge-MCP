@@ -80,7 +80,7 @@ class TestActivateDocument:
         docs.Item.side_effect = lambda i: [None, doc1, doc2][i]
         app.Documents = docs
 
-        result = dm.activate_document("Part2.par")
+        result = dm.activate_document("part2.PAR")
         assert result["status"] == "activated"
         doc2.Activate.assert_called_once()
 
@@ -1650,9 +1650,25 @@ class TestSaveCopyAs:
         app = MagicMock()
         conn.get_application.return_value = app
         dm = DocumentManager(conn)
-        dm.active_document = MagicMock()
+        dm.active_document = app.ActiveDocument
         dm.active_document.Name = "part1.par"
         return dm
+
+    def test_a_drawing_that_came_in_front_is_saved_and_not_its_model(self, doc_mgr):
+        """The model was written to the .dft file, under the drawing's name."""
+        model = doc_mgr.active_document
+        drawing = MagicMock(FullName="Draft1")
+        doc_mgr.connection.get_application.return_value.ActiveDocument = drawing
+
+        doc_mgr.save_document("C:/temp/new.dft")
+        doc_mgr.save_document()
+        doc_mgr.close_document(save=False)
+
+        drawing.SaveAs.assert_called_once_with("C:/temp/new.dft")
+        drawing.Save.assert_called_once_with()
+        drawing.Close.assert_called_once_with(False)
+        model.SaveAs.assert_not_called()
+        model.Close.assert_not_called()
 
     def test_success(self, doc_mgr):
         result = doc_mgr.save_copy_as("C:/temp/copy.par")
@@ -1663,6 +1679,7 @@ class TestSaveCopyAs:
 
     def test_no_active_document(self, doc_mgr):
         doc_mgr.active_document = None
+        doc_mgr.connection.get_application.return_value.ActiveDocument = None
         result = doc_mgr.save_copy_as("C:/temp/copy.par")
         assert "error" in result
         assert "No active document" in result["error"]

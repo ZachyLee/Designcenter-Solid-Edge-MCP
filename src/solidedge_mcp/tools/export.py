@@ -27,6 +27,7 @@ def export_file(
         "stl",
         "iges",
         "pdf",
+        "dwg",
         "dxf",
         "parasolid",
         "jt",
@@ -50,7 +51,8 @@ def export_file(
     answers one with a modal prompt that blocks every later call.
     plmxml: also ini_file_path. image: screenshot at width x height pixels.
     flat_dxf: the flat pattern of a sheet metal part, made or refreshed first (a solid
-    part: sheet_metal_misc, action convert, before it). pdf/dxf work best on drafts.
+    part: sheet_metal_misc, action convert, before it). pdf/dwg/dxf of a drawing: save
+    the drawing as .dft first; a pdf holds all of its sheets.
     stl_parts (assembly): file_path is a folder; one mm STL per part file plus
     parts.json (every placed part: key = 0-based index path "2/0", file, stl,
     4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only
@@ -72,6 +74,8 @@ def export_file(
             return export_manager.export_iges(file_path=file_path, overwrite=overwrite)
         case "pdf":
             return export_manager.export_pdf(file_path=file_path, overwrite=overwrite)
+        case "dwg":
+            return export_manager.export_dwg(file_path=file_path, overwrite=overwrite)
         case "dxf":
             return export_manager.export_dxf(file_path=file_path, overwrite=overwrite)
         case "parasolid":
@@ -109,6 +113,7 @@ def export_file(
 
 def add_drawing_view(
     type: Literal[
+        "model",
         "part",
         "sheet_metal",
         "weldment",
@@ -116,80 +121,108 @@ def add_drawing_view(
         "assembly_ex",
         "with_config",
         "projected",
-        "detail",
         "auxiliary",
+        "section",
+        "broken_out",
+        "detail",
         "draft",
         "by_draft_view",
-        "section",
-    ] = "part",
-    x: float = 0.15,
-    y: float = 0.15,
+    ] = "model",
+    x: float | None = None,
+    y: float | None = None,
     orientation: DrawingViewOrientation = "Isometric",
-    scale: float = 1.0,
+    scale: float | None = None,
     config: str | None = None,
-    configuration: str = "Default",
+    configuration: str | None = None,
     parent_view_index: int = 0,
     fold_direction: Literal["Up", "Down", "Left", "Right"] = "Up",
-    center_x: float = 0.0,
-    center_y: float = 0.0,
-    radius: float = 0.01,
+    cut: Literal["vertical", "horizontal"] = "vertical",
+    center_x: float | None = None,
+    center_y: float | None = None,
+    radius: float | None = None,
+    depth: float | None = None,
+    target_view_index: int | None = None,
     source_view_index: int = 0,
     section_type: int = 0,
 ) -> dict[str, Any]:
-    """Add a drawing view to the active draft. Positions/radii in mm.
+    """Add a view to the active drawing. All positions are mm on the SHEET.
 
-    x,y place the view on the sheet. part/sheet_metal/weldment and
-    assembly/assembly_ex/with_config:
-    orientation + scale (assembly_ex adds config; with_config adds
-    configuration). projected/auxiliary: 0-based parent_view_index +
-    fold_direction. detail: parent_view_index + circle center_x/center_y/radius.
-    by_draft_view: 0-based source_view_index. section: parent_view_index +
-    section_type (raw SectionTypeConstants int).
+    Leave out x,y (the middle of the view) and it goes in line with its parent
+    or to a free spot; leave out scale and it fits the other views. The reply
+    says where it is (box) and warns with off_sheet or overlaps.
+    model (also part/assembly/...): the linked model in an orientation;
+    configuration names one of its configurations.
+    projected: folded from 0-based parent_view_index in fold_direction.
+    section: cuts the parent right across, vertical or horizontal, through its
+    middle or through center_x (vertical) / center_y (horizontal).
+    broken_out: opens a round hole in a view to show the inside: circle
+    center_x/center_y/radius on the parent (default its middle), depth in mm of
+    the model from the front (default half way), shown in target_view_index
+    (default the parent). The view must look at the outside; no new view.
+    detail: a circle on the parent, enlarged (default twice; radius default 15).
+    by_draft_view: a copy of source_view_index.
     """
     match type:
-        case "part" | "sheet_metal" | "weldment":
+        case (
+            "model"
+            | "part"
+            | "sheet_metal"
+            | "weldment"
+            | "assembly"
+            | "assembly_ex"
+            | "with_config"
+        ):
             return export_manager.add_model_drawing_view(
-                x=x, y=y, orientation=orientation, scale=scale, model=type
+                x=x,
+                y=y,
+                orientation=orientation,
+                scale=scale,
+                configuration=configuration or config,
             )
-        case "assembly":
-            return export_manager.add_assembly_drawing_view(
-                x=x, y=y, orientation=orientation, scale=scale
-            )
-        case "assembly_ex":
-            return export_manager.add_assembly_drawing_view_ex(
-                x=x, y=y, orientation=orientation, scale=scale, config=config
-            )
-        case "with_config":
-            return export_manager.add_drawing_view_with_config(
-                x=x, y=y, orientation=orientation, scale=scale, configuration=configuration
-            )
-        case "projected":
+        case "projected" | "auxiliary":
             return export_manager.add_projected_view(
                 parent_view_index=parent_view_index, fold_direction=fold_direction, x=x, y=y
+            )
+        case "section":
+            return export_manager.add_section_view(
+                parent_view_index=parent_view_index,
+                cut=cut,
+                center_x=center_x,
+                center_y=center_y,
+                x=x,
+                y=y,
+                scale=scale,
+                section_type=section_type,
+            )
+        case "broken_out":
+            return export_manager.add_broken_out_section(
+                parent_view_index=parent_view_index,
+                center_x=center_x,
+                center_y=center_y,
+                radius=radius,
+                depth=depth,
+                target_view_index=target_view_index,
             )
         case "detail":
             return export_manager.add_detail_view(
                 parent_view_index=parent_view_index,
                 center_x=center_x,
                 center_y=center_y,
-                radius=radius,
+                radius=0.015 if radius is None else radius,
                 x=x,
                 y=y,
                 scale=scale,
             )
-        case "auxiliary":
-            return export_manager.add_auxiliary_view(
-                parent_view_index=parent_view_index, x=x, y=y, fold_direction=fold_direction
-            )
         case "draft":
-            return export_manager.add_draft_view(x=x, y=y)
+            return export_manager.add_draft_view(
+                x=0.15 if x is None else x, y=0.15 if y is None else y
+            )
         case "by_draft_view":
             return export_manager.add_by_draft_view(
-                source_view_index=source_view_index, x=x, y=y, scale=scale
-            )
-        case "section":
-            return export_manager.add_section_cut(
-                view_index=parent_view_index, x=x, y=y, section_type=section_type
+                source_view_index=source_view_index,
+                x=0.15 if x is None else x,
+                y=0.15 if y is None else y,
+                scale=scale,
             )
         case _:
             return {"error": f"Unknown type: {type}"}
@@ -216,6 +249,8 @@ def manage_drawing_view(
         "get_dimensions",
         "align",
         "update_all",
+        "break",
+        "unbreak",
     ],
     view_index: int = 0,
     view_index2: int = 0,
@@ -227,13 +262,21 @@ def manage_drawing_view(
     orientation: DrawingViewOrientation = "Front",
     align: bool = True,
     force_update: bool = True,
+    direction: Literal["vertical", "horizontal"] | None = None,
+    break_from: float | None = None,
+    break_to: float | None = None,
 ) -> dict[str, Any]:
     """Manage an existing drawing view (0-based view_index). Lengths in mm.
 
     show_tangent_edges/show_hidden_edges: show. set_scale: scale.
-    move: x,y. set_display_mode: mode. set_orientation: orientation.
+    move: the middle of the view to x,y on the sheet; views in line follow.
+    set_display_mode: mode. set_orientation: orientation.
     align: second view via 0-based view_index2 + align flag.
-    update_all: force_update (ignores view_index). delete removes the view.
+    break: shorten a long view with two break lines, vertical ones (width) or
+    horizontal ones (height), leaving out break_from to break_to on the sheet
+    (default the middle half); dimensions keep the true length. unbreak: undo.
+    update_all: force_update (ignores view_index); replies with the rows of the
+    parts lists and hole tables as they are now. delete removes the view.
     """
     match action:
         case "get_model_link":
@@ -268,6 +311,15 @@ def manage_drawing_view(
             )
         case "update_all":
             return export_manager.update_all_views(force_update=force_update)
+        case "break":
+            return export_manager.break_drawing_view(
+                view_index=view_index,
+                direction=direction,
+                break_from=break_from,
+                break_to=break_to,
+            )
+        case "unbreak":
+            return export_manager.unbreak_drawing_view(view_index=view_index)
         case _:
             return {"error": f"Unknown action: {action}"}
 
@@ -321,6 +373,7 @@ def add_annotation(
 def add_dimension_annotation(
     type: Literal[
         "dimension",
+        "overall",
         "angular_dimension",
         "radial_dimension",
         "diameter_dimension",
@@ -340,26 +393,38 @@ def add_dimension_annotation(
     point_y: float = 0.0,
     origin_x: float = 0.0,
     origin_y: float = 0.0,
+    view_index: int = 0,
+    direction: Literal["aligned", "horizontal", "vertical"] = "aligned",
 ) -> dict[str, Any]:
     """Add a dimension annotation to the active draft. All coordinates in mm.
+
+    Points are on the SHEET, not on the model: take them from query_sheet
+    (view boxes, hole middles). overall: the full width and height of the view
+    at 0-based view_index, no points needed; with all that sticks out, so not
+    always the thickness of a plate.
 
     Solid Edge dimensions attach to a drawing element, so each coordinate is
     resolved to the nearest element on the sheet, the way a mouse pick would.
     The sheet needs geometry near the point: draft 2D geometry, or a drawing
-    view of a model. The result reports what each end attached to.
+    view of a model. The result reports what each end attached to, and value is
+    the true size on the model: check it.
 
-    dimension: (x1,y1)-(x2,y2), a point-to-point distance.
+    dimension: (x1,y1)-(x2,y2), straight, or only the horizontal or vertical
+        part of it (direction). Ends snap to line ends and circle middles.
     angular_dimension: a point on each of two lines, (x1,y1) and (x3,y3);
         (x2,y2) is the vertex, recorded but derived by Solid Edge.
     radial_dimension/diameter_dimension: center_x/y + point_x/y on the curve.
-    ordinate_dimension: origin_x/y + point_x/y.
+    ordinate_dimension: origin_x/y + point_x/y, horizontal unless direction is
+        vertical.
     dim_x/dim_y are ignored; Solid Edge places the dimension text itself.
     """
     match type:
         case "dimension":
             return export_manager.add_dimension(
-                x1=x1, y1=y1, x2=x2, y2=y2, dim_x=dim_x, dim_y=dim_y
+                x1=x1, y1=y1, x2=x2, y2=y2, dim_x=dim_x, dim_y=dim_y, direction=direction
             )
+        case "overall":
+            return export_manager.add_overall_dimensions(view_index=view_index)
         case "angular_dimension":
             return export_manager.add_angular_dimension(
                 x1=x1, y1=y1, x2=x2, y2=y2, x3=x3, y3=y3, dim_x=dim_x, dim_y=dim_y
@@ -390,6 +455,7 @@ def add_dimension_annotation(
                 point_y=point_y,
                 dim_x=dim_x,
                 dim_y=dim_y,
+                direction="vertical" if direction == "vertical" else "horizontal",
             )
         case _:
             return {"error": f"Unknown type: {type}"}
@@ -648,8 +714,10 @@ def manage_sheet(
     """Manage draft sheets (0-based sheet_index).
 
     rename: new_name. delete removes the sheet and its views.
-    create_drawing: optional template path + views, a list of orientation names
-    from Front/Back/Top/Bottom/Right/Left/Isometric (default all four standard).
+    create_drawing: a new drawing of the active model, which must be saved:
+    views (default Front, Top, Right, Isometric; also Back, Bottom, Left) in
+    line with the first, at the largest standard scale that fits the sheet;
+    optional template path. Save it as .dft next, then add to it.
     add appends an empty sheet and ignores sheet_index.
     """
     match action:
@@ -745,13 +813,19 @@ def query_sheet(
         "circles2d",
         "arcs2d",
         "section_cuts",
-    ],
+        "views",
+        "holes",
+    ] = "views",
     view_index: int = 0,
 ) -> dict[str, Any]:
     """List a collection on the active draft sheet (read-only).
 
-    Every type ignores view_index except section_cuts, which reads the cuts on
-    the drawing view at 0-based view_index.
+    views: every view with its box on the sheet, scale, any overlap, and
+    out_of_date when the model changed since (manage_drawing_view update_all);
+    start here. holes: the holes seen from the front in the view at 0-based
+    view_index (a drawing of one part): middle and radius_on_sheet as drawn, and
+    the true diameter.
+    section_cuts: the cuts on the view at view_index. The rest ignore view_index.
     """
     match type:
         case "dimensions":
@@ -772,6 +846,10 @@ def query_sheet(
             return export_manager.get_arcs2d()
         case "section_cuts":
             return export_manager.get_section_cuts(view_index=view_index)
+        case "views":
+            return export_manager.get_drawing_views()
+        case "holes":
+            return export_manager.get_view_holes(view_index=view_index)
         case _:
             return {"error": f"Unknown type: {type}"}
 
@@ -930,25 +1008,38 @@ def draft_config(
 
 
 def create_table(
-    type: Literal["parts_list", "bend"] = "parts_list",
+    type: Literal["parts_list", "hole_table", "bend"] = "parts_list",
     auto_balloon: bool = True,
-    x: float = 0.15,
-    y: float = 0.25,
-    view_index: int = 0,
+    x: float | None = None,
+    y: float | None = None,
+    view_index: int | None = None,
     saved_settings: str = "",
 ) -> dict[str, Any]:
-    """Create a table on the active draft sheet.
+    """Create a table on the active draft sheet. The reply holds its rows.
 
-    parts_list: placed at x,y (mm); auto_balloon also balloons the views.
-    bend: 0-based view_index of a flat-pattern view + optional saved_settings
-    name (needs a sheet metal model).
+    x,y: its top left corner on the sheet in mm; leave out for a free spot (on
+    a new sheet when this one is full).
+    parts_list (assembly): auto_balloon numbers the parts on the view at
+    0-based view_index (default the isometric one).
+    hole_table (one part): every hole seen from the front in view_index
+    (default 0) with its number on the view, X, Y and size.
+    bend: view_index of a flat-pattern view + optional saved_settings name
+    (needs a sheet metal model).
     """
     match type:
         case "parts_list":
-            return export_manager.create_parts_list(auto_balloon=auto_balloon, x=x, y=y)
+            return export_manager.create_parts_list(
+                auto_balloon=auto_balloon,
+                x=x,
+                y=y,
+                view_index=view_index,
+                saved_settings=saved_settings,
+            )
+        case "hole_table":
+            return export_manager.create_hole_table(view_index=view_index or 0, x=x, y=y)
         case "bend":
             return export_manager.create_bend_table(
-                view_index=view_index, saved_settings=saved_settings, auto_balloon=auto_balloon
+                view_index=view_index or 0, saved_settings=saved_settings, auto_balloon=auto_balloon
             )
         case _:
             return {"error": f"Unknown type: {type}"}
