@@ -123,7 +123,11 @@ def manage_component(
         "swap_family",
         "ground",
         "pattern",
+        "pattern_to_holes",
+        "pattern_along",
         "mirror",
+        "explode",
+        "collapse",
     ],
     component_index: int = 0,
     new_file_path: str = "",
@@ -136,36 +140,55 @@ def manage_component(
     count: int = 1,
     spacing: float = 0.0,
     direction: Literal["X", "Y", "Z"] = "X",
+    paths: list[list[int]] | None = None,
+    component_name: str = "",
+    holes_in: list[int] | None = None,
+    offset: float = 0.0,
 ) -> dict[str, Any]:
-    """Modify one assembly component (0-based component_index).
+    """Change which components an assembly has, and show it exploded (0-based component_index).
 
-    delete removes it. replace: new_file_path, plus replace_all to swap every
-    occurrence of that file rather than this one. suppress: suppress flag
-    (suppress=False is unsupported - COM offers no way back to the
-    SuppressComponent object; unsuppress in the Solid Edge UI).
+    delete removes one, or with component_name a pattern with all its copies.
+    replace: new_file_path goes in its place, at the same position; for several parts at
+    once give paths (0-based indexes down the tree, as in query_component 'tree':
+    [[1], [7, 2]]), and replace_all swaps every copy of those files, also inside
+    subassemblies. The reply gives the old and new size: say when the new part is no match.
+    suppress: takes one out of the model; suppress=false with component_name brings it back.
     reorder: target_index. swap_family: new_member_name. ground: ground flag.
     pattern: linear copies via count, spacing (mm), direction X/Y/Z.
-    mirror: plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
+    pattern_to_holes: copies a part (a screw) to every other hole that is the same as the one it
+    stands in, and skips filled holes. holes_in: path of the part with the holes.
+    pattern_along: repeats component_index wherever the part target_index is repeated (a washer
+    for every copy of that screw).
+    mirror: adds a mirrored copy, the part stays. plane_index 1=Top/XY, 2=Right/YZ, 3=Front/XZ;
+    offset (mm): where that plane is along Z, X or Y. 'The other side' is nearly always the other
+    side of the part it sits on: take the middle of that part's box as offset.
+    explode: moves the top-level parts apart to show how it goes together, spacing in mm (0 =
+    chosen for you). For show only: saving keeps the real places, so do not save for it.
+    collapse puts all back exactly.
+    A reply with undo says how to take that change back; indexes can shift after it.
     """
     if action == "replace" and new_file_path:
         new_file_path, err = validate_path(new_file_path, must_exist=True)
         if err:
             return err
-    err = validate_numerics(spacing=spacing)
+    err = validate_numerics(spacing=spacing, offset=offset)
     if err:
         return err
     match action:
         case "delete":
-            return assembly_manager.delete_component(component_index=component_index)
+            return assembly_manager.delete_component(
+                component_index=component_index, component_name=component_name
+            )
         case "replace":
             return assembly_manager.replace_component(
                 component_index=component_index,
                 new_file_path=new_file_path,
                 replace_all=replace_all,
+                paths=paths,
             )
         case "suppress":
             return assembly_manager.suppress_component(
-                component_index=component_index, suppress=suppress
+                component_index=component_index, suppress=suppress, component_name=component_name
             )
         case "reorder":
             return assembly_manager.reorder_occurrence(
@@ -185,8 +208,22 @@ def manage_component(
             )
         case "mirror":
             return assembly_manager.mirror_component(
-                component_index=component_index, plane_index=plane_index
+                component_index=component_index, plane_index=plane_index, offset=offset
             )
+        case "pattern_to_holes":
+            if not holes_in:
+                return {"error": "Give holes_in: the path of the part with the holes, as [0]."}
+            return assembly_manager.pattern_to_holes(
+                component_index=component_index, holes_in=holes_in
+            )
+        case "pattern_along":
+            return assembly_manager.pattern_along(
+                component_index=component_index, target_index=target_index
+            )
+        case "explode":
+            return assembly_manager.explode_view(spacing=spacing)
+        case "collapse":
+            return assembly_manager.collapse_view()
         case _:
             return {"error": f"Unknown action: {action}"}
 
@@ -219,6 +256,7 @@ def query_component(
         "interference",
         "tube",
         "face",
+        "missing_files",
     ] = "list",
     component_index: int | None = None,
     internal_id: int = 0,
@@ -227,7 +265,10 @@ def query_component(
 ) -> dict[str, Any]:
     """Read assembly component data (read-only).
 
-    list/bom/structured_bom/tree/count ignore component_index.
+    list/bom/structured_bom/tree/count/missing_files ignore component_index.
+    'missing_files': files the assembly cannot find, also inside subassemblies,
+    and files it takes from outside its own folder (they would be missing on
+    another computer). Suppressed parts are named as suppressed_components.
     Per-component properties use 0-based component_index (default 0).
     'bounding_box' also takes path instead: 0-based indexes down the tree
     (as in 'tree' and select_set) for a part inside a subassembly, e.g.
@@ -288,6 +329,8 @@ def query_component(
             )
         case "tube":
             return assembly_manager.get_tube(component_index=idx)
+        case "missing_files":
+            return assembly_manager.missing_files()
         case "face":
             return assembly_manager.get_placed_face(
                 path=path if path is not None else [idx], face_id=face_id
@@ -472,10 +515,17 @@ def rotate_component(
     axis_y2: float = 0,
     axis_z2: float = 0,
     angle: float = 0,
+    until_hit: bool = False,
+    ignore: list[int] | None = None,
 ) -> dict[str, Any]:
     """Rotate a component (0-based index) about the axis from point 1 to point 2.
 
-    Axis points in mm, angle in degrees.
+    Axis points in mm, angle in degrees, right-handed. A part with a gear, a rigid
+    set or a mate takes the parts it is linked to along; turned_along names them, and
+    the axis must then be that of one of its round faces.
+    until_hit: turns until it touches another part, and at most by angle. Like
+    transform_component 'move_until_hit': the same replies, ignore works the same,
+    and the parts it is linked to stay.
     """
     err = validate_numerics(
         angle=angle,
@@ -497,6 +547,8 @@ def rotate_component(
         axis_y2=axis_y2,
         axis_z2=axis_z2,
         angle=angle,
+        until_hit=until_hit,
+        ignore=ignore,
     )
 
 
@@ -569,7 +621,7 @@ def add_assembly_constraint(
 
 
 def add_assembly_relation(
-    type: Literal["planar", "axial", "angular", "point", "tangent", "gear"],
+    type: Literal["planar", "axial", "angular", "point", "tangent", "gear", "rigid_set"],
     occurrence1_index: int = 0,
     occurrence2_index: int = 0,
     offset: float = 0.0,
@@ -579,6 +631,7 @@ def add_assembly_relation(
     ratio2: float = 1.0,
     face1_index: int = 0,
     face2_index: int = 0,
+    opposite: bool = True,
 ) -> dict[str, Any]:
     """Add a 3D relation between two occurrences (0-based indices).
 
@@ -586,7 +639,16 @@ def add_assembly_relation(
     occurrence's body (list them with the part's face query): planar wants
     planar faces, axial cylindrical ones. orientation 'Antialign' mates
     planar faces (they touch); 'Align' aligns them. offset applies to nothing
-    here and must be 0. angular: angle in degrees. gear: ratio1/ratio2.
+    here and must be 0. angular, point and tangent cannot be made from here, nor a cam
+    or a path: do not offer them.
+    rigid_set: the two move and turn as one from now on (a shaft and its gear).
+    gear: the two turn together, each about the axis of most of its round
+    surface (axes in the reply, for rotate_component; check that it is the right
+    one). ratio1 turns of the first give ratio2 turns of the second, so for two
+    gears ratio1 = teeth of the second, ratio2 = teeth of the first. opposite:
+    they turn against each other, as two gears in mesh do.
+    Both types take the ground relations away that hold these two parts still.
+    Then turn one with rotate_component: the others follow.
     """
     err = validate_numerics(offset=offset, angle=angle, ratio1=ratio1, ratio2=ratio2)
     if err:
@@ -629,6 +691,11 @@ def add_assembly_relation(
                 occurrence2_index=occurrence2_index,
                 ratio1=ratio1,
                 ratio2=ratio2,
+                opposite=opposite,
+            )
+        case "rigid_set":
+            return assembly_manager.add_rigid_set(
+                occurrence1_index=occurrence1_index, occurrence2_index=occurrence2_index
             )
         case _:
             return {"error": f"Unknown type: {type}"}

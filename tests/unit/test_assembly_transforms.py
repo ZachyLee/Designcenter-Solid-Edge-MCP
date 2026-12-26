@@ -173,18 +173,15 @@ class TestOccurrenceRotate:
 
         am, doc = asm_mgr
         occ = MagicMock()
-        occurrences = MagicMock()
-        occurrences.Count = 2
-        occurrences.Item.return_value = occ
-        doc.Occurrences = occurrences
+        occ.Relations3d.Count = 0
+        doc.Occurrences.Count = 2
+        doc.Occurrences.Item.return_value = occ
 
         result = am.occurrence_rotate(0, 0, 0, 0, 0, 0, 1, 90)
         assert result["status"] == "rotated"
         assert result["angle_degrees"] == 90
-        # Verify angle was converted to radians
-        occ.Rotate.assert_called_once()
-        call_args = occ.Rotate.call_args[0]
-        assert abs(call_args[6] - math.radians(90)) < 0.001
+        occ.Rotate.assert_called_once_with(0, 0, 0, 0, 0, 1, math.radians(90))
+        assert "no axis" in am.occurrence_rotate(0, 1, 1, 1, 1, 1, 1, 90)["error"]
 
     def test_not_assembly(self, asm_mgr):
         am, doc = asm_mgr
@@ -208,27 +205,7 @@ class TestOccurrenceRotate:
 # ============================================================================
 
 
-class TestMirrorComponent:
-    def test_success(self, asm_mgr):
-        am, doc = asm_mgr
-        occ = MagicMock()
-        occurrences = MagicMock()
-        occurrences.Count = 2
-        occurrences.Item.return_value = occ
-        doc.Occurrences = occurrences
-
-        plane = MagicMock()
-        ref_planes = MagicMock()
-        ref_planes.Count = 3
-        ref_planes.Item.return_value = plane
-        doc.RefPlanes = ref_planes
-
-        result = am.mirror_component(0, 1)
-        assert result["status"] == "mirrored"
-        assert result["component_index"] == 0
-        assert result["plane_index"] == 1
-        occ.Mirror.assert_called_once_with(plane)
-
+class TestMirrorComponent:  # the mirror itself: test_arrange.py
     def test_not_assembly(self, asm_mgr):
         am, doc = asm_mgr
         doc.Type = IG_PART_DOCUMENT

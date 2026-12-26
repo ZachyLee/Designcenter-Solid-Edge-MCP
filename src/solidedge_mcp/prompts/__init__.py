@@ -91,8 +91,9 @@ All lengths in mm, angles in degrees. Plane indices 1-based
 3. add_assembly_component(file_path="C:/parts/top.par", x=0, y=0, z=100)
 4. solidedge://assembly/components  (resource) to get indices
 5. manage_relation(action="add_mate", ...) etc.
-Assembly-level pattern/mirror are not available via COM (E_ACCESSDENIED);
-pattern at part level or place components individually.
+Patterns and mirrors of assembly FEATURES are not available via COM. To repeat or
+mirror whole components use manage_component: pattern, pattern_to_holes,
+pattern_along, mirror.
 
 ## Query
 - solidedge://document/info, solidedge://features, solidedge://mass-properties
@@ -160,7 +161,7 @@ CONVENTIONS_GUIDE = """\
 
 ## Known COM limits (Solid Edge 2025/2026)
 - AssemblyFeaturesPatterns.Add and AssemblyFeaturesMirrors.Add return
-  E_ACCESSDENIED; assembly-level pattern/mirror tools report unsupported.
+  E_ACCESSDENIED: assembly_feature pattern/mirror report unsupported.
 - One closed profile per extruded-cutout sketch.
 - Shell (thin-wall) requires interactive face selection; not exposed.
 """

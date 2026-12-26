@@ -62,16 +62,34 @@ class TestSuppressComponent:
         doc.SetSuppressComponent.assert_called_once_with(occ)
         occ.Suppress.assert_not_called()
 
-    def test_unsuppress_reports_unsupported(self, asm_mgr):
-        """UnSuppress lives on a SuppressComponent that cannot be looked up."""
-        am, doc = asm_mgr
-        occ = self._occurrences(doc)
+    def _suppressed(self, doc, *names):
+        """GetSuppressedComponents answers a count and the SuppressComponent objects."""
+        found = [MagicMock() for _ in names]
+        for each, name in zip(found, names, strict=True):
+            each.Name = name
+            each._oleobj_ = None  # late_bound then leaves it as it is
+        doc.GetSuppressedComponents.return_value = (len(found), tuple(found))
+        return found
 
-        result = am.suppress_component(0, suppress=False)
-        assert result["unsupported"] is True
-        assert "UnSuppress" in result["error"]
+    def test_unsuppress_goes_through_the_suppress_component(self, asm_mgr):
+        am, doc = asm_mgr
+        self._occurrences(doc).Name = "screw:1"
+        nut, screw = self._suppressed(doc, "nut:1", "screw:1")
+
+        result = am.suppress_component(0, suppress=False, component_name="screw:1")
+        assert (result["component"], result["suppressed"]) == (0, False)
+        screw.UnSuppress.assert_called_once_with()
+        nut.UnSuppress.assert_not_called()
         doc.SetSuppressComponent.assert_not_called()
-        occ.Unsuppress.assert_not_called()
+
+    def test_unsuppress_asks_which_one(self, asm_mgr):
+        am, doc = asm_mgr
+        self._occurrences(doc)
+        found = self._suppressed(doc, "nut:1", "screw:1")
+        assert "nut:1, screw:1" in am.suppress_component(0, suppress=False)["error"]
+        assert not any(each.UnSuppress.called for each in found)
+        self._suppressed(doc)
+        assert "No component" in am.suppress_component(0, suppress=False)["error"]
 
 
 # ============================================================================

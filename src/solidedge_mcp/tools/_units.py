@@ -127,7 +127,7 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
         "axis_z2",
     ),
     "manage_annotation_data": _names("x", "y"),
-    "manage_component": _names("spacing"),
+    "manage_component": _names("spacing", "offset"),
     "manage_drawing_view": _names("x", "y"),
     "manage_relation": _names("offset"),
     "manage_sketch": _names(*_XY1),
@@ -194,6 +194,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "draw_profile": _names("start", "segments"),  # the backend reads them as mm
     "edit_feature_extent": _names("body_indices", "draft_angle", "crown_takeoff_angle"),
     "face_operation": _names("angle", "direction_x", "direction_y", "direction_z", "face_ids"),
+    "manage_component": _names("paths", "holes_in"),  # 0-based indexes down the assembly tree
     "manage_drawing_view": _names("scale"),
     "manage_material": _names("density"),  # kg/m3
     "manage_relation": _names("angle"),
@@ -206,7 +207,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "query_component": _names("path"),  # 0-based indexes down the assembly tree
     "query_edge": _names("param"),
     "query_face": _names("u", "v"),
-    "rotate_component": _names("angle"),
+    "rotate_component": _names("angle", "ignore"),  # ignore: 0-based component indexes
     "select_set": _names("path"),  # 0-based indexes down the assembly tree
     "set_appearance": _names("opacity", "reflectivity"),
     "set_camera": _names("up_x", "up_y", "up_z", "scale_or_angle"),
@@ -326,6 +327,7 @@ REPLY_KEYS: dict[str, str] = {
             "center_of_volume",
             "center_x",
             "center_y",
+            "centre_moved",
             "checked_every",
             "clearance",
             "corner1",
@@ -348,6 +350,7 @@ REPLY_KEYS: dict[str, str] = {
             "fold_line",
             "height",
             "hem_width",
+            "hole_diameter",
             "inside_radius",
             "jog_offset",
             "left",
@@ -369,8 +372,10 @@ REPLY_KEYS: dict[str, str] = {
             "origin_x",
             "origin_y",
             "new_diameter",
+            "new_size",
             "old_diameter",
             "old_radius",
+            "old_size",
             "outer_diameter",
             "pitch",
             "point",

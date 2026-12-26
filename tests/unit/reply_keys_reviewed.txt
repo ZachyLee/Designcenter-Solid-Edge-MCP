@@ -100,6 +100,7 @@ accumulated_profiles
 active_document
 active_sketch
 add_end_caps
+added
 adjustable
 adjustable_name
 adjustable_note
@@ -107,6 +108,7 @@ advice
 after
 all_attributes
 all_sheets
+already_filled_by
 also_removed
 analysis
 angle
@@ -121,6 +123,7 @@ auto_balloon
 available
 available_collections
 available_features
+axes
 axis_face_index
 background
 balloons
@@ -151,6 +154,7 @@ centered_on_origin
 chain_result
 chamfer
 chamfer_count
+changed_components
 changes_unknown
 child_count
 children
@@ -178,6 +182,7 @@ component_count
 component_index
 component_type
 components
+components_removed
 compute_status
 configuration
 connected
@@ -310,6 +315,7 @@ file_count
 file_name
 file_path
 filename
+files_checked
 fill_region_face_index
 fillet
 fillet_count
@@ -330,6 +336,7 @@ gaps
 geometry
 geometry_2d
 geometry_type
+goes_with
 green
 groove
 has_active_command
@@ -343,6 +350,7 @@ hole_count
 hole_positions
 hole_type
 holes
+holes_in
 hresult
 hwnd
 id
@@ -355,6 +363,7 @@ input
 input_name
 insertion_type
 inside
+inside_subassemblies
 interactive
 interactive_error
 internal_id
@@ -413,6 +422,8 @@ mirror_plane_index
 mirror_type
 mirrored_count
 mirrored_elements
+missing
+missing_count
 mm
 mode
 mode_value
@@ -427,6 +438,7 @@ models_before
 models_methods
 modified
 more
+moved
 moving_side
 multi_body_cut
 name
@@ -439,6 +451,7 @@ new_name
 new_plane_index
 new_value
 next_step
+no_longer_grounded
 nodes
 nodes_read
 none
@@ -461,11 +474,14 @@ num_trace_curves
 num_wires
 object_index
 object_type
+occurrence1
 occurrence1_index
 occurrence1_name
+occurrence2
 occurrence2_index
 occurrence2_name
 offset_side
+old_file
 old_formula
 old_mode
 old_name
@@ -475,14 +491,19 @@ openWorldHint
 open_faces
 operation
 operation_related
+opposite
 order
 ordered
 orientation
+origin_moved
 original_name
 origins_after
 origins_before
+other_holes
 output
 outside
+outside_note
+outside_the_folder
 overlapping_at_start_not_checked
 override
 parameter
@@ -509,6 +530,7 @@ periodic
 perspective
 physical
 pivot_plane_index
+placed
 placed_names
 planar
 plane
@@ -565,6 +587,7 @@ remove_inside_material
 removed
 removed_features
 replace_all
+replaced
 requested
 rescaled_from
 reversed_to_ccw
@@ -573,6 +596,7 @@ revolutions
 round
 running
 running_seconds
+same_holes
 saved
 scale
 scale_factor
@@ -630,6 +654,7 @@ started
 status
 status_code
 status_ex
+stays
 stl
 style
 style_name
@@ -640,6 +665,7 @@ subtract
 suffix
 superfix
 suppressed
+suppressed_components
 surface_finish_symbols
 surface_index
 surfaces_not_checked
@@ -692,6 +718,7 @@ tree
 tree_position
 triangle_count
 truncated
+turned_along
 type
 type_code
 type_name

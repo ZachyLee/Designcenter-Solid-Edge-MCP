@@ -206,11 +206,27 @@ class AssemblyRelationConstants:
     igAxialRelation3d = 1472929712
     igAngularRelation3d = 1290792304
     igTangentRelation3d = 918452310
+    igGearRelation3d = -1244417873
+    igRigidSetRelation3d = 1917428400
+    igCenterPlaneRelation3d = -890093169
 
     # Relation orientation
     igRelation3dOrientationAlign = 1
     igRelation3dOrientationAntialign = 2
     igRelation3dOrientationNotspecified = 0
+
+
+#: What a relation is called in a reply.
+RELATION_TYPE_NAMES: dict[int, str] = {
+    AssemblyRelationConstants.igGroundRelation3d: "Ground",
+    AssemblyRelationConstants.igPlanarRelation3d: "Planar",
+    AssemblyRelationConstants.igAxialRelation3d: "Axial",
+    AssemblyRelationConstants.igAngularRelation3d: "Angle",
+    AssemblyRelationConstants.igTangentRelation3d: "Tangent",
+    AssemblyRelationConstants.igGearRelation3d: "Gear",
+    AssemblyRelationConstants.igRigidSetRelation3d: "Rigid set",
+    AssemblyRelationConstants.igCenterPlaneRelation3d: "Center plane",
+}
 
 
 class ModelingModeConstants:

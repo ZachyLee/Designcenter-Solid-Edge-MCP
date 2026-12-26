@@ -5,7 +5,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import gaps
+from .. import arrange, gaps
 from .. import placement_undo as _placement_undo
 from ..logging import get_logger
 
@@ -129,50 +129,36 @@ class TransformsMixin:
         axis_y2: float,
         axis_z2: float,
         angle: float,
+        until_hit: bool = False,
+        ignore: list[int] | None = None,
     ) -> dict[str, Any]:
-        """
-        Rotate a component around an axis.
+        """Turn a component about the axis from point 1 to point 2 (meters), angle in degrees.
 
-        Uses Occurrence.Rotate(AxisX1, AxisY1, AxisZ1, AxisX2, AxisY2, AxisZ2, Angle).
-        The axis is defined by two 3D points. Angle is in degrees (converted to radians internally).
-
-        Args:
-            component_index: 0-based index of the component
-            axis_x1, axis_y1, axis_z1: First point of rotation axis (meters)
-            axis_x2, axis_y2, axis_z2: Second point of rotation axis (meters)
-            angle: Rotation angle in degrees
-
-        Returns:
-            Dict with status
+        until_hit: only until it touches another part. ignore: the components to pass by.
         """
         try:
-            import math
-
-            _logger.info(f"Rotating component: index={component_index}, angle={angle}")
             doc = self.doc_manager.get_active_document()
-
-            err = self._require_assembly(doc)
+            _, occurrence, err = self._validate_occurrence_index(doc, component_index)
             if err:
                 return err
-
-            occurrences = doc.Occurrences
-
-            if component_index < 0 or component_index >= occurrences.Count:
-                return {
-                    "error": f"Invalid component index: "
-                    f"{component_index}. "
-                    f"Count: {occurrences.Count}"
-                }
-
-            occurrence = occurrences.Item(component_index + 1)
-            angle_rad = math.radians(angle)
+            start, end = (axis_x1, axis_y1, axis_z1), (axis_x2, axis_y2, axis_z2)
+            length = math.dist(start, end)
+            if length == 0:
+                return {"error": "The two points of the axis are the same: they give no axis."}
+            axis = tuple((b - a) / length for a, b in zip(start, end, strict=True))
+            assert len(axis) == 3
+            if until_hit:
+                return gaps.turn_until_hit(
+                    doc, component_index, start, axis, math.radians(angle), ignore
+                )
+            if arrange.is_linked(occurrence):
+                return arrange.turn_linked(doc, component_index, start, axis, math.radians(angle))
             _placement_undo.remember(doc, occurrence)
-            occurrence.Rotate(axis_x1, axis_y1, axis_z1, axis_x2, axis_y2, axis_z2, angle_rad)
-
+            occurrence.Rotate(*start, *end, math.radians(angle))
             return {
                 "status": "rotated",
                 "component_index": component_index,
-                "axis": [[axis_x1, axis_y1, axis_z1], [axis_x2, axis_y2, axis_z2]],
+                "axis": [list(start), list(end)],
                 "angle_degrees": angle,
             }
         except Exception as e:
@@ -286,51 +272,23 @@ class TransformsMixin:
             _logger.error(f"Failed to set component origin: {e}")
             return error_result(e)
 
-    def mirror_component(self, component_index: int, plane_index: int) -> dict[str, Any]:
-        """
-        Mirror a component across a reference plane.
-
-        Uses Occurrence.Mirror(pPlane).
+    def mirror_component(
+        self, component_index: int, plane_index: int, offset: float = 0.0
+    ) -> dict[str, Any]:
+        """Add a mirrored copy of a component.
 
         Args:
             component_index: 0-based index of the component
-            plane_index: 1-based index of the reference plane
-
-        Returns:
-            Dict with status
+            plane_index: 1-based base plane (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
+            offset: Where the plane is along its axis (meters)
         """
         try:
-            _logger.info(f"Mirroring component: index={component_index}, plane={plane_index}")
             doc = self.doc_manager.get_active_document()
-
             err = self._require_assembly(doc)
             if err:
                 return err
-
-            occurrences = doc.Occurrences
-
-            if component_index < 0 or component_index >= occurrences.Count:
-                return {
-                    "error": f"Invalid component index: "
-                    f"{component_index}. "
-                    f"Count: {occurrences.Count}"
-                }
-
-            ref_planes = doc.RefPlanes
-            if plane_index < 1 or plane_index > ref_planes.Count:
-                return {"error": f"Invalid plane_index: {plane_index}. Count: {ref_planes.Count}"}
-
-            occurrence = occurrences.Item(component_index + 1)
-            plane = ref_planes.Item(plane_index)
-            occurrence.Mirror(plane)
-
-            return {
-                "status": "mirrored",
-                "component_index": component_index,
-                "plane_index": plane_index,
-            }
+            return arrange.mirror(doc, component_index, plane_index, offset)
         except Exception as e:
-            _logger.error(f"Failed to mirror component: {e}")
             return error_result(e)
 
     def put_transform_euler(

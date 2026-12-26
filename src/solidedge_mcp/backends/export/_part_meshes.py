@@ -198,7 +198,8 @@ class PartMeshesMixin:
 
         part_keys: only these placed parts (keys as in parts.json): their part
         files are saved again and only they are in the reply's ``parts``, with
-        their matrices, so a viewer can swap what an edit or a move changed.
+        their matrices, so a viewer can swap what an edit or a move changed. The
+        key of a subassembly stands for all its parts.
         Without it every placed part is walked and the manifest written.
         """
         try:
@@ -275,6 +276,11 @@ class PartMeshesMixin:
                 files[file_name] = stl
                 return stl
 
+            def asked(key: str) -> bool:
+                """Whether part_keys names this placed part, or a subassembly that holds it."""
+                steps = key.split("/")
+                return any("/".join(steps[: n + 1]) in wanted for n in range(len(steps)))
+
             def walk(collection: Any, prefix: str, top: bool) -> None:
                 """Read every placed part; touch no part document.
 
@@ -296,11 +302,11 @@ class PartMeshesMixin:
                     if not _PART_FILE.search(file_name):
                         # With part_keys only the sub-assemblies holding one are walked:
                         # the Straight Brake's whole walk took 25 s, too slow after each edit.
-                        if not wanted or any(k.startswith(f"{key}/") for k in wanted):
+                        if not wanted or asked(key) or any(k.startswith(f"{key}/") for k in wanted):
                             with contextlib.suppress(Exception):
                                 walk(occurrence.SubOccurrences, f"{key}/", False)
                         continue
-                    if wanted and key not in wanted:
+                    if wanted and not asked(key):
                         continue
                     entry: dict[str, Any] = {
                         "key": key,

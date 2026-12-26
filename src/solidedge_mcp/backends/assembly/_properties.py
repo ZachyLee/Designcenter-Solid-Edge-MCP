@@ -1,10 +1,13 @@
 """Property operations for assembly components."""
 
 import contextlib
+import os
 from typing import Any
 
+from solidedge_mcp.backends import arrange, placement_undo
 from solidedge_mcp.backends.errors import error_result
 
+from ..constants import AssemblyRelationConstants
 from ..logging import get_logger
 from ._base import com_get
 
@@ -14,35 +17,46 @@ _logger = get_logger(__name__)
 class PropertiesMixin:
     """Mixin providing component property modification methods."""
 
-    def suppress_component(self, component_index: int, suppress: bool = True) -> dict[str, Any]:
-        """Suppress or unsuppress a component"""
+    def suppress_component(
+        self, component_index: int, suppress: bool = True, component_name: str = ""
+    ) -> dict[str, Any]:
+        """Suppress a component by index, or bring a suppressed one back by name."""
         try:
             doc = self.doc_manager.get_active_document()
-            occurrences = doc.Occurrences
-
-            if component_index < 0 or component_index >= occurrences.Count:
-                return {"error": f"Invalid component index: {component_index}"}
-
-            occurrence = occurrences.Item(component_index + 1)
-
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            placement_undo.need_together(doc)
+            if not suppress:
+                return arrange.unsuppress(doc, component_name)
+            _, occurrence, err = self._validate_occurrence_index(doc, component_index)
+            if err:
+                return err
+            name = str(com_get(occurrence, "Name", ""))
             # Occurrence exposes no Suppress member (verified against
-            # assembly.tlb). Suppression goes through the document, which hands
-            # back a SuppressComponent object; that object owns UnSuppress.
-            if suppress:
-                doc.SetSuppressComponent(occurrence)
-                return {"status": "updated", "component": component_index, "suppressed": True}
-
+            # assembly.tlb): suppression goes through the document.
+            doc.SetSuppressComponent(occurrence)
             return {
-                "error": (
-                    "Unsuppressing a component is not reachable through COM automation. "
-                    "AssemblyDocument.SetSuppressComponent returns the SuppressComponent "
-                    "object that owns UnSuppress, and Solid Edge offers no way to look that "
-                    "object up again for an already-suppressed occurrence. Unsuppress the "
-                    "component in the Solid Edge UI."
-                ),
-                "unsupported": True,
+                "status": "updated",
                 "component": component_index,
+                "name": name,
+                "suppressed": True,
+                "note": (
+                    "It is no longer in the list of components, and each component after it has "
+                    "an index one lower. Bring it back with suppress false and this name."
+                ),
             }
+        except Exception as e:
+            return error_result(e)
+
+    def missing_files(self) -> dict[str, Any]:
+        """Files the assembly cannot find, or takes from outside its folder."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return arrange.missing_files(doc)
         except Exception as e:
             return error_result(e)
 
@@ -80,12 +94,13 @@ class PropertiesMixin:
         except Exception as e:
             return error_result(e)
 
-    def delete_component(self, component_index: int) -> dict[str, Any]:
+    def delete_component(self, component_index: int, component_name: str = "") -> dict[str, Any]:
         """
         Delete/remove a component from the assembly.
 
         Args:
             component_index: 0-based index of the component to remove
+            component_name: Delete this pattern of components instead
 
         Returns:
             Dict with status
@@ -96,6 +111,9 @@ class PropertiesMixin:
             err = self._require_assembly(doc)
             if err:
                 return err
+
+            if component_name:
+                return arrange.delete_pattern(doc, component_name)
 
             occurrences = doc.Occurrences
 
@@ -108,7 +126,18 @@ class PropertiesMixin:
 
             occurrence = occurrences.Item(component_index + 1)
             name = com_get(occurrence, "Name", f"Component_{component_index}")
+            count = occurrences.Count
             occurrence.Delete()
+            if occurrences.Count == count:
+                # No error comes for a copy that a pattern made: it just stays.
+                patterns = doc.AssemblyPatterns
+                names = [str(patterns.Item(at + 1).Name) for at in range(int(patterns.Count))]
+                return {
+                    "error": (
+                        f"{name} was made by a pattern and stays. Delete the whole pattern: "
+                        f"give its name as component_name. Patterns: {', '.join(names)}."
+                    )
+                }
 
             return {"status": "deleted", "component_index": component_index, "name": name}
         except Exception as e:
@@ -149,18 +178,15 @@ class PropertiesMixin:
                 relations.AddGround(occurrence)
                 return {"status": "grounded", "component_index": component_index}
             else:
-                # Find and delete ground relation for this occurrence
-                relations = doc.Relations3d
+                # Occurrence.Relations3d: the relations of this component only.
+                relations = occurrence.Relations3d
+                removed = 0
                 for i in range(relations.Count, 0, -1):
-                    try:
-                        rel = relations.Item(i)
-                        # Ground relations have Type = 0
-                        if com_get(rel, "Type") == 0:
-                            rel.Delete()
-                            return {"status": "ungrounded", "component_index": component_index}
-                    except Exception:
-                        continue
-
+                    if relations.Item(i).Type == AssemblyRelationConstants.igGroundRelation3d:
+                        relations.Item(i).Delete()
+                        removed += 1
+                if removed:
+                    return {"status": "ungrounded", "component_index": component_index}
                 return {"error": "No ground relation found for this component"}
         except Exception as e:
             return error_result(e)
@@ -236,59 +262,75 @@ class PropertiesMixin:
             return error_result(e)
 
     def replace_component(
-        self, component_index: int, new_file_path: str, replace_all: bool = False
+        self,
+        component_index: int,
+        new_file_path: str,
+        replace_all: bool = False,
+        paths: list[list[int]] | None = None,
     ) -> dict[str, Any]:
-        """Replace one component with a different part or assembly file.
-
-        ``Occurrence.Replace(NewOccurrenceFileName, ReplaceAll,
-        [NewFamilyMemberName])`` takes two required arguments. This passed one,
-        so the call raised; the fallback then assigned to
-        ``Occurrence.OccurrenceFileName``, which the type library marks
-        read-only, so that raised too and the caller got an error naming the
-        wrong thing. Neither path could ever have replaced anything.
+        """Replace components with another part or assembly file, in one step.
 
         Args:
             component_index: 0-based index of the component to replace.
             new_file_path: Path to the replacement file (.par or .asm).
-            replace_all: Replace every occurrence of the same file, not just
-                this one.
-
-        Returns:
-            Dict with replacement status
+            replace_all: Replace every copy of the same file, also inside subassemblies.
+            paths: Replace these instead: 0-based indexes down the tree, one list per part.
         """
         try:
-            import os
-
             doc = self.doc_manager.get_active_document()
-
             err = self._require_assembly(doc)
             if err:
                 return err
-
             if not os.path.exists(new_file_path):
                 return {"error": f"File not found: {new_file_path}"}
+            chosen = paths or [[component_index]]
+            if replace_all:
+                chosen = [each for path in chosen for each in arrange.copies(doc, path)]
+            return arrange.swap(doc, chosen, new_file_path)
+        except Exception as e:
+            return error_result(e)
 
-            occurrences = doc.Occurrences
+    def pattern_to_holes(self, component_index: int, holes_in: list[int]) -> dict[str, Any]:
+        """Copy a component to the other holes like the one it stands in."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return arrange.to_holes(doc, component_index, holes_in)
+        except Exception as e:
+            return error_result(e)
 
-            if component_index < 0 or component_index >= occurrences.Count:
-                return {
-                    "error": f"Invalid component index: "
-                    f"{component_index}. "
-                    f"Count: {occurrences.Count}"
-                }
+    def pattern_along(self, component_index: int, target_index: int) -> dict[str, Any]:
+        """Repeat a component wherever another component is repeated."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return arrange.along_with(doc, component_index, target_index)
+        except Exception as e:
+            return error_result(e)
 
-            occurrence = occurrences.Item(component_index + 1)
-            old_name = occurrence.Name
+    def explode_view(self, spacing: float = 0.0) -> dict[str, Any]:
+        """Show the top-level components apart."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return arrange.explode(doc, spacing)
+        except Exception as e:
+            return error_result(e)
 
-            occurrence.Replace(new_file_path, replace_all)
-
-            return {
-                "status": "replaced",
-                "component_index": component_index,
-                "old_name": old_name,
-                "new_file": new_file_path,
-                "replace_all": replace_all,
-            }
+    def collapse_view(self) -> dict[str, Any]:
+        """End the exploded view."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            return arrange.collapse(doc)
         except Exception as e:
             return error_result(e)
 

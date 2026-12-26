@@ -104,3 +104,25 @@ def test_the_document_manager_undoes_an_assembly_through_the_record(doc_mgr):
     doc.Undo.assert_not_called()
     assert dm.redo()["status"] == "redone"
     doc.Redo.assert_not_called()
+
+
+def test_a_save_and_a_close_with_save_store_the_real_places(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from solidedge_mcp.backends.documents import DocumentManager
+
+    part = MagicMock()
+    place = {"now": [0.0] * 16}
+    part.GetMatrix.side_effect = lambda buffer: tuple(place["now"])
+    part.PutMatrix.side_effect = lambda matrix, replace: place.update(now=list(matrix))
+    doc = MagicMock(FullName="C:\\m\\a.asm", Dirty=True)
+    saved = []
+    doc.Save.side_effect = lambda: saved.append(place["now"][14])
+    documents = DocumentManager(MagicMock())
+    documents.active_document = doc
+    apart = [0.0] * 14 + [0.5, 0.0]
+    placement_undo.explode(doc, [(part, apart)])
+    documents.save_document()
+    assert saved == [0.0] and place["now"] == apart
+    documents.close_document(save=True)
+    assert saved == [0.0, 0.0] and place["now"][14] == 0.0
