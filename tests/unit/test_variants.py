@@ -597,6 +597,7 @@ def test_each_length_is_a_file_and_the_open_part_stays(block, tmp_path):
     assert not (tmp_path / "rod bad.par").exists()
     assert float((tmp_path / "rod long.par").read_text()) == pytest.approx(0.08)
     assert (block.length, reply["length_now_mm"], block.app.front) == (0.05, 50.0, block)
+    assert reply["volume_now_mm3"] == reply["made"][1]["volume_mm3"]
     assert all(each.closed for each in block.app.opened)
 
 

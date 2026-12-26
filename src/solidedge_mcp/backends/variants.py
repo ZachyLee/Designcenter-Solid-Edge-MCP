@@ -676,7 +676,7 @@ def sizes(app: Any, doc: Any, face_id: int, lengths: dict[str, float]) -> dict[s
         )
     made: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
-    now = _extent(doc, axis)
+    now, volume = _extent(doc, axis), float(body.Volume)
     for (name, target), wanted in zip(targets.items(), lengths.values(), strict=True):
         try:
             doc.SaveCopyAs(target)
@@ -698,6 +698,7 @@ def sizes(app: Any, doc: Any, face_id: int, lengths: dict[str, float]) -> dict[s
         "status": "files made",
         "along": "XYZ"[axis],
         "length_now_mm": round(now * 1000, 6),
+        "volume_now_mm3": round(volume * 1e9, 3),
         "made": made,
         **({"failed": failed} if failed else {}),
         "note": (
