@@ -267,6 +267,30 @@ class TestConvert:
             sheet_parts.convert(part, 0.33)
         assert _copies(part) == []
 
+    @pytest.mark.parametrize(
+        "ends, words",
+        [
+            ([(1, 0, 0)], "1 sharp inside corners with no bend radius"),
+            ([(1, 0, 0), (0, 1, 0), (0, 0, 1)], "In 1 corners three walls meet.*do not offer"),
+        ],
+    )
+    def test_why_it_cannot_be_folded(self, part, ends, words):
+        """A radius cures a sharp fold, but not a closed corner: the chats offered it for both."""
+        part.converts = False
+        up = _Face(PLANE, ((0.0, 0.0, 0.0), (1.0, 1.0, 0.0)))
+        side = _Face(PLANE, ((0.0, 0.0, 0.0), (0.0, 1.0, 1.0)), normal=(1.0, 0.0, 0.0))
+        part.model.Body.Edges = lambda query: _List(
+            [_Edge((0.0, 0.0, 0.0), tuple(map(float, end)), (up, side)) for end in ends]
+        )
+        with pytest.raises(RuntimeError, match=words):
+            sheet_parts.convert(part, 0.33)
+
+    def test_the_rim_of_a_box_is_no_fold(self):
+        """The middle of a ring lies in its hole, before the inner wall."""
+        rim = _Face(PLANE, ((0.0, 0.0, 1.0), (1.0, 1.0, 1.0)))
+        wall = _Face(PLANE, ((0.1, 0.0, 0.0), (0.1, 1.0, 1.0)), normal=(1.0, 0.0, 0.0))
+        assert sheet_parts._corner(None, (0.1, 0.5, 1.0), [wall, rim]).outside is None
+
     def test_a_part_that_changed_is_not_called_as_it_was(self, part):
         part.converts = False
         part._oleobj_ = _ole(lambda name, args: (setattr(part, "volume", 0.5), part._read()))

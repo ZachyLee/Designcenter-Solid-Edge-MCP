@@ -35,6 +35,7 @@ import glob
 import math
 import os
 import shutil
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
@@ -98,7 +99,7 @@ class Corner(NamedTuple):
     #: The angle between the outward normals of the two sides: 90 degrees at a square corner.
     turn: float
     sides: tuple[Any, Any]
-    outside: bool
+    outside: bool | None  # None: cannot be told
 
 
 def _dot(a: Any, b: Any) -> float:
@@ -273,9 +274,15 @@ def _corner(edge: Any, middle: Vector, faces: list[Any]) -> Corner | None:
     turn = math.acos(max(-1.0, min(1.0, _dot(one, other))))
     if turn < 0.01:
         return None
-    # Outside when the second face lies behind the first one's plane.
-    behind = _dot(one, _minus(_middle(sync_edits.face_box(faces[1])), middle))
-    return Corner(edge, middle, turn, (faces[0], faces[1]), behind < 0)
+    # Outside when each face lies behind the plane of the other, inside when both lie before it.
+    # A ring, such as the rim of a box, has its middle in the hole, so one face says nothing.
+    behind = {
+        _dot(normal, _minus(_middle(sync_edits.face_box(face)), middle)) < 0
+        for normal, face in ((one, faces[1]), (other, faces[0]))
+    }
+    return Corner(
+        edge, middle, turn, (faces[0], faces[1]), behind.pop() if len(behind) == 1 else None
+    )
 
 
 def _unchanged(doc: Any, before: tuple[float, int] | None) -> bool:
@@ -303,7 +310,20 @@ def _why_not(doc: Any) -> str:
         return "Its largest flat face has no parallel face behind it, so it has no one thickness. "
     # A corner of a cut-out is as long as the sheet is thick; a fold is longer.
     folds = [_corner(*each) for each in _edges(doc, 1.5 * min(depths))]
-    sharp = sum(1 for corner in folds if corner and not corner.outside)
+    inside = [corner.edge for corner in folds if corner and corner.outside is False]
+    ends = Counter(
+        tuple(round(value, 5) for value in sync_edits._flat(end.GetPointData([0.0] * 3))[:3])
+        for edge in inside
+        for end in (edge.StartVertex, edge.EndVertex)
+    )
+    closed = sum(1 for count in ends.values() if count > 2)
+    if closed:
+        return (
+            f"In {closed} corners three walls meet, closed on all sides. One sheet cannot be "
+            "folded into that: it needs a gap at the corner, or separate pieces that are "
+            "welded. Adding a bend radius alone does not help, so do not offer it. "
+        )
+    sharp = len(inside)
     if sharp:
         return (
             f"Its walls meet in {sharp} sharp inside corners with no bend radius, and a sheet "
@@ -517,9 +537,10 @@ def flat_pattern(doc: Any) -> dict[str, Any]:
         "type": "flat_pattern",
         **reply,
         "note": (
-            "Solid Edge now shows the flat pattern: leave the part open while the user looks at "
-            "it. show_folded shows the part again. It proves that the part unfolds from one "
-            "sheet of this size; it says nothing about tools, tonnage or cost."
+            "Solid Edge's own window now shows the flat pattern: leave the part open while the "
+            "user looks at it. Only that window does: every other view, and volume_mm3 here, are "
+            "of the folded part. show_folded shows the part again. It proves that the part "
+            "unfolds from one sheet of this size, and nothing about tools, tonnage or cost."
         ),
     }
 
