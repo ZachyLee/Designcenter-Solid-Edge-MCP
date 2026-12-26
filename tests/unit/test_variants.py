@@ -95,6 +95,7 @@ class _Family(_List):
 
     def DeleteMember(self, name):  # noqa: N802 - COM member name
         self.items[:] = [each for each in self.items if each.MemberName != name]
+        del self.asm.states[name]
 
     def SaveMember(self, name, path):  # noqa: N802 - COM member name
         if self.asm.dirty:
@@ -242,6 +243,12 @@ def test_files_are_written_after_a_save_and_never_over_another(machine, tmp_path
     assert (tmp_path / "top Light.asm").read_text() == "Light"
 
 
+def test_a_name_that_starts_with_the_file_name_does_not_repeat_it():
+    path = os.path.join("folder", "bracket.par")
+    assert variants._file_for(path, "long") == os.path.join("folder", "bracket long.par")
+    assert variants._file_for(path, "Bracket 300") == os.path.join("folder", "Bracket 300.par")
+
+
 def test_the_name_of_a_family_is_shown_without_its_member(machine):
     variants.add(machine, "Light", None, None)
     assert document_path(machine) == machine.path
@@ -291,7 +298,16 @@ def test_the_configurations_that_differ_become_variants(machine, tmp_path):
     assert machine.states["Step"]["visible"] == {"plate.par:1": False}
     assert machine.states["Open"]["places"]["pin.par:1"][13] == 0.3
     assert list(machine.states["Open"]["places"]) == ["pin.par:1"]
-    with pytest.raises(ValueError, match="variants already"):
+
+    # Again, with one of them gone and another variant in front: only that one is made.
+    variants.delete(machine, "Step")
+    variants.use(machine, "Bare")
+    again = variants.from_solidworks(machine)
+    assert [each["name"] for each in again["made"]] == ["Step"]
+    assert machine.states["Step"]["out"] == set()  # a copy of Default, not of the one in front
+    assert {"name": "Bare", "why": "there is a variant of this name already"} in again["not_made"]
+    variants.delete(machine, "Default")
+    with pytest.raises(ValueError, match="nothing to start from"):
         variants.from_solidworks(machine)
 
 

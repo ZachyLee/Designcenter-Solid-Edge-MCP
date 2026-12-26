@@ -78,6 +78,15 @@ def _need_file(doc: Any) -> str:
     return path
 
 
+def _file_for(path: str, name: str) -> str:
+    """Beside ``path``: "bracket long.par", for the name "long" and for "bracket long"."""
+    stem, extension = os.path.splitext(path)
+    folder, own = os.path.split(stem)
+    if name.lower().startswith(own.lower()):
+        return os.path.join(folder, f"{name}{extension}")
+    return f"{stem} {name}{extension}"
+
+
 def _members(collection: Any) -> list[Any]:
     return [collection.Item(at + 1) for at in range(int(com_get(collection, "Count", 0) or 0))]
 
@@ -209,7 +218,10 @@ def _use_in_assembly(doc: Any, name: str) -> dict[str, Any]:
         "variants": names,
         "component_count": len(parts),
         "hidden_components": sum(1 for each in parts if com_get(each, "Visible") is False),
-        "note": "Component indexes can differ per variant: list the components again.",
+        "note": (
+            "Component indexes can differ per variant: list the components again. The file "
+            "opens in the variant that was active at its last save."
+        ),
     }
 
 
@@ -367,10 +379,11 @@ def from_solidworks(doc: Any) -> dict[str, Any]:
             f"The configurations in {os.path.basename(twin)} cannot be read. "
             "SolidWorks 2015 or newer lists them."
         )
-    if _family(doc) is not None:
+    names = _member_names(_family(doc)) if _family(doc) is not None else []
+    if names and found.last_saved not in names:
         raise ValueError(
-            "This assembly has variants already: "
-            f"{', '.join(_member_names(_family(doc)))}. Add one with variant_add."
+            f"No variant here is called '{found.last_saved}', the configuration that was opened, "
+            f"so there is nothing to start from. The variants: {', '.join(names)}."
         )
     if any(part.left_out for part in base):
         raise ValueError(
@@ -378,11 +391,16 @@ def from_solidworks(doc: Any) -> dict[str, Any]:
             "those are not in this assembly. Save the file in SolidWorks with all parts first."
         )
     _leaves_family(doc)
+    if names:
+        _family(doc).ActivateMember(found.last_saved)
     places = _pair(doc, base)
     made: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
     for name in found.names:
         if name == found.last_saved:
+            continue
+        if name.lower() in [each.lower() for each in names]:
+            skipped.append({"name": name, "why": "there is a variant of this name already"})
             continue
         differences = _differences(found, name)
         if differences is None or _is_same(differences):
@@ -562,10 +580,9 @@ def _add_to_part(doc: Any, name: str, values: dict[str, float]) -> dict[str, Any
 
 
 def _write_part_files(doc: Any, chosen: list[Any], path: str) -> list[dict[str, Any]]:
-    stem, extension = os.path.splitext(path)
     written = []
     for member in chosen:
-        target = f"{stem} {member.Name}{extension}"
+        target = _file_for(path, str(member.Name))
         own = str(com_get(member, "DocumentName", "") or "")
         # Its own file from before is written again without a question; another file is not touched.
         if os.path.exists(target) and os.path.normcase(own) != os.path.normcase(target):
@@ -649,8 +666,7 @@ def sizes(app: Any, doc: Any, face_id: int, lengths: dict[str, float]) -> dict[s
     ends = body.GetRange([0.0] * 3, [0.0] * 3)[1 if normal[axis] > 0 else 0]
     if abs(sync_edits.face_box(face)[0][axis] - ends[axis]) > _EXACT:
         raise ValueError("This face is not at the end of the part. Take the end face.")
-    stem, extension = os.path.splitext(path)
-    targets = {_need_name(name): f"{stem} {_need_name(name)}{extension}" for name in lengths}
+    targets = {_need_name(name): _file_for(path, _need_name(name)) for name in lengths}
     there = [target for target in targets.values() if os.path.exists(target)]
     if there or len({target.lower() for target in targets.values()}) != len(lengths):
         raise ValueError(
@@ -782,7 +798,7 @@ def files(doc: Any, name: str) -> dict[str, Any]:
     family = _family(doc)
     names = _member_names(family)
     wanted = [_find(names, name or next(iter(names), ""))] if name or not names else names
-    targets = {each: f"{os.path.splitext(path)[0]} {each}.asm" for each in wanted}
+    targets = {each: _file_for(path, each) for each in wanted}
     there = [target for target in targets.values() if os.path.exists(target)]
     if there:
         raise ValueError(f"These files exist already: {', '.join(there)}.")
