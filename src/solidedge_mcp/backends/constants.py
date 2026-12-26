@@ -26,6 +26,12 @@ class DocumentTypeConstants:
     igWeldmentAssemblyDocument = 7
 
 
+class SheetSectionTypeConstants:
+    """Which part of a draft a sheet belongs to (SheetSectionTypeConstants, draft.tlb)"""
+
+    igBackgroundSection = 1
+
+
 class DirectionConstants:
     """Extrusion/Revolve direction constants (from type library)"""
 

@@ -582,6 +582,169 @@ class TestImportFile:
         result = dm.import_file("C:/nonexistent/file.step")
         assert "error" in result
 
+    @staticmethod
+    def _body(solid=True, x=0.3):
+        body = MagicMock(IsSolid=solid, Volume=0.001)
+        body.GetExactRange.return_value = ((0.0, 0.0, 0.0), (x, 0.03, 0.5))
+        body.Faces.return_value.Count = 15
+        return body
+
+    def _doc(self, app, kind=1, models=(), surfaces=(), components=0, lines=0):
+        """A document as OpenWithTemplate gives it; a plain Open fails, as on Solid Edge."""
+        doc = MagicMock(Type=kind)
+        doc.Name = "Part1"
+        for group, bodies in ((doc.Models, models), (doc.Constructions, surfaces)):
+            group.Count = len(bodies)
+            group.Item.side_effect = lambda i, bodies=bodies: MagicMock(Body=bodies[i - 1])
+        doc.Occurrences.Count = components
+        placed = doc.Occurrences.Item.return_value
+        placed.Subassembly = False
+        placed.OccurrenceDocument.Models.Count = 1
+        placed.OccurrenceDocument.Constructions.Count = 0
+        # The front sheet is empty, the border sheet is not, the lines are in the 2D model.
+        sheets = [
+            MagicMock(SectionType=kind, DrawingObjects=MagicMock(Count=count))
+            for kind, count in ((0, 0), (1, 54), (3, lines))
+        ]
+        doc.Sheets.Count = 3
+        doc.Sheets.Item.side_effect = lambda i: sheets[i - 1]
+        app.Documents.Open.side_effect = Exception("E_FAIL")
+        app.Documents.OpenWithTemplate.return_value = doc
+        app.GetDefaultTemplatePath.side_effect = lambda n: f"template {n}"
+        return doc
+
+    @pytest.mark.parametrize(
+        ("name", "text", "open_as", "template"),
+        [
+            ("a.x_t", "", "auto", 1),
+            ("a.IGS", "", "auto", 1),
+            ("a.SLDPRT", "", "auto", 1),
+            ("a.stp", "#1=PRODUCT('a');", "auto", 1),
+            ("a.STEP", "#1=X;\n#2=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1');", "auto", 3),
+            ("a.sldasm", "", "auto", 3),
+            ("a.dxf", "", "auto", 2),
+            ("a.stp", "", "sheet_metal", 4),
+            ("a.x_t", "", "assembly", 3),
+            ("a.stp", "#2=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1');", "part", 1),
+        ],
+    )
+    def test_opens_with_the_template_of_its_kind(
+        self, doc_mgr, tmp_path, name, text, open_as, template
+    ):
+        dm, app = doc_mgr
+        doc = self._doc(app, template, [self._body()], components=3, lines=5)
+        f = tmp_path / name
+        f.write_text(text)
+
+        result = dm.import_file(str(f), open_as)
+
+        assert result["status"] == "imported", result
+        assert result.get("drawing_objects") == (5 if template == 2 else None)
+        app.GetDefaultTemplatePath.assert_called_once_with(template)
+        app.Documents.OpenWithTemplate.assert_called_once_with(str(f), f"template {template}")
+        app.Documents.Open.assert_not_called()
+        assert dm.active_document is doc
+        unsure = open_as == "auto" and name in ("a.x_t", "a.IGS")
+        assert ("note" in result) is unsure
+
+    def test_says_what_came_in(self, doc_mgr, tmp_path):
+        dm, app = doc_mgr
+        self._doc(app, 1, [self._body(), self._body(x=0.4)])
+        f = tmp_path / "a.x_t"
+        f.write_text("")
+
+        result = dm.import_file(str(f))
+
+        assert (result["type"], result["body_count"], result["solid"]) == ("Part", 2, True)
+        assert (result["face_count"], result["volume_mm3"]) == (30, 2000000.0)
+        assert result["size_mm"] == [400.0, 30.0, 500.0]
+        assert "open_as='assembly'" in result["note"]
+
+    def test_loose_surfaces_are_not_called_a_solid(self, doc_mgr, tmp_path):
+        dm, app = doc_mgr
+        self._doc(app, 1, surfaces=[self._body(solid=False)])
+        f = tmp_path / "a.stp"
+        f.write_text("")
+
+        result = dm.import_file(str(f))
+
+        assert result["solid"] is False
+        assert "volume_mm3" not in result
+        assert "query_body" in result["solid_warning"]
+
+    @pytest.mark.parametrize("kind", [1, 2, 3])
+    def test_an_empty_document_is_closed_and_is_an_error(self, doc_mgr, tmp_path, kind):
+        dm, app = doc_mgr
+        doc = self._doc(app, kind)
+        app.Documents.Count = 1
+        dm.active_document = before = app.ActiveDocument
+        f = tmp_path / "damaged.stp"
+        f.write_text("not a step file")
+
+        result = dm.import_file(str(f))
+
+        assert "Nothing came in" in result["error"]
+        doc.Close.assert_called_once_with(False)
+        before.Activate.assert_called_once_with()
+        assert dm.active_document is before
+
+    def test_an_assembly_of_empty_parts_is_empty(self, doc_mgr, tmp_path):
+        """How Solid Edge opens a damaged STEP file as an assembly."""
+        dm, app = doc_mgr
+        doc = self._doc(app, 3, components=1)
+        doc.Occurrences.Item.return_value.OccurrenceDocument.Models.Count = 0
+        f = tmp_path / "damaged.stp"
+        f.write_text("not a step file")
+
+        assert "Nothing came in" in dm.import_file(str(f), "assembly")["error"]
+        doc.Close.assert_called_once_with(False)
+
+        doc.Occurrences.Item.return_value.Subassembly = True
+        assert dm.import_file(str(f), "assembly")["component_count"] == 1
+
+    def test_a_failed_reading_does_not_leave_the_old_document_as_the_one_to_save(
+        self, doc_mgr, tmp_path
+    ):
+        dm, app = doc_mgr
+        body = self._body()
+        body.GetExactRange.side_effect = Exception("no range")
+        doc = self._doc(app, 1, [body])
+        f = tmp_path / "a.stp"
+        f.write_text("")
+
+        assert "no range" in dm.import_file(str(f))["error"]
+        assert dm.active_document is doc
+
+    def test_a_refusal_names_the_file_and_puts_alerts_back(self, doc_mgr, tmp_path):
+        dm, app = doc_mgr
+        self._doc(app)
+        app.DisplayAlerts = True
+        seen = []
+
+        def refuse(*_):
+            seen.append(app.DisplayAlerts)
+            raise Exception("Property name is invalid.")
+
+        app.Documents.OpenWithTemplate.side_effect = refuse
+        f = tmp_path / "a.3mf"
+        f.write_text("")
+
+        result = dm.import_file(str(f))
+
+        assert "could not import a.3mf as part" in result["error"]
+        assert (seen, app.DisplayAlerts) == ([False], True)
+
+    def test_a_solid_edge_file_opens_as_it_is(self, doc_mgr, tmp_path):
+        dm, app = doc_mgr
+        app.Documents.Open.return_value = MagicMock(Type=1)
+        f = tmp_path / "a.par"
+        f.write_text("")
+
+        assert dm.import_file(str(f))["type"] == "Part"
+        app.Documents.Open.assert_called_once_with(str(f))
+        assert "error" in dm.import_file(str(f), "assembly")
+        app.Documents.OpenWithTemplate.assert_not_called()
+
 
 # ============================================================================
 # DOCUMENTS: GET DOCUMENT COUNT

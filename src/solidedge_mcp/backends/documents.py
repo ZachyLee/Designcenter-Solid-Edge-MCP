@@ -14,7 +14,7 @@ from solidedge_mcp.backends.errors import error_result
 from . import placement_undo as _placement_undo
 from . import sync_edits as _sync_edits
 from .comutil import com_get
-from .constants import DocumentTypeConstants
+from .constants import DocumentTypeConstants, FaceQueryConstants, SheetSectionTypeConstants
 from .features._base import verifies_collection_growth
 from .logging import get_logger
 from .validation import guard_overwrite
@@ -76,6 +76,88 @@ def _no_alerts(app: Any) -> Iterator[None]:
         if before is not None:
             with contextlib.suppress(Exception):
                 app.DisplayAlerts = before
+
+
+_SOLID_EDGE_FILES = (".par", ".psm", ".asm", ".dft", ".pwd")
+
+#: import_file's open_as -> the document type whose default template it opens with.
+_TEMPLATE_TYPES = {
+    "part": DocumentTypeConstants.igPartDocument,
+    "sheet_metal": DocumentTypeConstants.igSheetMetalDocument,
+    "assembly": DocumentTypeConstants.igAssemblyDocument,
+    "draft": DocumentTypeConstants.igDraftDocument,
+}
+
+
+def _is_step(file_path: str) -> bool:
+    return file_path.lower().endswith((".stp", ".step"))
+
+
+def _import_kind(file_path: str) -> str:
+    """What a foreign file holds, as far as the file says it. Else a part."""
+    lower = file_path.lower()
+    if lower.endswith((".dxf", ".dwg")):
+        return "draft"
+    if lower.endswith(".sldasm"):
+        return "assembly"
+    if _is_step(file_path):
+        # The STEP record that places one part in another; a single part has none.
+        with open(file_path, "rb") as step:
+            if any(b"NEXT_ASSEMBLY_USAGE_OCCURRENCE" in line for line in step):
+                return "assembly"
+    return "part"
+
+
+def _has_shape(occurrence: Any) -> bool:
+    """Whether a placed part holds a body; a sub-assembly counts as one that does."""
+    if occurrence.Subassembly:
+        return True
+    part = occurrence.OccurrenceDocument
+    return bool(part.Models.Count or part.Constructions.Count)
+
+
+def _what_came_in(doc: Any) -> dict[str, Any] | None:
+    """The content of a freshly imported document, or None when it is empty."""
+    if doc.Type == DocumentTypeConstants.igAssemblyDocument:
+        placed = [doc.Occurrences.Item(i) for i in range(1, doc.Occurrences.Count + 1)]
+        # A damaged file comes in as one part with nothing in it.
+        return {"component_count": len(placed)} if any(map(_has_shape, placed)) else None
+    if doc.Type == DocumentTypeConstants.igDraftDocument:
+        # The template's own borders are on the background sheets.
+        sheets = [doc.Sheets.Item(i) for i in range(1, doc.Sheets.Count + 1)]
+        count = sum(
+            sheet.DrawingObjects.Count
+            for sheet in sheets
+            if sheet.SectionType != SheetSectionTypeConstants.igBackgroundSection
+        )
+        return {"drawing_objects": count} if count else None
+    # An open skin comes in as surfaces under Constructions, not as a model.
+    bodies = [
+        group.Item(index).Body
+        for group in (doc.Models, doc.Constructions)
+        for index in range(1, group.Count + 1)
+    ]
+    if not bodies:
+        return None
+    boxes = [body.GetExactRange([0.0] * 3, [0.0] * 3)[-2:] for body in bodies]
+    solid = all(bool(body.IsSolid) for body in bodies)
+    found: dict[str, Any] = {
+        "body_count": len(bodies),
+        "solid": solid,
+        "face_count": sum(body.Faces(FaceQueryConstants.igQueryAll).Count for body in bodies),
+        "size_mm": [
+            round((max(high[k] for _, high in boxes) - min(low[k] for low, _ in boxes)) * 1000, 4)
+            for k in range(3)
+        ],
+    }
+    if solid:
+        found["volume_mm3"] = round(sum(body.Volume for body in bodies) * 1e9, 3)
+    else:
+        found["solid_warning"] = (
+            "Not everything came in as a solid: some of it is loose surfaces, with no true "
+            "volume. query_body, property check, says where something is missing."
+        )
+    return found
 
 
 class DocumentManager:
@@ -540,33 +622,86 @@ class DocumentManager:
         except Exception as e:
             return error_result(e)
 
-    def import_file(self, file_path: str) -> dict[str, Any]:
+    def import_file(self, file_path: str, open_as: str = "auto") -> dict[str, Any]:
         """
-        Import an external CAD file (STEP, IGES, Parasolid, etc.).
+        Import a file of another CAD system as a new, unsaved document.
 
-        Opens the file using Solid Edge's import translators.
+        Solid Edge opens such a file only with a template: a plain
+        ``Documents.Open`` answers E_FAIL for STEP, IGES, Parasolid, JT, ACIS,
+        STL, DXF, DWG and SolidWorks alike. With the wrong template, or for a
+        damaged file, it opens an empty document and raises nothing, so an
+        empty one is closed again and reported as an error. All verified on
+        Solid Edge 2026. Its own files open as they are.
 
         Args:
             file_path: Path to the file to import
+            open_as: part, sheet_metal, assembly, draft, or auto (from the file)
 
         Returns:
-            Dict with import status
+            Dict with the document made and what is in it
         """
         try:
             if not os.path.exists(file_path):
                 return {"error": f"File not found: {file_path}"}
+            name = os.path.basename(file_path)
+            own = os.path.splitext(name)[1].lower() in _SOLID_EDGE_FILES
+            if own and open_as != "auto":
+                return {
+                    "error": f"{name} is a Solid Edge file and opens as what it is: "
+                    "leave open_as out. Nothing was opened."
+                }
+            kind = _import_kind(file_path) if open_as == "auto" else open_as
+            if kind not in _TEMPLATE_TYPES:
+                return {"error": f"Unknown open_as: {open_as}"}
 
             app = self.connection.get_application()
-            with _no_alerts(app):
-                doc = app.Documents.Open(file_path)
-            self.active_document = doc
+            before = com_get(app, "ActiveDocument") if app.Documents.Count else None
+            try:
+                with _no_alerts(app):
+                    if own:
+                        doc = app.Documents.Open(file_path)
+                    else:
+                        template = app.GetDefaultTemplatePath(_TEMPLATE_TYPES[kind])
+                        doc = app.Documents.OpenWithTemplate(file_path, template)
+            except Exception as e:
+                return error_result(e, context=f"Solid Edge could not import {name} as {kind}")
 
-            return {
+            # Before the reading: if that fails, a save must not go to the old document.
+            self._clear_sketch_state()
+            self.active_document = doc
+            found = {} if own else _what_came_in(doc)
+            if found is None:
+                doc.Close(False)
+                self.active_document = before
+                if before is not None:
+                    before.Activate()
+                hint = (
+                    "Another open_as will not help."
+                    if _is_step(file_path) and open_as == "auto"
+                    else "If the file is of another kind, set open_as (part, assembly, draft)."
+                )
+                return {
+                    "error": (
+                        f"Nothing came in from {name} as {kind}: Solid Edge found no solid, "
+                        "surface or drawing in it, and the empty document is closed again. The "
+                        f"file is damaged or empty, or holds only curves or notes. {hint}"
+                    )
+                }
+            result = {
                 "status": "imported",
                 "path": file_path,
                 "name": doc.Name,
                 "type": self._get_document_type(doc),
+                **found,
             }
+            # A STEP file says it itself, a .sldprt is a part and an STL one mesh.
+            sure = (*_SOLID_EDGE_FILES, ".stp", ".step", ".sldprt", ".stl")
+            if open_as == "auto" and kind == "part" and not name.lower().endswith(sure):
+                result["note"] = (
+                    "Opened as one part. If the file is an assembly, its parts are now merged "
+                    "into one: close this without saving and import with open_as='assembly'."
+                )
+            return result
         except Exception as e:
             return error_result(e)
 
