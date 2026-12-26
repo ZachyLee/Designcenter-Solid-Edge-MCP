@@ -393,6 +393,7 @@ REPLY_KEYS: dict[str, str] = {
             "radii",
             "radii_of_gyration",
             "radius",
+            "radius_on_sheet",
             "radius1",
             "radius2",
             "ray_origin",

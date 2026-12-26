@@ -137,7 +137,8 @@ class TablesMixin:
                 sheet.Activate()
                 info["note"] = (
                     f"There was no room for the table on {sheet.Name}, so it is on a new sheet, "
-                    f"{other.Name}."
+                    f"{other.Name}, with nothing else on it. The view and its numbers are on "
+                    f"{sheet.Name}."
                 )
             if spot is None:  # longer than a whole sheet
                 spot = (layout.sheet_size(sheet)[0] / 2, layout.sheet_size(sheet)[1] / 2)
@@ -326,7 +327,13 @@ class TablesMixin:
                 "status": "ok",
                 "view_index": view_index,
                 "count": len(holes),
-                "holes": [{k: v for k, v in h.items() if k != "circle"} for h in holes],
+                "holes": [
+                    {
+                        **{k: v for k, v in h.items() if k != "circle"},
+                        "radius_on_sheet": h["diameter"] / 2 * float(view.ScaleFactor),
+                    }
+                    for h in holes
+                ],
             }
         except Exception as e:
             return error_result(e)

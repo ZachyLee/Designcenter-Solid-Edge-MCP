@@ -399,7 +399,8 @@ def add_dimension_annotation(
 
     Points are on the SHEET, not on the model: take them from query_sheet
     (view boxes, hole middles). overall: the full width and height of the view
-    at 0-based view_index, no points needed.
+    at 0-based view_index, no points needed; with all that sticks out, so not
+    always the thickness of a plate.
 
     Solid Edge dimensions attach to a drawing element, so each coordinate is
     resolved to the nearest element on the sheet, the way a mouse pick would.
@@ -821,7 +822,8 @@ def query_sheet(
     views: every view with its box on the sheet, scale, any overlap, and
     out_of_date when the model changed since (manage_drawing_view update_all);
     start here. holes: the holes seen from the front in the view at 0-based
-    view_index (a drawing of one part), middle on the sheet and true diameter.
+    view_index (a drawing of one part): middle and radius_on_sheet as drawn, and
+    the true diameter.
     section_cuts: the cuts on the view at view_index. The rest ignore view_index.
     """
     match type:

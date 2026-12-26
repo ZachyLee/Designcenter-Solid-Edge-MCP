@@ -858,6 +858,7 @@ class TestHoleTable:
         )
         reply = em.create_hole_table(0)
         assert reply["sheet_name"] == "Sheet2" and "new sheet" in reply["note"], reply
+        assert "numbers are on Sheet1" in reply["note"]
         [table] = doc.HoleTables2
         assert table.sheet.Name == "Sheet2" and table.origin_on == "Sheet1"
 
@@ -885,9 +886,16 @@ class TestHoleTable:
         assert "error" in em.create_hole_table(0) and not doc.HoleTables2
 
     def test_holes_can_be_asked_for(self, hole_edges):
-        em, _, _ = self._doc("Top")
+        em, _, views = self._doc("Top")
         holes = em.get_view_holes(0)["holes"]
-        assert holes[0] == {"center": [pytest.approx(0.11), 0.32], "diameter": 0.0066, "also": []}
+        assert holes[0] == {
+            "center": [pytest.approx(0.11), 0.32],
+            "diameter": 0.0066,
+            "also": [],
+            "radius_on_sheet": 0.0033,
+        }
+        views[0].ScaleFactor = 0.5  # the middle is on the sheet, so its size there is needed too
+        assert em.get_view_holes(0)["holes"][0]["radius_on_sheet"] == 0.00165
 
 
 class TestPartsList:
