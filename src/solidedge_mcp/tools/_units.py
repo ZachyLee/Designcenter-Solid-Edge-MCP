@@ -130,7 +130,7 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
     "set_camera": _names("eye_x", "eye_y", "eye_z", "target_x", "target_y", "target_z"),
     "set_component_orientation": _names("origin_x", "origin_y", "origin_z", "x", "y", "z"),
     "sheet_metal_misc": _names(
-        "hem_width", "bend_radius", "jog_offset", "flange_length", "thickness"
+        "hem_width", "bend_radius", "jog_offset", "flange_length", "new_radius", "corner_size"
     ),
     "sketch_advanced_modify": _names(
         "axis_x1",
@@ -202,7 +202,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "set_appearance": _names("opacity", "reflectivity"),
     "set_camera": _names("up_x", "up_y", "up_z", "scale_or_angle"),
     "set_component_orientation": _names("angle_x", "angle_y", "angle_z", "rx", "ry", "rz"),
-    "sheet_metal_misc": _names("jog_angle", "edge_indices"),
+    "sheet_metal_misc": _names("jog_angle", "edge_indices", "neutral_factor", "indices"),
     "sketch_constraint": _names("elements"),
     "sketch_modify": _names("angle_degrees", "scale_factor"),
     "sketch_project": _names("face_indices"),

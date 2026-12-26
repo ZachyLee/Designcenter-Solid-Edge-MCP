@@ -119,9 +119,9 @@ _SAME_RADIUS = 1e-9
 _MOST_SECONDS = 300.0
 
 NOTHING_TO_UNDO = (
-    "Nothing to undo on this part. Only face moves, turns, cylinder resizes and repairs made "
-    "through this server since the part was opened can be undone here; an edit that made a "
-    "feature (a hole, a round, a cut, a deleted hole) is undone by deleting that feature."
+    "Nothing to undo on this part. Only face moves, turns, cylinder resizes, tabs and "
+    "repairs made through this server since the part was opened can be undone here; an edit that "
+    "made a feature (a hole, a round, a cut, a deleted hole) is undone by deleting that feature."
 )
 NOTHING_TO_REDO = "Nothing to redo on this part."
 
@@ -133,6 +133,7 @@ _Boxes = dict[Any, tuple[float, ...]] | None
 #   ("move", face_id, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
 #   ("radiate", face_ids, old_radius, new_radius, only_this_face)
+#   ("tab", None), ("convert", None)
 _Entry = tuple[Any, ...]
 _undo: list[_Entry] = []
 _redo: list[_Entry] = []
@@ -1009,7 +1010,9 @@ def find_holes(doc: Any) -> dict[str, Any]:
     return reply
 
 
-def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
+def _again(
+    doc: Any, entry: tuple[Any, ...], sign: float, before_edit: tuple[float, int] | None = None
+) -> dict[str, Any]:
     """Run a recorded edit forwards (sign 1) or backwards (sign -1)."""
     kind, face_id = entry[0], entry[1]
     if kind == "repair":
@@ -1019,6 +1022,15 @@ def _again(doc: Any, entry: tuple[Any, ...], sign: float) -> dict[str, Any]:
             return {"type": "repair_body", **body_check.again(doc)}
         body_check.take_back(doc, *face_id)
         return {"type": "repair_body"}
+    if kind == "tab":
+        from . import sheet_parts  # imported here: it imports this module
+
+        return sheet_parts.tab_again(doc, before_edit, sign)
+    if kind == "convert":
+        raise RuntimeError(
+            "Nothing was undone: undo cannot take a conversion to sheet metal back. "
+            "sheet_metal_misc, action undo_convert, puts the part back as it was before it."
+        )
 
     def face() -> Any:
         return _face(_model(doc), 0, face_id)
@@ -1065,7 +1077,7 @@ def _step(
                         "reaches the face edit."
                     )
                 }
-            done = _again(doc, entry[3:], sign)
+            done = _again(doc, entry[3:], sign, entry[2])
             # Only once the opposite edit worked: a failed undo can be tried again.
             # Taken from the list again: a resize can have given its face a new id.
             target.append(source.pop(at))

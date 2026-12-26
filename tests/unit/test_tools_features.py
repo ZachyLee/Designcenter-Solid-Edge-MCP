@@ -1401,6 +1401,14 @@ class TestSheetMetalMisc:
             ("close_corner", "create_close_corner"),
             ("multi_edge_flange", "create_multi_edge_flange"),
             ("convert", "convert_part_to_sheet_metal"),
+            ("undo_convert", "undo_convert_to_sheet_metal"),
+            ("flat_pattern", "make_flat_pattern"),
+            ("show_folded", "show_folded"),
+            ("resize_bend", "resize_bend"),
+            ("unbend", "unbend"),
+            ("rebend", "rebend"),
+            ("break_corner", "break_corner"),
+            ("tab", "add_tab"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -1413,6 +1421,18 @@ class TestSheetMetalMisc:
         mock_mgr.create_multi_edge_flange.return_value = {"status": "ok"}
         sheet_metal_misc(action="multi_edge_flange")
         assert mock_mgr.create_multi_edge_flange.call_args.kwargs["edge_indices"] == []
+
+    def test_the_arguments_of_the_changes(self, mock_mgr):
+        sheet_metal_misc(action="convert", neutral_factor=0.4)
+        mock_mgr.convert_part_to_sheet_metal.assert_called_once_with(neutral_factor=0.4)
+        sheet_metal_misc(action="resize_bend", new_radius=0.003, indices=[1])
+        mock_mgr.resize_bend.assert_called_once_with(new_radius=0.003, indices=[1])
+        sheet_metal_misc(action="unbend", indices=[1])
+        mock_mgr.unbend.assert_called_once_with(indices=[1])
+        sheet_metal_misc(action="break_corner", corner_shape="chamfer", corner_size=0.002)
+        mock_mgr.break_corner.assert_called_once_with(
+            corner_shape="chamfer", corner_size=0.002, indices=None
+        )
 
     def test_unknown(self, mock_mgr):
         result = sheet_metal_misc(action="bogus")

@@ -414,7 +414,21 @@ def create_louver(
 
 
 def sheet_metal_misc(
-    action: Literal["hem", "jog", "close_corner", "multi_edge_flange", "convert"] = "hem",
+    action: Literal[
+        "hem",
+        "jog",
+        "close_corner",
+        "multi_edge_flange",
+        "convert",
+        "undo_convert",
+        "flat_pattern",
+        "show_folded",
+        "resize_bend",
+        "unbend",
+        "rebend",
+        "break_corner",
+        "tab",
+    ] = "hem",
     face_index: int = 0,
     edge_index: int = 0,
     hem_width: float = 0.005,
@@ -430,16 +444,39 @@ def sheet_metal_misc(
     edge_indices: list[int] | None = None,
     flange_length: float = 0.0,
     side: Literal["Left", "Right", "Both"] = "Right",
-    thickness: float = 0.001,
+    neutral_factor: float = 0.33,
+    new_radius: float = 0.0,
+    indices: list[int] | None = None,
+    corner_shape: Literal["round", "chamfer"] = "round",
+    corner_size: float = 0.0,
 ) -> dict[str, Any]:
-    """Hems, jogs, corner closures, multi-edge flanges, and part conversion.
+    """Sheet metal: turn an imported part into it, unfold it, change it; hems, jogs, flanges.
 
     Lengths in mm, jog_angle in degrees; face/edge indices are 0-based.
     hem: face_index, edge_index, hem_width, bend_radius, hem_type.
     jog: jog_offset, jog_angle, direction, moving_side (uses active sketch).
     close_corner: face_index, edge_index, closure_type.
     multi_edge_flange: face_index, edge_indices, flange_length, side.
-    convert: turns the solid part into sheet metal of the given thickness.
+
+    An imported part (STEP, Parasolid, SolidWorks), opened itself and saved as .par:
+    convert: makes it sheet metal. Thickness and bends are read from its shape and reported.
+      neutral_factor (0.33) sets the flat length of the bends; the shop knows its own value.
+      Only a part of one thickness with a radius at every bend converts; the error says why
+      not. undo_redo cannot take it back: undo_convert puts the solid part back, also after
+      a save, and every later change goes with it.
+    flat_pattern: unfolds it and gives the flat size, thickness and bends. Solid Edge then
+      shows the flat pattern: leave the part open while the user looks. show_folded: the
+      part again. The flat DXF: export_file, format flat_dxf.
+    resize_bend: new_radius = the inside radius; indices = bends from the reply of convert or
+      flat_pattern (default all).
+    unbend: unfolds one bend (indices) in the part itself; rebend folds it again.
+    break_corner: corner_shape and corner_size on the free outside corners of the sheet
+      (indices by place, default all); one feature per corner.
+    These four leave a feature: manage_feature, action delete_last, takes it back. An edit
+      takes the flat pattern away: call flat_pattern again for the new size.
+    tab: adds a flat tab from a closed sketch, on a plane in the face of the sheet, that
+      overlaps the sheet; before the four above. undo_redo takes it back, not after a save.
+    There is no rip here: a box with closed corners does not convert, ripped or not.
     """
     err = validate_numerics(
         hem_width=hem_width,
@@ -447,7 +484,9 @@ def sheet_metal_misc(
         jog_offset=jog_offset,
         jog_angle=jog_angle,
         flange_length=flange_length,
-        thickness=thickness,
+        neutral_factor=neutral_factor,
+        new_radius=new_radius,
+        corner_size=corner_size,
     )
     if err:
         return err
@@ -479,7 +518,25 @@ def sheet_metal_misc(
                 side=side,
             )
         case "convert":
-            return feature_manager.convert_part_to_sheet_metal(thickness=thickness)
+            return feature_manager.convert_part_to_sheet_metal(neutral_factor=neutral_factor)
+        case "undo_convert":
+            return feature_manager.undo_convert_to_sheet_metal()
+        case "flat_pattern":
+            return feature_manager.make_flat_pattern()
+        case "show_folded":
+            return feature_manager.show_folded()
+        case "resize_bend":
+            return feature_manager.resize_bend(new_radius=new_radius, indices=indices)
+        case "unbend":
+            return feature_manager.unbend(indices=indices)
+        case "rebend":
+            return feature_manager.rebend()
+        case "break_corner":
+            return feature_manager.break_corner(
+                corner_shape=corner_shape, corner_size=corner_size, indices=indices
+            )
+        case "tab":
+            return feature_manager.add_tab()
         case _:
             return {"error": f"Unknown action: {action}"}
 

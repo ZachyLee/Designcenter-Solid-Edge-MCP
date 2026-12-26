@@ -6,6 +6,33 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-26
 
+### `sheet_metal_misc`: an imported part as sheet metal
+
+`convert` only pressed a menu command and answered success. It now converts, and eight actions are
+new: `undo_convert`, `flat_pattern`, `show_folded`, `resize_bend`, `unbend`, `rebend`,
+`break_corner` and `tab`. `export_file` `flat_dxf` makes the flat pattern itself. The tool count stays
+the same. The unused `thickness` is gone. Facts behind it, on Solid Edge 2026:
+
+- `TransformToSynchronousSheetmetal` works on a part opened with the part template. Undo never takes
+  it back, so a copy is made first and `undo_convert` puts it back, also after a save.
+- It refuses a part with sharp folds or welded pads. It takes any flat block, however thick: the reply
+  then says that it is one flat piece.
+- `FlatPatternModel.Update` answers "up to date" after a bend got another radius and keeps the old
+  size. So the flat pattern is always made anew. After the old one is deleted the folded model must
+  be made active, or the new flat pattern is the folded part. From one of its two sides a part can lie
+  at 45 degrees, with a larger cut size: the other side is tried then.
+- `ResizeBends` in synchronous mode breaks an existing flat pattern and does nothing below ordered
+  features. In ordered mode it leaves a feature that can be deleted.
+- Wrong `BreakCorners.Add` calls are the likely cause of a state in which Solid Edge converts no STEP
+  part until it is restarted. Every argument is checked first, and only free outside corners that
+  the tool found are passed, one per call: with two in one call only one changed.
+- `Tabs.AddTab` is right only in synchronous mode, and its undo does not work after a save.
+- There is no rip: it works only on a box that still does not convert afterwards.
+
+Files: `backends/sheet_parts.py` (new), `backends/sync_edits.py`, `backends/body_check.py`,
+`backends/features/_sheet_metal.py`, `backends/export/_file_export.py`, `tools/features/_sheet_metal.py`,
+`tools/export.py`, `tools/documents.py`, `tools/_units.py`. Tests: `tests/unit/test_sheet_parts.py`.
+
 ### `import_file` works, says what came in, and has `open_as`
 
 It failed on every foreign file. Facts behind the fix, on Solid Edge 2026 with clean files:

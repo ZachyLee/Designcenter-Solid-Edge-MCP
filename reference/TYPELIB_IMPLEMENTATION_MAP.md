@@ -340,7 +340,7 @@ are known broken due to SAFEARRAY(VT_DISPATCH) marshaling issues in late binding
 - [x] **Close corner** - via `create_close_corner`
 
 #### ConvertPartToSM
-- [x] **Convert solid part to sheet metal** - via `convert_part_to_sheet_metal`
+- [x] **Convert solid part to sheet metal** - via `convert_part_to_sheet_metal` (`TransformToSynchronousSheetmetal`)
 
 ### 1.9 Profile/Sketch Interface (26 methods)
 
