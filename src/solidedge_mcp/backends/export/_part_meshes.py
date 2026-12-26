@@ -281,7 +281,7 @@ class PartMeshesMixin:
                 steps = key.split("/")
                 return any("/".join(steps[: n + 1]) in wanted for n in range(len(steps)))
 
-            def walk(collection: Any, prefix: str, top: bool) -> None:
+            def walk(collection: Any, prefix: str, top: bool, shown: bool = True) -> None:
                 """Read every placed part; touch no part document.
 
                 After a new part document is fetched and saved, Solid Edge 2026 took
@@ -303,8 +303,10 @@ class PartMeshesMixin:
                         # With part_keys only the sub-assemblies holding one are walked:
                         # the Straight Brake's whole walk took 25 s, too slow after each edit.
                         if not wanted or asked(key) or any(k.startswith(f"{key}/") for k in wanted):
+                            # A hidden subassembly hides its parts, which do not say so.
+                            seen = shown and com_get(occurrence, "Visible") is not False
                             with contextlib.suppress(Exception):
-                                walk(occurrence.SubOccurrences, f"{key}/", False)
+                                walk(occurrence.SubOccurrences, f"{key}/", False, seen)
                         continue
                     if wanted and not asked(key):
                         continue
@@ -314,7 +316,7 @@ class PartMeshesMixin:
                         "file": file_name,
                         "stl": None,
                         "matrix": [float(v) for v in occurrence.GetMatrix([0.0] * 16)],
-                        "visible": bool(occurrence.Visible),
+                        "visible": shown and bool(occurrence.Visible),
                         "colour": _copy_colour(occurrence),
                     }
                     with contextlib.suppress(Exception):

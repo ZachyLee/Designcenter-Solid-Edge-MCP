@@ -181,11 +181,11 @@ def _add_to_assembly(doc: Any, name: str, without: list[int]) -> dict[str, Any]:
     doc.Save()
     return {
         "status": "variant added",
+        "saved": True,
         "active": name,
         "variants": _member_names(_family(doc)),
         "copy_of": first,
         "left_out": left_out,
-        "saved": True,
         "note": (
             f"'{name}' is active: what you move, hide or leave out now belongs to it alone, and "
             f"'{first}' stays as it was. A changed part file changes in every variant. "
@@ -390,10 +390,10 @@ def from_solidworks(doc: Any) -> dict[str, Any]:
         doc.Save()
     return {
         "status": "variants made" if made else "nothing to make",
+        "saved": bool(made),
         "active": found.last_saved,
         "made": made,
         "not_made": skipped,
-        "saved": bool(made),
         "note": (
             "Made from what is stored in the SolidWorks file. other_part_sizes: the "
             "configuration uses another size of that part; here it keeps the opened size. "
@@ -736,10 +736,10 @@ def delete(doc: Any, name: str) -> dict[str, Any]:
     doc.Save()
     return {
         "status": "variant deleted",
+        "saved": True,
         "deleted": name,
         "active": _active(_family(doc), left),
         "variants": left,
-        "saved": True,
     }
 
 

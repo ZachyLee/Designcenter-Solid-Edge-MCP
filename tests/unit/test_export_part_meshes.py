@@ -261,6 +261,12 @@ class TestExportPartMeshes:
         result = em.export_part_meshes(str(tmp_path), part_keys=["1"])
         assert [part["key"] for part in result["parts"]] == ["1/0", "1/1"]
 
+    def test_the_parts_of_a_hidden_sub_assembly_are_hidden(self, assembly, facets, tmp_path):
+        em, doc, _saves = assembly
+        doc.Occurrences.items[1].Visible = False
+        result = em.export_part_meshes(str(tmp_path), part_keys=["0", "1"])
+        assert [part["visible"] for part in result["parts"]] == [True, False, False]
+
     def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, facets, tmp_path):
         em, doc, _saves = assembly
         old = doc.Occurrences.items[1]
