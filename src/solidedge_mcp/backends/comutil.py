@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import Any
 
 from .constants import DOCUMENT_TYPE_NAMES, FEATURE_TYPE_NAMES
@@ -24,6 +25,20 @@ def com_get(obj: Any, member: str, default: Any = None) -> Any:
         return getattr(obj, member)
     except Exception:
         return default
+
+
+#: Solid Edge writes the member after the path of a family of assemblies: "x.asm!Master\x01".
+_MEMBER = re.compile(r"(\.asm)![^\\/]*$", re.IGNORECASE)
+
+
+def document_path(doc: Any) -> str:
+    """The document's file, without the member a family of assemblies adds; "" when unsaved."""
+    return _MEMBER.sub(r"\1", str(com_get(doc, "FullName", "") or ""))
+
+
+def document_name(doc: Any, default: str = "Unknown") -> str:
+    """The document's name, without the member a family of assemblies adds."""
+    return _MEMBER.sub(r"\1", str(com_get(doc, "Name", "") or default))
 
 
 def solid_models(doc: Any) -> list[tuple[int, Any]]:

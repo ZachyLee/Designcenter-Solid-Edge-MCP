@@ -101,6 +101,7 @@ YZ
 Z
 abort_all
 accumulated_profiles
+active
 active_document
 active_sketch
 add_end_caps
@@ -193,6 +194,7 @@ components
 components_removed
 compute_status
 configuration
+configurations
 connected
 constraint
 constraint_type
@@ -204,6 +206,7 @@ copies
 copy
 copy_before
 copy_before_repair
+copy_of
 corner_shape
 corners_changed
 could_not_be_checked
@@ -221,14 +224,17 @@ cut
 cutout
 cutout_related_methods
 datum_frames
+degrees
 delay_compute
 delay_compute_error
+deleted
 density
 description
 destructiveHint
 dialog
 dialog_dismissed
 dialogs
+differs
 dimension_type
 dimension_type_name
 dimension_values
@@ -302,6 +308,7 @@ faces_before
 faces_changed
 faces_gone
 faces_gone_where
+faces_lost
 faces_moved
 faces_new_where
 faces_removed
@@ -326,7 +333,9 @@ file
 file_count
 file_name
 file_path
+file_status
 filename
+files
 files_checked
 fill_region_face_index
 fillet
@@ -358,6 +367,8 @@ has_pmi
 has_revolution_axis
 hem_type
 hex
+hidden
+hidden_components
 hole_count
 hole_positions
 hole_type
@@ -402,9 +413,11 @@ jog_angle
 key
 keypoint_type
 kind
+last_saved
 layers
 layout
 leaders
+left_out
 libraries
 library
 limit
@@ -418,6 +431,7 @@ locatable
 loop_count
 loops
 m
+made
 made_synchronous
 manifest
 mass
@@ -471,6 +485,8 @@ nodes_read
 none
 normal_side
 normals_aligned
+not_made
+not_rebuilt
 not_supported_by_this_view
 note
 num_conductors
@@ -504,6 +520,7 @@ old_value
 opacity
 openWorldHint
 open_faces
+opened
 operation
 operation_related
 opposite
@@ -515,6 +532,7 @@ original_name
 origins_after
 origins_before
 other_holes
+other_part_sizes
 out_of_date
 output
 outside
@@ -656,6 +674,7 @@ show_tangent_edges
 side
 sides
 size_bytes
+sizes
 sizes_changed
 sketch_id
 sketch_lines
@@ -663,6 +682,7 @@ sketch_x_axis
 sketch_y_axis
 solid
 solid_warning
+solidworks
 sound
 source
 source_component
@@ -755,9 +775,11 @@ units_type
 units_warning
 unsaved_documents
 unsupported
+used_by
 validation_code
 value
 variables
+variants
 vc_name
 version
 vertex1_index
@@ -788,6 +810,7 @@ weldment
 what
 where
 which
+why
 winding
 window
 window_handle

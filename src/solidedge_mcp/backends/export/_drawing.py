@@ -18,6 +18,7 @@ from ..constants import (
 from ..features._base import verifies_collection_growth
 from ..logging import get_logger
 from ..value_units import dimension_units
+from ..variants import path_to_draw
 from . import _sheet_layout as layout
 from ._base import NOT_A_DRAFT, com_get
 from ._sheet_layout import GAP, SCALES, Box
@@ -321,7 +322,7 @@ class DrawingMixin:
                     "error": "The active document is a drawing already. Activate the model to "
                     "draw, or use add_drawing_view to add a view to this drawing."
                 }
-            source_path = com_get(source_doc, "FullName")
+            source_path = path_to_draw(source_doc)
             if not source_path or not com_get(source_doc, "Path", source_path):
                 return {
                     "error": "Active document must be saved before creating a drawing. "
