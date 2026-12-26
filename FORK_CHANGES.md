@@ -6,6 +6,41 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-26
 
+### Drawings: views that fit, sections, hole table, break lines
+
+`manage_sheet` `create_drawing` put the views on fixed spots at 1:1, with the views over each other and off
+the sheet. It now measures them, takes the largest standard scale that fits and puts them in line. New, in
+tools that were there (the tool count stays 122):
+
+- `add_drawing_view`: `model` (any orientation or configuration), `section` that really cuts, `broken_out`.
+  Without x, y and scale a view goes in line with its parent or to a free spot. Every reply gives the box on
+  the sheet and says `off_sheet` or `overlaps`. The types `part`, `assembly`, `assembly_ex` and `with_config`
+  still work and are the same as `model`; `auxiliary` is the same as `projected`.
+- `create_table`: `hole_table`, for a view of one part; `parts_list` replies with its rows and with the rows
+  that got no balloon. A table goes to a free spot, or to a new sheet when there is none.
+- `manage_drawing_view`: `break` and `unbreak`. `add_dimension_annotation`: `overall`, and `direction`.
+- `query_sheet`: `views` (now the default) and `holes`. `export_file`: `dwg`; `pdf` holds all sheets and
+  names views that are older than the model. `manage_annotation_data` `get_pmi` gives the dimension values.
+
+Wrong before, on Solid Edge 2026:
+
+- `save_document`, `close_document` and `save_copy_as` used the document that was opened last by a tool. After
+  `create_drawing` that was the model: a save under a .dft name wrote the model there. They now ask Solid Edge.
+- Three copies of the orientation table gave another view than the one asked for.
+- A linear dimension on a view at another scale than 1:1 measured between two wrong points, and an ordinate
+  dimension always measured 0.
+- `add_section_cut` made an empty view: no line was drawn.
+- The sheet count and sheet index counted the background sheets.
+- A picture of a drawing was an error: the window of a drawing has no `View`.
+
+Limits: a hole table is made for a part, not for an assembly. A section is one straight line right across. The
+drawing has to be saved before a PDF, because the title block prints an error until then. Solid Edge can not
+open a SolidWorks drawing (.slddrw).
+
+Files: `backends/export/_sheet_layout.py` and `_tables.py` (new), `_drawing.py`, `_views.py`, `_locate.py`,
+`_annotations.py`, `_file_export.py`, `_draft.py`, `backends/documents.py`, `tools/export.py`. Tests:
+`tests/unit/test_drawing_layout.py`.
+
 ### Change the shape of an imported part: `delete_topology`, `face_operation`, `add_body`
 
 New: `delete_topology` type `region` (the whole boss, rib, pocket or hole that one face belongs to) and a

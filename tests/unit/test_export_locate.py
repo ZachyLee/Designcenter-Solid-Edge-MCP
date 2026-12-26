@@ -129,15 +129,15 @@ class TestPickingTheRightElement:
         assert hit is not None
         assert hit.distance == pytest.approx(0.03)
 
-    def test_a_circle_is_measured_to_its_rim(self):
-        """A pick lands on the drawn ring, not at the empty centre."""
+    def test_a_circle_is_hit_on_its_rim_or_centre(self):
+        """On the drawn ring, or in the middle, where a hole's position is."""
         sheet = FakeSheet(circles=[FakeCircle(0.1, 0.1, 0.02)])
 
         on_rim = nearest_element(sheet, 0.12, 0.1)
         at_centre = nearest_element(sheet, 0.1, 0.1)
 
         assert on_rim is not None and on_rim.distance == pytest.approx(0.0)
-        assert at_centre is not None and at_centre.distance == pytest.approx(0.02)
+        assert at_centre is not None and at_centre.distance == pytest.approx(0.0)
 
     def test_a_circle_reports_its_centre_and_radius(self):
         sheet = FakeSheet(circles=[FakeCircle(0.1, 0.2, 0.03)])

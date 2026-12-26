@@ -499,20 +499,20 @@ Key Properties NOT exposed:
 
 ### 3.1 DrawingViews Collection (11 Add methods)
 
-- [x] `Add` (via AddPartView workaround) - via `create_drawing`, `add_assembly_drawing_view`
-- [x] `AddWithConfiguration` - via `add_drawing_view_with_config`
-- [x] `AddByFold` - via `add_projected_view`
-- [x] `AddByAuxiliaryFold` - via `add_auxiliary_view`
+- [x] `AddPartView` / `AddSheetMetalView` / `AddWeldmentView` / `AddAssemblyView` - via `create_drawing`, `add_model_drawing_view`
+- [x] `Add...ViewByConfiguration` - via `add_model_drawing_view(configuration=...)`
+- [x] `AddByFold` - via `create_drawing`, `add_projected_view`
 - [x] `AddByDetailEnvelope` - via `add_detail_view`
 - [x] `AddDraftView` - via `add_draft_view`
 - [x] `AddByDraftView` - via `add_by_draft_view`
-- [x] `AddAssemblyView` - via `add_assembly_drawing_view_ex`
 - [x] `Align` / `Unalign` - via `align_drawing_views`
 
 ### 3.2 DrawingView Interface (59 methods, 155 properties)
 
 Key methods:
-- [x] `GetSectionCuts` / `AddSectionCut` - via `get_section_cuts`, `add_section_cut`
+- [x] `CuttingPlanes.Add` + `CuttingPlane.CreateView` - via `add_section_view`, `get_section_cuts`
+- [x] `BrokenOutSectionProfiles.Add` - via `add_broken_out_section`
+- [x] `BreakLinePairs.Add`, `SetBrokenState` - via `break_drawing_view`, `unbreak_drawing_view`
 - [x] `Update` - via `update_drawing_view`
 - [x] `Activate` - via `activate_drawing_view`
 - [x] `Deactivate` - via `deactivate_drawing_view`
@@ -558,7 +558,7 @@ Key properties:
 - [x] `add_weld_symbol` - Welding annotations
 - [x] `add_geometric_tolerance` - Geometric tolerance (FCF)
 - [x] **Parts list** - via `create_parts_list` (BOM table on drawing)
-- ~~**Hole table** (HoleTable2 interface, 86 members) - No Add method in collection — not programmable via COM~~
+- [x] **Hole table** - via `create_hole_table` (HoleTables2.Add by user selection, AddNewXYoriginEx, AddHole)
 - [x] **Bend table** - via `create_bend_table` (DraftBendTables.Add)
 
 ### 3.5 DraftPrintUtility (10 methods)

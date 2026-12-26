@@ -1,16 +1,23 @@
 """Annotation operations (dimensions, marks, symbols, text, leaders, balloons, 2D queries)."""
 
 import contextlib
+import math
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import com_get
 from ..logging import get_logger
+from . import _sheet_layout as layout
 from ._base import NOT_A_DRAFT
-from ._locate import nearest_element, no_element_error
+from ._locate import nearest_element, no_element_error, outermost_points
+from ._sheet_layout import Box
 
 _logger = get_logger(__name__)
+
+_SAME_POINT = 1e-6
+_NEAR_CENTRE = 0.003  # a centre mark asked for this close to a circle's middle is meant for it
+_LINE_CLEAR = 0.016  # from the edge of a view to its overall dimension line
 
 # WeldSymbol.TopType values, from Program/constant.tlb > DimWeldTypeConstants.
 # The previous 0..4 map was invented: 0 is igDimWeldTypeNone, so every weld
@@ -47,6 +54,43 @@ def _dimension_value(dimension: Any) -> float | None:
         except Exception:
             continue
     return None
+
+
+def _linear_dimension(
+    sheet: Any,
+    first: tuple[Any, tuple[float, float]],
+    second: tuple[Any, tuple[float, float]],
+    direction: str,
+) -> Any:
+    """``AddDistanceBetweenObjects`` between two points on the sheet, in one direction.
+
+    keyPoint=True snaps each end to the element's own keypoint at the
+    coordinate. The direction is that of the measuring axis: the axis has to
+    be named, and turned for a vertical measure.
+    """
+    dimension = sheet.Dimensions.AddDistanceBetweenObjects(
+        first[0], *first[1], 0.0, True, second[0], *second[1], 0.0, True
+    )
+    if direction != "aligned":
+        dimension.MeasurementAxisEx = 1
+        dimension.MeasurementAxisDirection = direction == "vertical"
+    return dimension
+
+
+def _clear_of_view(dimension: Any, view_box: Box, direction: str) -> None:
+    """Put a dimension line just outside a view: below it, or to the left of it."""
+    # Solid Edge does not say from where TrackDistance is measured, nor which
+    # way is plus: that differs from part to part. So go well outside one way,
+    # see where the line is, and come back by what is too much.
+    side = 1 if direction == "horizontal" else 0
+    far = view_box[side + 2] - view_box[side] + 0.1
+    for away in (-1.0, 1.0):
+        dimension.TrackDistance = away * far
+        at = layout.range_of(dimension)
+        if at is not None and at[side] < view_box[side]:
+            too_far = view_box[side] - _LINE_CLEAR - at[side]
+            dimension.TrackDistance = away * (far - too_far)
+            return
 
 
 class AnnotationsMixin:
@@ -173,7 +217,7 @@ class AnnotationsMixin:
     # =================================================================
 
     def _distance_between_points(
-        self, x1: float, y1: float, x2: float, y2: float
+        self, x1: float, y1: float, x2: float, y2: float, direction: str = "aligned"
     ) -> dict[str, Any]:
         """Dimension the distance between two points, via the elements at them."""
         try:
@@ -189,21 +233,74 @@ class AnnotationsMixin:
             second = nearest_element(sheet, x2, y2)
             if second is None:
                 return no_element_error(x2, y2, "element to dimension to")
+            start, end = first.snap(x1, y1), second.snap(x2, y2)
+            if math.dist(start, end) < _SAME_POINT:
+                return {
+                    "error": "Both ends landed on the same point of the drawing, so there is "
+                    "nothing to measure. Give two points that are further apart.",
+                    "point1": list(start),
+                    "point2": list(end),
+                }
 
-            # keyPoint=True snaps each end to the element keypoint nearest the
-            # coordinate, which makes this a true point-to-point distance.
-            value = sheet.Dimensions.AddDistanceBetweenObjects(
-                first.obj, x1, y1, 0.0, True, second.obj, x2, y2, 0.0, True
+            dimension = _linear_dimension(
+                sheet, (first.target, start), (second.target, end), direction
             )
-
             return {
                 "status": "created",
                 "type": "distance_dimension",
-                "point1": [x1, y1],
-                "point2": [x2, y2],
-                "value": _dimension_value(value),
+                "direction": direction,
+                "point1": list(start),
+                "point2": list(end),
+                "value": _dimension_value(dimension),
                 "attached_to": [first.describe(), second.describe()],
             }
+        except Exception as e:
+            return error_result(e)
+
+    def add_overall_dimensions(self, view_index: int = 0) -> dict[str, Any]:
+        """Dimension the full width and height of a drawing view, outside the view.
+
+        The ends are the outermost points of the drawn lines and curves. The
+        width goes below the view and the height to the left of it.
+
+        Args:
+            view_index: 0-based index of the view on the active sheet.
+
+        Returns:
+            Dict with status and the measured width and height.
+        """
+        try:
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            sheet = doc.ActiveSheet
+            if com_get(view, "IsBroken", False) is True:
+                return {
+                    "error": "This view is shortened with break lines. Take them away with "
+                    "manage_drawing_view(action='unbreak'), add the dimensions, and break it "
+                    "again: they keep the true length.",
+                    "view_index": view_index,
+                }
+            box = layout.drawn_box(view)
+            if box is None:
+                return {"error": f"View {view_index} is empty, so there is nothing to measure."}
+            ends = outermost_points(view)
+            if ends is None:
+                return {
+                    "error": "A far side of this view is a free curve, which has no point there "
+                    "to measure from.",
+                    "view_index": view_index,
+                }
+            left, right, bottom, top = ends
+            result: dict[str, Any] = {"status": "created", "view_index": view_index}
+            for key, first, second, direction in (
+                ("overall_width", left, right, "horizontal"),
+                ("overall_height", bottom, top, "vertical"),
+            ):
+                dimension = _linear_dimension(sheet, first, second, direction)
+                _clear_of_view(dimension, box, direction)
+                result[key] = _dimension_value(dimension)
+            return result
         except Exception as e:
             return error_result(e)
 
@@ -235,7 +332,7 @@ class AnnotationsMixin:
                 }
 
             value = sheet.Dimensions.AddAngleBetweenObjects(
-                first.obj, x1, y1, 0.0, False, second.obj, x3, y3, 0.0, False
+                first.target, x1, y1, 0.0, False, second.target, x3, y3, 0.0, False
             )
 
             return {
@@ -275,12 +372,12 @@ class AnnotationsMixin:
 
             dims = sheet.Dimensions
             if want == "radius":
-                value = dims.AddRadius(hit.obj)
+                value = dims.AddRadius(hit.target)
             elif hit.kind == "circle":
-                value = dims.AddCircularDiameter(hit.obj)
+                value = dims.AddCircularDiameter(hit.target)
             else:
                 # An arc has no full circle to place a diameter across.
-                value = dims.AddRadialDiameter(hit.obj)
+                value = dims.AddRadialDiameter(hit.target)
 
             return {
                 "status": "created",
@@ -301,6 +398,7 @@ class AnnotationsMixin:
         y2: float,
         dim_x: float | None = None,
         dim_y: float | None = None,
+        direction: str = "aligned",
     ) -> dict[str, Any]:
         """Add a linear dimension between two points on the active draft sheet.
 
@@ -320,12 +418,14 @@ class AnnotationsMixin:
             y2: Second point Y, in meters of sheet space.
             dim_x: Ignored. Solid Edge places the dimension text itself.
             dim_y: Ignored.
+            direction: 'aligned' measures straight from point to point,
+                'horizontal' and 'vertical' only that part of it.
 
         Returns:
             Dict with status, the measured value and what each end attached to.
         """
         del dim_x, dim_y
-        return self._distance_between_points(x1, y1, x2, y2)
+        return self._distance_between_points(x1, y1, x2, y2, direction)
 
     def add_balloon(
         self,
@@ -530,13 +630,14 @@ class AnnotationsMixin:
         point_y: float,
         dim_x: float | None = None,
         dim_y: float | None = None,
+        direction: str = "horizontal",
     ) -> dict[str, Any]:
         """Add an ordinate dimension from a datum origin to a measured point.
 
-        Two calls, both object-based:
-        ``AddCoordinateOrigin(Object, x, y, z, keyPoint)`` establishes the
-        datum and ``AddCoordinate(Obj1, ..., Obj2, ...)`` measures to it. The
-        ``AddOrdinate`` this once called is in no Solid Edge type library.
+        Two calls: ``AddCoordinateOriginEx(Object, x, y, z, keyPoint, text x,
+        y, z)`` gives the datum and ``AddCoordinateEx(datum, Object, ...)``
+        measures from it. The forms without ``Ex`` always measured 0: without
+        a place for the text Solid Edge cannot tell sideways from upwards.
         Each coordinate is resolved to the nearest element, and ``keyPoint`` is
         set so both ends snap to real vertices.
 
@@ -547,6 +648,7 @@ class AnnotationsMixin:
             point_y: Measured point Y.
             dim_x: Ignored. Solid Edge places the dimension text itself.
             dim_y: Ignored.
+            direction: 'horizontal' measures to the side, 'vertical' upwards.
 
         Returns:
             Dict with status, the measured value, and both picks.
@@ -566,24 +668,37 @@ class AnnotationsMixin:
             if point_hit is None:
                 return no_element_error(point_x, point_y, "element to measure to")
 
+            origin = origin_hit.snap(origin_x, origin_y)
+            point = point_hit.snap(point_x, point_y)
+            # The text goes beside the view for a height and below it for a
+            # distance to the side: that is what says which one is measured.
+            upright = direction == "vertical"
+            aside = (-_LINE_CLEAR, 0.0) if upright else (0.0, -_LINE_CLEAR)
             dims = sheet.Dimensions
-            dims.AddCoordinateOrigin(origin_hit.obj, origin_x, origin_y, 0.0, True)
-            value = dims.AddCoordinate(
-                origin_hit.obj,
-                origin_x,
-                origin_y,
+            zero = dims.AddCoordinateOriginEx(
+                origin_hit.target,
+                *origin,
                 0.0,
                 True,
-                point_hit.obj,
-                point_x,
-                point_y,
+                origin[0] + aside[0],
+                origin[1] + aside[1],
+                0.0,
+            )
+            value = dims.AddCoordinateEx(
+                zero,
+                point_hit.target,
+                *point,
                 0.0,
                 True,
+                point[0] + aside[0],
+                point[1] + aside[1],
+                0.0,
             )
 
             return {
                 "status": "created",
                 "type": "ordinate_dimension",
+                "direction": "vertical" if upright else "horizontal",
                 "origin": [origin_x, origin_y],
                 "point": [point_x, point_y],
                 "value": _dimension_value(value),
@@ -748,13 +863,22 @@ class AnnotationsMixin:
 
             sheet = doc.ActiveSheet
             center_marks = sheet.CenterMarks
-            center_marks.Add(x, y, 0)
+            hit = nearest_element(sheet, x, y, kinds=("circle", "arc"))
+            if hit is not None and hit.center and math.dist(hit.center, (x, y)) < _NEAR_CENTRE:
+                x, y = hit.center
+                # On the hole itself, the mark gets its size and moves with the view.
+                center_marks.AddByCenter(hit.target, x, y, 0.0, True)
+            else:
+                center_marks.Add(x, y, 0)
 
-            return {
+            result: dict[str, Any] = {
                 "status": "added",
                 "type": "center_mark",
                 "position": [x, y],
             }
+            if hit is not None and hit.center == (x, y):
+                result["attached_to"] = hit.describe()
+            return result
         except Exception as e:
             return error_result(e)
 

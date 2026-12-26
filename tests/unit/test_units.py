@@ -91,7 +91,6 @@ class TestDescriptions:
     def test_published_defaults_are_millimetres(self, tools):
         properties = tools["create_flange"].parameters["properties"]
         assert properties["bend_radius"]["default"] == 1.0
-        assert tools["add_drawing_view"].parameters["properties"]["x"]["default"] == 150.0
         # An angle, a ratio and a unit vector keep their defaults.
         assert tools["create_revolve"].parameters["properties"]["angle"]["default"] == 360.0
         assert tools["set_camera"].parameters["properties"]["up_y"]["default"] == 1.0

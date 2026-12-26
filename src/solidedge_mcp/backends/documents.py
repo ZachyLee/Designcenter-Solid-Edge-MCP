@@ -329,25 +329,26 @@ class DocumentManager:
             overwrite: Permit replacing an existing file at ``file_path``.
         """
         try:
-            if not self.active_document:
+            doc = self._in_front()
+            if doc is None:
                 return {"error": "No active document"}
 
             if file_path:
                 err = guard_overwrite(file_path, overwrite)
                 if err:
                     return err
-                with _placement_undo.together(self.active_document):
-                    self.active_document.SaveAs(file_path)
+                with _placement_undo.together(doc):
+                    doc.SaveAs(file_path)
                 _logger.info(f"Saved document to: {file_path}")
-                return {"status": "saved", "path": file_path, "name": self.active_document.Name}
+                return {"status": "saved", "path": file_path, "name": doc.Name}
             else:
-                with _placement_undo.together(self.active_document):
-                    self.active_document.Save()
-                _logger.info(f"Saved document: {self.active_document.Name}")
+                with _placement_undo.together(doc):
+                    doc.Save()
+                _logger.info(f"Saved document: {doc.Name}")
                 return {
                     "status": "saved",
-                    "path": self.active_document.FullName,
-                    "name": self.active_document.Name,
+                    "path": doc.FullName,
+                    "name": doc.Name,
                 }
         except Exception as e:
             _logger.error(f"Failed to save document: {e}")
@@ -356,21 +357,22 @@ class DocumentManager:
     def close_document(self, save: bool = True) -> dict[str, Any]:
         """Close the active document"""
         try:
-            if not self.active_document:
+            doc = self._in_front()
+            if doc is None:
                 return {"error": "No active document"}
 
-            doc_name = self.active_document.Name
+            doc_name = doc.Name
             app = self.connection.get_application()
 
             if save:
-                _placement_undo.collapse(self.active_document)
+                _placement_undo.collapse(doc)
                 # Document.Dirty is the real member; Document.Saved does not
                 # exist on any Solid Edge document interface.
                 try:
-                    if self.active_document.Dirty:
-                        self.active_document.Save()
+                    if doc.Dirty:
+                        doc.Save()
                 except Exception:
-                    self.active_document.Save()
+                    doc.Save()
             else:
                 # Clearing Dirty stops Solid Edge asking to save on close.
                 # Alerts are already off from connect(), but a stale session
@@ -378,7 +380,7 @@ class DocumentManager:
                 with contextlib.suppress(Exception):
                     app.DisplayAlerts = False
                 with contextlib.suppress(Exception):
-                    self.active_document.Dirty = False
+                    doc.Dirty = False
 
             # Close(SaveChanges) is optional, and an omitted one does not mean
             # "discard": this used to close with it omitted and rely on the
@@ -388,9 +390,9 @@ class DocumentManager:
             # blocks every later COM call until somebody clicks it. Saying
             # which is meant costs nothing and cannot be missed.
             # Before the close: a closed document no longer gives its name.
-            _sync_edits.forget(self.active_document)
-            self.active_document.Close(bool(save))
-            _placement_undo.forget(self.active_document)
+            _sync_edits.forget(doc)
+            doc.Close(bool(save))
+            _placement_undo.forget(doc)
             self.active_document = None
 
             # Clear sketch state since the document is gone
@@ -527,6 +529,17 @@ class DocumentManager:
             return {"status": "redone"}
         except Exception as e:
             return error_result(e)
+
+    def _in_front(self) -> Any | None:
+        """The document in front now, or None.
+
+        What this class opened last is not enough: a new drawing comes in front
+        of its model, and a save then wrote the model under the drawing's name.
+        """
+        try:
+            return self.get_active_document()
+        except Exception:
+            return None
 
     def get_active_document(self) -> Any:
         """Get the active document, tracking switches made in the Solid Edge UI.
@@ -856,19 +869,20 @@ class DocumentManager:
             Dict with status and file info.
         """
         try:
-            if not self.active_document:
+            doc = self._in_front()
+            if doc is None:
                 return {"error": "No active document"}
 
             err = guard_overwrite(file_path, overwrite)
             if err:
                 return err
 
-            self.active_document.SaveCopyAs(file_path)
+            doc.SaveCopyAs(file_path)
 
             return {
                 "status": "copy_saved",
                 "path": file_path,
-                "active_document": self.active_document.Name,
+                "active_document": doc.Name,
             }
         except Exception as e:
             return error_result(e)

@@ -61,6 +61,7 @@ class TestExportFile:
             ("flat_dxf", "export_flat_dxf"),
             ("prc", "export_to_prc"),
             ("plmxml", "export_to_plmxml"),
+            ("dwg", "export_dwg"),
             ("image", "capture_screenshot"),
         ],
     )
@@ -110,15 +111,16 @@ class TestAddDrawingView:
     @pytest.mark.parametrize(
         "disc, method",
         [
-            ("assembly", "add_assembly_drawing_view"),
-            ("assembly_ex", "add_assembly_drawing_view_ex"),
-            ("with_config", "add_drawing_view_with_config"),
+            ("model", "add_model_drawing_view"),
+            ("assembly", "add_model_drawing_view"),
+            ("with_config", "add_model_drawing_view"),
             ("projected", "add_projected_view"),
             ("detail", "add_detail_view"),
-            ("auxiliary", "add_auxiliary_view"),
+            ("auxiliary", "add_projected_view"),
             ("draft", "add_draft_view"),
             ("by_draft_view", "add_by_draft_view"),
-            ("section", "add_section_cut"),
+            ("section", "add_section_view"),
+            ("broken_out", "add_broken_out_section"),
         ],
     )
     def test_dispatch(self, mock_export, mock_view, disc, method):
@@ -153,6 +155,8 @@ class TestManageDrawingView:
             ("get_dimensions", "get_drawing_view_dimensions"),
             ("align", "align_drawing_views"),
             ("update_all", "update_all_views"),
+            ("break", "break_drawing_view"),
+            ("unbreak", "unbreak_drawing_view"),
         ],
     )
     def test_dispatch(self, mock_export, mock_view, disc, method):
@@ -202,6 +206,7 @@ class TestAddDimensionAnnotation:
             ("radial_dimension", "add_radial_dimension"),
             ("diameter_dimension", "add_diameter_dimension"),
             ("ordinate_dimension", "add_ordinate_dimension"),
+            ("overall", "add_overall_dimensions"),
         ],
     )
     def test_dispatch(self, mock_export, mock_view, disc, method):
@@ -454,6 +459,8 @@ class TestQuerySheet:
     @pytest.mark.parametrize(
         "disc, method",
         [
+            ("views", "get_drawing_views"),
+            ("holes", "get_view_holes"),
             ("dimensions", "get_sheet_dimensions"),
             ("balloons", "get_sheet_balloons"),
             ("text_boxes", "get_sheet_text_boxes"),
@@ -554,6 +561,7 @@ class TestCreateTable:
         "disc, method",
         [
             ("parts_list", "create_parts_list"),
+            ("hole_table", "create_hole_table"),
             ("bend", "create_bend_table"),
         ],
     )

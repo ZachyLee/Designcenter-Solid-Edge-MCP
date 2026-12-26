@@ -5,11 +5,21 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from ..constants import FoldTypeConstants
+from ..comutil import late_bound
+from ..constants import BreakLinePairDirConstants, FoldTypeConstants
 from ..logging import get_logger
 from ..value_units import dimension_units
+from . import _sheet_layout as layout
 from ._base import com_get
-from ._drawing import VIEW_ORIENTATIONS
+from ._drawing import (
+    VIEW_ORIENTATIONS,
+    beside,
+    describe_sheet,
+    describe_view,
+    finish_view,
+    orientation_name,
+    unalign,
+)
 
 _logger = get_logger(__name__)
 
@@ -37,6 +47,67 @@ _DISPLAY_MODES: dict[str, dict[str, Any]] = {
 }
 
 
+_FOLD_DIRECTIONS: dict[str, int] = {
+    "Up": FoldTypeConstants.igFoldUp,
+    "Down": FoldTypeConstants.igFoldDown,
+    "Left": FoldTypeConstants.igFoldLeft,
+    "Right": FoldTypeConstants.igFoldRight,
+}
+
+
+_FAR_SIDE = 2  # CuttingPlane.ViewSide: 1 looks left of, or up from, the line
+
+
+def _spot_on(
+    view: Any, x: float | None, y: float | None
+) -> tuple[layout.Point, dict[str, Any] | None]:
+    """A point on a view, its middle where not given, or why it is not on it."""
+    box = layout.drawn_box(view)
+    if box is None:
+        return (0.0, 0.0), {"error": "This view is empty, so there is nothing to point at."}
+    middle = layout.middle(box)
+    spot = (middle[0] if x is None else x, middle[1] if y is None else y)
+    if not (box[0] <= spot[0] <= box[2] and box[1] <= spot[1] <= box[3]):
+        return spot, {
+            "error": "That point is not on the view. Points are on the sheet, not on the model.",
+            "point": list(spot),
+            "box": list(box),
+        }
+    return spot, None
+
+
+def _drawn_count(view: Any) -> int:
+    """How many lines and curves a view draws, to see whether a cut changed it."""
+    return sum(
+        int(com_get(com_get(view, name), "Count", 0) or 0)
+        for name in ("DVLines2d", "DVArcs2d", "DVCircles2d", "DVEllipticalArcs2d", "DVEllipses2d")
+    )
+
+
+#: Which side of which other view shows how deep the model is behind a view:
+#: 0 its width, 1 its height.
+_DEPTH_SHOWN_BY: dict[str, dict[str, int]] = {
+    **dict.fromkeys(("Front", "Back"), {"Top": 1, "Bottom": 1, "Left": 0, "Right": 0}),
+    **dict.fromkeys(("Top", "Bottom"), {"Front": 1, "Back": 1, "Left": 1, "Right": 1}),
+    **dict.fromkeys(("Left", "Right"), {"Front": 0, "Back": 0, "Top": 0, "Bottom": 0}),
+}
+
+
+def _model_depth(doc: Any, view: Any) -> float | None:
+    """How far the model goes back behind a straight view, in metres of the model.
+
+    Read from another view on the sheet: ModelLink.Range3d is right for a part
+    and a meaningless 200 mm cube for an assembly.
+    """
+    shown_by = _DEPTH_SHOWN_BY.get(orientation_name(view) or "", {})
+    for other in layout.views_on(doc.ActiveSheet):
+        side = shown_by.get(orientation_name(other) or "")
+        box = layout.drawn_box(other)
+        if side is not None and box is not None and not com_get(other, "IsBroken", False):
+            return (box[side + 2] - box[side]) / float(other.ScaleFactor)
+    return None
+
+
 def _origin_of(view: Any) -> list[float] | None:
     """The view's origin on the sheet. GetOrigin is pure [out]."""
     try:
@@ -49,25 +120,36 @@ def _origin_of(view: Any) -> list[float] | None:
 class ViewsMixin:
     """Mixin providing drawing view manipulation methods."""
 
+    def _view_at(self, index: int) -> tuple[Any, Any, Any, dict[str, Any] | None]:
+        """``(document, views, view, error)`` for a 0-based view index on the active sheet."""
+        doc = self.doc_manager.get_active_document()
+        err = self._require_draft(doc)
+        if err:
+            return doc, None, None, err
+        views = late_bound(doc.ActiveSheet.DrawingViews)
+        if index < 0 or index >= views.Count:
+            return doc, views, None, {"error": f"Invalid view index: {index}. Count: {views.Count}"}
+        return doc, views, views.Item(index + 1), None
+
     def set_drawing_view_scale(self, view_index: int, scale: float) -> dict[str, Any]:
         """
         Set the scale of a drawing view.
+
+        Views folded from it take the same scale; a section does not.
 
         Args:
             view_index: 0-based view index
             scale: New scale factor (e.g. 1.0, 0.5, 2.0)
 
         Returns:
-            Dict with status
+            Dict with status and every view of the sheet
         """
         try:
-            dvs = self._get_drawing_views()
-            if view_index < 0 or view_index >= dvs.Count:
-                return {"error": f"Invalid view index: {view_index}. Count: {dvs.Count}"}
-
-            view = dvs.Item(view_index + 1)
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
             view.ScaleFactor = scale
-
+            view.Update()
             # Report what the view holds, not what was asked: a write Solid
             # Edge quietly clamps or ignores would otherwise be reported as
             # applied. set_drawing_view_orientation reads back the same way.
@@ -76,6 +158,7 @@ class ViewsMixin:
                 "view_index": view_index,
                 "scale": scale,
                 "reads_back": view.ScaleFactor,
+                **describe_sheet(doc, doc.ActiveSheet),
             }
         except Exception as e:
             return error_result(e)
@@ -125,53 +208,44 @@ class ViewsMixin:
             return error_result(e)
 
     def add_projected_view(
-        self, parent_view_index: int, fold_direction: str, x: float, y: float
+        self,
+        parent_view_index: int,
+        fold_direction: str,
+        x: float | None = None,
+        y: float | None = None,
     ) -> dict[str, Any]:
         """
         Add a projected (folded) drawing view from a parent view.
 
-        Creates an orthographic projection by folding from the parent view
-        in the specified direction.
+        ``DrawingViews.AddByFold(From, foldDir, x, y)``. The new view stays in
+        line with its parent, so only the distance along the fold is free.
 
         Args:
             parent_view_index: 0-based index of the parent drawing view
             fold_direction: 'Up', 'Down', 'Left', or 'Right'
-            x: X position on sheet (meters)
-            y: Y position on sheet (meters)
+            x: Middle of the view on the sheet (meters). None: beside the parent.
+            y: Middle of the view on the sheet (meters)
 
         Returns:
-            Dict with status and view info
+            Dict with status and the view as it is on the sheet
         """
         try:
-            dvs = self._get_drawing_views()
-
-            if parent_view_index < 0 or parent_view_index >= dvs.Count:
-                return {
-                    "error": f"Invalid parent view index: {parent_view_index}. Count: {dvs.Count}"
-                }
-
-            fold_map = {
-                "Up": FoldTypeConstants.igFoldUp,
-                "Down": FoldTypeConstants.igFoldDown,
-                "Left": FoldTypeConstants.igFoldLeft,
-                "Right": FoldTypeConstants.igFoldRight,
-            }
-
-            fold_const = fold_map.get(fold_direction)
-            if fold_const is None:
-                valid = ", ".join(fold_map.keys())
+            doc, dvs, parent, err = self._view_at(parent_view_index)
+            if err:
+                return err
+            fold = _FOLD_DIRECTIONS.get(fold_direction)
+            if fold is None:
+                valid = ", ".join(_FOLD_DIRECTIONS)
                 return {"error": f"Invalid fold_direction: '{fold_direction}'. Valid: {valid}"}
-
-            parent_view = dvs.Item(parent_view_index + 1)
-            dvs.AddByFold(parent_view, fold_const, x, y)
-
-            return {
-                "status": "added",
-                "parent_view_index": parent_view_index,
-                "fold_direction": fold_direction,
-                "position": [x, y],
-                "total_views": dvs.Count,
-            }
+            side = fold_direction.lower()
+            view = dvs.AddByFold(parent, fold, *beside(parent, side))
+            box = layout.range_of(parent)
+            # Along the fold only: SetOrigin across it would drag the parent along.
+            if side in ("up", "down"):
+                x = None
+            else:
+                y = None
+            return finish_view(doc, view, x, y, (box, (side,)) if box else None, may_shrink=False)
         except Exception as e:
             return error_result(e)
 
@@ -205,39 +279,30 @@ class ViewsMixin:
             return error_result(e)
 
     def move_drawing_view(self, view_index: int, x: float, y: float) -> dict[str, Any]:
-        """Move a drawing view to a new position on the sheet.
+        """Move the middle of a drawing view to a point on the sheet.
 
-        ``DrawingView.SetOrigin(x, y)`` is the only route. There is no
-        ``OriginX``/``OriginY`` property to assign, and no ``XPosition``, which
-        is what the fallback tried; both raise "can not be set", so this always
-        failed. The new origin is read back with ``GetOrigin``.
+        ``DrawingView.SetOrigin(x, y)`` is the only route; there is no
+        ``OriginX``/``OriginY`` property. Views in line with this one keep in
+        line, so they may move too: the reply lists where every view is now.
 
         Args:
             view_index: 0-based index of the view to move.
-            x: New origin X on the sheet, in meters.
-            y: New origin Y on the sheet, in meters.
+            x: New middle X on the sheet, in meters.
+            y: New middle Y on the sheet, in meters.
 
         Returns:
-            Dict with status and the origin Solid Edge settled on.
+            Dict with status and every view of the sheet.
         """
         try:
-            dvs = self._get_drawing_views()
-
-            if view_index < 0 or view_index >= dvs.Count:
-                return {"error": f"Invalid view index: {view_index}. Count: {dvs.Count}"}
-
-            view = dvs.Item(view_index + 1)
-            view.SetOrigin(x, y)
-
-            result: dict[str, Any] = {
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            layout.move_to(view, (x, y))
+            return {
                 "status": "moved",
                 "view_index": view_index,
-                "position": [x, y],
+                **describe_sheet(doc, doc.ActiveSheet),
             }
-            origin = _origin_of(view)
-            if origin is not None:
-                result["origin"] = origin
-            return result
         except Exception as e:
             return error_result(e)
 
@@ -478,121 +543,47 @@ class ViewsMixin:
     def add_detail_view(
         self,
         parent_view_index: int,
-        center_x: float,
-        center_y: float,
+        center_x: float | None,
+        center_y: float | None,
         radius: float,
-        x: float,
-        y: float,
-        scale: float = 2.0,
+        x: float | None = None,
+        y: float | None = None,
+        scale: float | None = None,
     ) -> dict[str, Any]:
         """
-        Add a detail (zoom) view from a parent drawing view.
+        Add a detail (zoom) view of a circle on a parent drawing view.
 
-        Creates a circular detail envelope on the parent view and places
-        an enlarged view at the specified position.
+        ``DrawingViews.AddByDetailEnvelope(From, x1, y1, Radius, Scale, x2, y2)``
+        takes the circle in sheet coordinates, its radius included.
 
         Args:
             parent_view_index: 0-based index of the parent drawing view
-            center_x: Detail envelope center X on parent view (meters)
-            center_y: Detail envelope center Y on parent view (meters)
-            radius: Detail envelope radius (meters)
-            x: Detail view X position on sheet (meters)
-            y: Detail view Y position on sheet (meters)
-            scale: Detail view scale factor (default 2.0)
+            center_x: Middle of the circle on the sheet (meters). None: of the view.
+            center_y: Middle of the circle on the sheet (meters)
+            radius: Radius of the circle on the sheet (meters)
+            x: Middle of the detail view on the sheet (meters). None: a free spot.
+            y: Middle of the detail view on the sheet (meters)
+            scale: Scale of the detail view. None: twice that of its parent.
 
         Returns:
-            Dict with status and view info
+            Dict with status and the view as it is on the sheet
         """
         try:
-            dvs = self._get_drawing_views()
-
-            if parent_view_index < 0 or parent_view_index >= dvs.Count:
-                return {
-                    "error": f"Invalid parent view index: {parent_view_index}. Count: {dvs.Count}"
-                }
-
-            parent_view = dvs.Item(parent_view_index + 1)
-
+            doc, dvs, parent, err = self._view_at(parent_view_index)
+            if err:
+                return err
+            centre, err = _spot_on(parent, center_x, center_y)
+            if err:
+                return err
+            fixed = scale is not None
+            scale = float(parent.ScaleFactor) * 2 if scale is None else scale
             try:
-                # AddByDetailEnvelope(From, x1, y1, Radius, Scale, x2, y2) --
-                # Scale comes before the placement point, not after it.
-                dvs.AddByDetailEnvelope(parent_view, center_x, center_y, radius, scale, x, y)
+                view = dvs.AddByDetailEnvelope(parent, *centre, radius, scale, 0.2, 0.2)
             except Exception:
-                # Fallback: AddDetailView(From, x1, y1, Radius, Scale, x2, y2,
-                # Independent)
-                dvs.AddDetailView(parent_view, center_x, center_y, radius, scale, x, y, False)
-
-            return {
-                "status": "added",
-                "type": "detail_view",
-                "parent_view_index": parent_view_index,
-                "center": [center_x, center_y],
-                "radius": radius,
-                "position": [x, y],
-                "scale": scale,
-                "total_views": dvs.Count,
-            }
-        except Exception as e:
-            return error_result(e)
-
-    def add_auxiliary_view(
-        self,
-        parent_view_index: int,
-        x: float,
-        y: float,
-        fold_direction: str = "Up",
-    ) -> dict[str, Any]:
-        """
-        Add an auxiliary (folded) view from a parent drawing view.
-
-        An auxiliary view shows the model from an angle not available
-        from standard orthographic projections.
-
-        Args:
-            parent_view_index: 0-based index of the parent drawing view
-            x: Auxiliary view X position on sheet (meters)
-            y: Auxiliary view Y position on sheet (meters)
-            fold_direction: Fold direction - 'Up', 'Down', 'Left', 'Right'
-
-        Returns:
-            Dict with status and view info
-        """
-        try:
-            dvs = self._get_drawing_views()
-
-            if parent_view_index < 0 or parent_view_index >= dvs.Count:
-                return {
-                    "error": f"Invalid parent view index: {parent_view_index}. Count: {dvs.Count}"
-                }
-
-            fold_map = {
-                "Up": FoldTypeConstants.igFoldUp,
-                "Down": FoldTypeConstants.igFoldDown,
-                "Left": FoldTypeConstants.igFoldLeft,
-                "Right": FoldTypeConstants.igFoldRight,
-            }
-
-            fold_const = fold_map.get(fold_direction)
-            if fold_const is None:
-                valid = ", ".join(fold_map.keys())
-                return {"error": f"Invalid fold_direction: '{fold_direction}'. Valid: {valid}"}
-
-            parent_view = dvs.Item(parent_view_index + 1)
-
-            # AddByFold(From, foldDir, x, y) is the fold-direction entry point.
-            # AddByAuxiliaryFold(From, x1, y1, x2, y2, x3, y3) is a different
-            # method that wants a fold line picked on the parent view, so it was
-            # never callable with these arguments.
-            dvs.AddByFold(parent_view, fold_const, x, y)
-
-            return {
-                "status": "added",
-                "type": "auxiliary_view",
-                "parent_view_index": parent_view_index,
-                "fold_direction": fold_direction,
-                "position": [x, y],
-                "total_views": dvs.Count,
-            }
+                # AddDetailView(From, x1, y1, Radius, Scale, x2, y2, Independent)
+                view = dvs.AddDetailView(parent, *centre, radius, scale, 0.2, 0.2, False)
+            result = finish_view(doc, view, x, y, may_shrink=not fixed)
+            return {**result, "center": list(centre), "radius": radius}
         except Exception as e:
             return error_result(e)
 
@@ -877,75 +868,279 @@ class ViewsMixin:
         except Exception as e:
             return error_result(e)
 
-    def add_section_cut(
+    def add_section_view(
         self,
-        view_index: int,
-        x: float,
-        y: float,
+        parent_view_index: int,
+        cut: str = "vertical",
+        center_x: float | None = None,
+        center_y: float | None = None,
+        x: float | None = None,
+        y: float | None = None,
+        scale: float | None = None,
         section_type: int = 0,
     ) -> dict[str, Any]:
         """
-        Add a section cut (cutting plane) to a drawing view and create the section view.
+        Cut through a drawing view and draw what the cut shows.
 
-        Creates a cutting plane on the specified drawing view via
-        CuttingPlanes.Add(), then calls CuttingPlane.CreateView(SectionType)
-        to generate the section drawing view.
+        ``CuttingPlanes.Add()`` alone gives a plane without a line, and the
+        view made from it stays empty. The line is drawn in ``CuttingPlane.
+        Profile``, in sheet coordinates, right across the parent view.
 
         Args:
-            view_index: 0-based index of the source drawing view
-            x: X position for the section view on the sheet (meters)
-            y: Y position for the section view on the sheet (meters)
+            parent_view_index: 0-based index of the view to cut
+            cut: 'vertical' or 'horizontal', the cutting line on the sheet
+            center_x: Where a vertical line crosses the sheet (meters). None:
+                the middle of the view.
+            center_y: The same for a horizontal line.
+            x: Middle of the section on the sheet (meters). None: beside its parent.
+            y: Middle of the section on the sheet (meters)
+            scale: Scale of the section. None: that of its parent.
             section_type: 0 = standard, 1 = revolved (DraftSectionViewType)
 
         Returns:
-            Dict with status and section view info
+            Dict with status, the line and the section as it is on the sheet
         """
         try:
-            dvs = self._get_drawing_views()
-
-            if view_index < 0 or view_index >= dvs.Count:
-                return {"error": f"Invalid view index: {view_index}. Count: {dvs.Count}"}
-
+            doc, _, parent, err = self._view_at(parent_view_index)
+            if err:
+                return err
             if section_type not in (0, 1):
                 return {
                     "error": f"Invalid section_type: {section_type}. "
                     "Use 0 (standard) or 1 (revolved)."
                 }
-
-            view = dvs.Item(view_index + 1)
-
-            cutting_planes = com_get(view, "CuttingPlanes")
-            if cutting_planes is None:
-                return {"error": "Drawing view does not support CuttingPlanes"}
-
-            # CuttingPlanes.Add() returns a new CuttingPlane object
-            cutting_plane = cutting_planes.Add()
-
-            # CuttingPlane.CreateView(SectionType) creates the section view
-            section_view = cutting_plane.CreateView(section_type)
-
-            # Move the section view to the desired position. A DrawingView
-            # has no OriginX/OriginY to assign, so this quietly left every
-            # section view wherever Solid Edge first put it.
-            placed = False
-            with contextlib.suppress(Exception):
-                section_view.SetOrigin(x, y)
-                placed = True
-
-            result = {
-                "status": "added",
-                "source_view_index": view_index,
-                "section_type": "standard" if section_type == 0 else "revolved",
-                "position": [x, y] if placed else None,
-                "total_cutting_planes": cutting_planes.Count,
+            if cut not in ("vertical", "horizontal"):
+                return {"error": f"Invalid cut: {cut!r}. Use 'vertical' or 'horizontal'."}
+            box = layout.drawn_box(parent)
+            if box is None:
+                return {"error": f"View {parent_view_index} is empty, so there is nothing to cut."}
+            upright = cut == "vertical"
+            across, err = _spot_on(
+                parent, center_x if upright else None, None if upright else center_y
+            )
+            if err:
+                return err
+            m = layout.VIEW_MARGIN
+            line = (
+                (across[0], box[1] - m, across[0], box[3] + m)
+                if upright
+                else (box[0] - m, across[1], box[2] + m, across[1])
+            )
+            plane = parent.CuttingPlanes.Add()
+            plane.Profile.Lines2d.AddBy2Points(*line)
+            # Look to the right through a vertical line and down through a
+            # horizontal one: in a first angle drawing the section then belongs
+            # on the right or below, where a new view reads best.
+            plane.ViewSide = _FAR_SIDE
+            view = plane.CreateView(section_type)
+            if scale is not None:
+                view.ScaleFactor = scale
+            sides = ("right", "left") if upright else ("down", "up")
+            if (y if upright else x) is not None:
+                unalign(doc, doc.ActiveSheet, view)
+            result = finish_view(
+                doc,
+                view,
+                x,
+                y,
+                (layout.range_of(parent) or box, sides),
+                may_shrink=scale is None,
+            )
+            return {
+                **result,
+                "parent_view_index": parent_view_index,
+                "cut": cut,
+                "fold_line": {"start": list(line[:2]), "end": list(line[2:])},
             }
+        except Exception as e:
+            return error_result(e)
 
-            with contextlib.suppress(Exception):
-                result["caption"] = cutting_plane.Caption
-            with contextlib.suppress(Exception):
-                result["section_view_name"] = section_view.Name
+    def add_broken_out_section(
+        self,
+        parent_view_index: int,
+        center_x: float | None = None,
+        center_y: float | None = None,
+        radius: float | None = None,
+        depth: float | None = None,
+        target_view_index: int | None = None,
+    ) -> dict[str, Any]:
+        """
+        Take away a round piece of the model in a view, to show what is behind it.
 
+        ``DrawingView.BrokenOutSectionProfiles.Add(target)`` gives a profile;
+        its circle is in sheet coordinates on the parent view, and ``Depth`` is
+        counted from the front of that view. The target, the view that shows the
+        cut, may be the parent itself or another one, say the isometric view.
+
+        Args:
+            parent_view_index: 0-based index of the view the circle is drawn on
+            center_x: Middle of the circle on the sheet (meters). None: of the view.
+            center_y: Middle of the circle on the sheet (meters)
+            radius: Radius of the circle on the sheet (meters). None: a third
+                of the smaller side of the view.
+            depth: How deep to cut, in meters of the model. None: half way.
+            target_view_index: 0-based index of the view to cut. None: the parent.
+
+        Returns:
+            Dict with status, the circle and what changed in the view
+        """
+        try:
+            doc, _, parent, err = self._view_at(parent_view_index)
+            if err:
+                return err
+            shown_in = parent_view_index if target_view_index is None else target_view_index
+            _, _, target, err = self._view_at(shown_in)
+            if err:
+                return err
+            centre, err = _spot_on(parent, center_x, center_y)
+            if err:
+                return err
+            box = layout.drawn_box(parent)
+            if radius is None and box is not None:
+                radius = min(box[2] - box[0], box[3] - box[1]) / 3
+            if depth is None:
+                thickness = _model_depth(doc, parent)
+                if thickness is None:
+                    return {
+                        "error": "Say how deep to cut with depth (mm of the model, from the "
+                        "front of this view): no other view on the sheet shows how thick the "
+                        "model is in this direction."
+                    }
+                depth = thickness / 2
+            before = _drawn_count(target)
+            cutout = parent.BrokenOutSectionProfiles.Add(target)
+            cutout.Profile.Circles2d.AddByCenterRadius(*centre, radius)
+            cutout.Depth = depth
+            target.Update()
+            if not target.IsBrokenOutSectionTarget:
+                return {"error": "Solid Edge did not take the cut-out in this view."}
+            result: dict[str, Any] = {
+                "status": "added",
+                "view_index": shown_in,
+                "parent_view_index": parent_view_index,
+                "center": list(centre),
+                "radius": radius,
+                "depth": depth,
+            }
+            if _drawn_count(target) == before:
+                result["note"] = (
+                    "The view looks the same as before: the cut met nothing inside. Try another "
+                    "middle, a larger radius or another depth."
+                )
             return result
+        except Exception as e:
+            return error_result(e)
+
+    def break_drawing_view(
+        self,
+        view_index: int,
+        direction: str | None = None,
+        break_from: float | None = None,
+        break_to: float | None = None,
+    ) -> dict[str, Any]:
+        """
+        Shorten a long view with a pair of break lines.
+
+        ``BreakLinePairs.Add(Direction, xy1, xy2, Explicit)`` takes two sheet
+        coordinates inside the view, x for vertical lines and y for horizontal
+        ones; outside the view it adds nothing and says nothing. Dimensions
+        across the break keep the true length.
+
+        Args:
+            view_index: 0-based view index
+            direction: 'vertical' lines shorten the width, 'horizontal' ones the
+                height. None: whichever side of the view is longer.
+            break_from: Where the piece left out begins on the sheet (meters).
+                None: the middle half is left out.
+            break_to: Where it ends.
+
+        Returns:
+            Dict with status and the view before and after
+        """
+        try:
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            box = layout.drawn_box(view)
+            if box is None:
+                return {"error": f"View {view_index} is empty, so there is nothing to break."}
+            wide = box[2] - box[0] >= box[3] - box[1]
+            direction = direction or ("vertical" if wide else "horizontal")
+            low, high = (box[0], box[2]) if direction == "vertical" else (box[1], box[3])
+            start = low + (high - low) / 4 if break_from is None else break_from
+            end = high - (high - low) / 4 if break_to is None else break_to
+            start, end = min(start, end), max(start, end)
+            if start <= low or end >= high:
+                return {
+                    "error": "Both break lines must fall inside the view.",
+                    "view_index": view_index,
+                    "box": list(box),
+                }
+            pairs = view.BreakLinePairs
+            before = pairs.Count
+            pairs.Add(
+                BreakLinePairDirConstants.igBreakLinePairDirConstants_Vertical
+                if direction == "vertical"
+                else BreakLinePairDirConstants.igBreakLinePairDirConstants_Horizontal,
+                start,
+                end,
+                False,
+            )
+            if pairs.Count <= before:
+                return {"error": "Solid Edge added no break lines there."}
+            view.SetBrokenState()
+            view.Update()
+            after = layout.drawn_box(view) or box
+            result: dict[str, Any] = {
+                "status": "broken" if view.IsBroken else "not_broken",
+                "direction": direction,
+                "box_before": list(box),
+                **describe_view(view_index, view, doc.ActiveSheet, []),
+            }
+            side = 0 if direction == "vertical" else 1
+            if after[side + 2] - after[side] >= high - low:
+                result["note"] = (
+                    "The view did not get shorter: the piece left out is smaller than the gap "
+                    "between the lines."
+                )
+            return result
+        except Exception as e:
+            return error_result(e)
+
+    def unbreak_drawing_view(self, view_index: int) -> dict[str, Any]:
+        """Take the break lines of a view away, so that it shows its full length."""
+        try:
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            pairs = view.BreakLinePairs
+            if not pairs.Count:
+                return {"error": f"View {view_index} has no break lines."}
+            view.SetUnBrokenState()
+            for index in range(int(pairs.Count), 0, -1):
+                pairs.Item(index).Delete()
+            view.Update()
+            return {
+                "status": "unbroken",
+                **describe_view(view_index, view, doc.ActiveSheet, []),
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def get_drawing_views(self) -> dict[str, Any]:
+        """Every view on the active sheet: what it shows, its scale and its box."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_draft(doc)
+            if err:
+                return err
+            taken = layout.occupied(doc, doc.ActiveSheet)
+            others = [
+                {"what": label, "box": list(box)}
+                for label, box in taken
+                if not label.startswith(("view", "dimension", "balloon"))
+            ]
+            return {"status": "ok", **describe_sheet(doc, doc.ActiveSheet), "also_on_sheet": others}
         except Exception as e:
             return error_result(e)
 

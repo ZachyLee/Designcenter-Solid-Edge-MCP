@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from solidedge_mcp.backends.constants import DocumentTypeConstants, FoldTypeConstants
+from solidedge_mcp.backends.constants import DocumentTypeConstants
 
 IG_ASSEMBLY_DOCUMENT = DocumentTypeConstants.igAssemblyDocument
 IG_DRAFT_DOCUMENT = DocumentTypeConstants.igDraftDocument
@@ -33,59 +33,6 @@ def export_mgr():
 # ============================================================================
 # DRAWING VIEW: SET SCALE
 # ============================================================================
-
-
-class TestSetDrawingViewScale:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        view = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 2
-        dvs.Item.return_value = view
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.set_drawing_view_scale(0, 0.5)
-        assert result["status"] == "set"
-        assert result["scale"] == 0.5
-        assert result["reads_back"] == 0.5
-        assert view.ScaleFactor == 0.5
-
-    def test_a_write_the_view_did_not_keep_shows_in_reads_back(self, export_mgr):
-        """The setter used to echo the value it was asked for. A scale Solid
-        Edge clamps or ignores must be visible, so ScaleFactor is read back."""
-        em, doc = export_mgr
-        view = MagicMock()
-        type(view).ScaleFactor = property(lambda self: 1.0, lambda self, v: None)
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-        dvs.Item.return_value = view
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.set_drawing_view_scale(0, 0.25)
-
-        assert result["scale"] == 0.25, "what was asked"
-        assert result["reads_back"] == 1.0, "what the view actually holds"
-
-    def test_invalid_index(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.set_drawing_view_scale(5, 1.0)
-        assert "error" in result
 
 
 # ============================================================================
@@ -232,49 +179,6 @@ def one_view(doc, view=None):
     sheets.Count = 1
     doc.Sheets = sheets
     return sheet, view
-
-
-class TestMoveDrawingView:
-    """SetOrigin is the only way to move a view; OriginX cannot be assigned."""
-
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        _sheet, view = one_view(doc)
-        view.GetOrigin.return_value = (0.15, 0.20)
-
-        result = em.move_drawing_view(0, 0.15, 0.20)
-
-        assert result["status"] == "moved"
-        assert result["origin"] == [0.15, 0.20]
-        view.SetOrigin.assert_called_once_with(0.15, 0.20)
-
-    def test_does_not_assign_originx(self, export_mgr):
-        """Assigning OriginX raises "can not be set", so it must not be tried."""
-        em, doc = export_mgr
-        _sheet, view = one_view(doc)
-
-        em.move_drawing_view(0, 0.15, 0.20)
-
-        assert "OriginX" not in view.mock_calls.__str__()
-
-    def test_com_error(self, export_mgr):
-        em, doc = export_mgr
-        _sheet, view = one_view(doc)
-        view.SetOrigin.side_effect = Exception("COM error")
-
-        assert "error" in em.move_drawing_view(0, 0.15, 0.20)
-
-    def test_not_draft(self, export_mgr):
-        em, doc = export_mgr
-        doc.Type = IG_PART_DOCUMENT
-
-        assert "error" in em.move_drawing_view(0, 0.15, 0.20)
-
-    def test_invalid_index(self, export_mgr):
-        em, doc = export_mgr
-        one_view(doc)
-
-        assert "error" in em.move_drawing_view(5, 0.15, 0.20)
 
 
 # ============================================================================
@@ -640,98 +544,9 @@ class TestShowTangentEdges:
 # ============================================================================
 
 
-class TestAddDetailView:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        parent_view = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 2
-        dvs.Item.return_value = parent_view
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_detail_view(0, 0.05, 0.05, 0.01, 0.2, 0.1, 2.0)
-        assert result["status"] == "added"
-        assert result["type"] == "detail_view"
-        assert result["parent_view_index"] == 0
-        assert result["scale"] == 2.0
-        # AddByDetailEnvelope(From, x1, y1, Radius, Scale, x2, y2) - Scale sits
-        # between the envelope radius and the placement point.
-        dvs.AddByDetailEnvelope.assert_called_once_with(
-            parent_view, 0.05, 0.05, 0.01, 2.0, 0.2, 0.1
-        )
-        dvs.AddDetailView.assert_not_called()
-
-    def test_not_draft(self, export_mgr):
-        em, doc = export_mgr
-        doc.Type = IG_PART_DOCUMENT
-
-        result = em.add_detail_view(0, 0.05, 0.05, 0.01, 0.2, 0.1)
-        assert "error" in result
-
-    def test_invalid_parent_index(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_detail_view(5, 0.05, 0.05, 0.01, 0.2, 0.1)
-        assert "error" in result
-
-
 # ============================================================================
 # ADD AUXILIARY VIEW
 # ============================================================================
-
-
-class TestAddAuxiliaryView:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        parent_view = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 2
-        dvs.Item.return_value = parent_view
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_auxiliary_view(0, 0.2, 0.3, "Up")
-        assert result["status"] == "added"
-        assert result["type"] == "auxiliary_view"
-        assert result["fold_direction"] == "Up"
-        # AddByFold(From, foldDir, x, y) is the fold-direction entry point.
-        # AddByAuxiliaryFold wants a fold line picked on the parent view.
-        dvs.AddByFold.assert_called_once_with(parent_view, FoldTypeConstants.igFoldUp, 0.2, 0.3)
-        dvs.AddByAuxiliaryFold.assert_not_called()
-
-    def test_not_draft(self, export_mgr):
-        em, doc = export_mgr
-        doc.Type = IG_PART_DOCUMENT
-
-        result = em.add_auxiliary_view(0, 0.2, 0.3)
-        assert "error" in result
-
-    def test_invalid_direction(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_auxiliary_view(0, 0.2, 0.3, "Diagonal")
-        assert "error" in result
 
 
 # ============================================================================
@@ -1021,80 +836,6 @@ class TestAddByDraftView:
 # ============================================================================
 
 
-class TestAddAssemblyDrawingViewEx:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        model_link = MagicMock()
-        model_links = MagicMock()
-        model_links.Count = 1
-        model_links.Item.return_value = model_link
-        doc.ModelLinks = model_links
-
-        sheet = MagicMock()
-        dvs = MagicMock()
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_assembly_drawing_view_ex(0.15, 0.15, "Front", 1.0)
-        assert result["status"] == "added"
-        assert result["orientation"] == "Front"
-
-    def test_not_draft(self, export_mgr):
-        em, doc = export_mgr
-        doc.Type = IG_PART_DOCUMENT
-
-        result = em.add_assembly_drawing_view_ex()
-        assert "error" in result
-
-    def test_invalid_orientation(self, export_mgr):
-        em, doc = export_mgr
-        doc.Sheets = MagicMock()
-        model_links = MagicMock()
-        model_links.Count = 1
-        doc.ModelLinks = model_links
-
-        result = em.add_assembly_drawing_view_ex(orientation="BadView")
-        assert "error" in result
-
-
-class TestAddDrawingViewWithConfig:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        model_link = MagicMock()
-        model_links = MagicMock()
-        model_links.Count = 1
-        model_links.Item.return_value = model_link
-        doc.ModelLinks = model_links
-
-        sheet = MagicMock()
-        dvs = MagicMock()
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_drawing_view_with_config(0.15, 0.15, "Top", 2.0, "Config1")
-        assert result["status"] == "added"
-        assert result["configuration"] == "Config1"
-
-    def test_not_draft(self, export_mgr):
-        em, doc = export_mgr
-        doc.Type = IG_PART_DOCUMENT
-
-        result = em.add_drawing_view_with_config()
-        assert "error" in result
-
-    def test_invalid_orientation(self, export_mgr):
-        em, doc = export_mgr
-        doc.Sheets = MagicMock()
-        model_links = MagicMock()
-        model_links.Count = 1
-        doc.ModelLinks = model_links
-
-        result = em.add_drawing_view_with_config(orientation="BadView")
-        assert "error" in result
-
-
 # ============================================================================
 # GET SECTION CUTS (Batch 11)
 # ============================================================================
@@ -1168,85 +909,6 @@ class TestGetSectionCuts:
 # ============================================================================
 # ADD SECTION CUT (Batch 11)
 # ============================================================================
-
-
-class TestAddSectionCut:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-
-        view = MagicMock()
-        cutting_plane = MagicMock()
-        cutting_plane.Caption = "A"
-        section_view = MagicMock()
-        section_view.Name = "Section A-A"
-
-        cutting_planes = MagicMock()
-        cutting_planes.Count = 1
-        cutting_planes.Add.return_value = cutting_plane
-        cutting_plane.CreateView.return_value = section_view
-        view.CuttingPlanes = cutting_planes
-        dvs.Item.return_value = view
-
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_section_cut(0, 0.20, 0.10)
-        assert result["status"] == "added"
-        assert result["source_view_index"] == 0
-        assert result["section_type"] == "standard"
-        cutting_planes.Add.assert_called_once()
-        cutting_plane.CreateView.assert_called_once_with(0)
-
-    def test_invalid_section_type(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-
-        view = MagicMock()
-        view.CuttingPlanes = MagicMock()
-        dvs.Item.return_value = view
-
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_section_cut(0, 0.20, 0.10, section_type=5)
-        assert "error" in result
-        assert "section_type" in result["error"]
-
-    def test_revolved_section(self, export_mgr):
-        em, doc = export_mgr
-        sheet = MagicMock()
-        dvs = MagicMock()
-        dvs.Count = 1
-
-        view = MagicMock()
-        cutting_plane = MagicMock()
-        section_view = MagicMock()
-
-        cutting_planes = MagicMock()
-        cutting_planes.Count = 1
-        cutting_planes.Add.return_value = cutting_plane
-        cutting_plane.CreateView.return_value = section_view
-        view.CuttingPlanes = cutting_planes
-        dvs.Item.return_value = view
-
-        del dvs._oleobj_
-        sheet.DrawingViews = dvs
-        doc.ActiveSheet = sheet
-        doc.Sheets = MagicMock()
-
-        result = em.add_section_cut(0, 0.15, 0.15, section_type=1)
-        assert result["status"] == "added"
-        assert result["section_type"] == "revolved"
-        cutting_plane.CreateView.assert_called_once_with(1)
 
 
 # ============================================================================

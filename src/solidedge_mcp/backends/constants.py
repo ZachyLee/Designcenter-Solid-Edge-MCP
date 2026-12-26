@@ -30,6 +30,11 @@ class SheetSectionTypeConstants:
     """Which part of a draft a sheet belongs to (SheetSectionTypeConstants, draft.tlb)"""
 
     igBackgroundSection = 1
+    igDrawingViewSection = 2
+    ig2dModelSection = 3
+    igBlockViewSection = 4
+    #: Every kind but igWorkingSection (0), the sheets a person draws on.
+    not_working = (1, 2, 3, 4)
 
 
 class DirectionConstants:
@@ -549,6 +554,12 @@ class MateTypeConstants:
 
 # SaveAsConstants - names not in type library, but values match
 # (SaveAs=0, SaveCopyAs=1)
+class ApplicationGlobalConstants:
+    """constant.tlb > ApplicationGlobalConstants, only the ones this server sets itself."""
+
+    seApplicationGlobalDraftSaveAsPDFSheetOptions = 172
+
+
 class AssemblyGlobalConstants:
     """Assembly global parameter constants (from type library: seAssemblyGlobal*)
 
@@ -585,6 +596,36 @@ class FoldTypeConstants:
     igFoldDown = 2
     igFoldRight = 3
     igFoldLeft = 4
+
+
+class BreakLinePairDirConstants:
+    """draft.tlb > BreakLinePairDirConstants."""
+
+    igBreakLinePairDirConstants_Vertical = 0
+    igBreakLinePairDirConstants_Horizontal = 1
+
+
+class SheetFitConstants:
+    """draft.tlb > SheetFitConstants: what SheetWindow.FitEx brings into view."""
+
+    igFitWorkingGraphicsOnly = 0  # what plain Fit does: the edges of the sheet fall outside
+    igFitAll = 1
+
+
+class HoleTableType:
+    """draft.tlb > HoleTableType."""
+
+    igByDrawingView = 0
+    igByUserSelection = 1
+    igByFeature = 2
+
+
+class KeypointIndexConstants:
+    """constant.tlb > KeypointIndexConstants, for the ends of a line and a circle's centre."""
+
+    igLineStart = 0
+    igLineEnd = 1
+    igCircleCenter = 0
 
 
 class SaveAsConstants:
