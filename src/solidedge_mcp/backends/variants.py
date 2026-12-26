@@ -198,9 +198,14 @@ def _add_to_assembly(doc: Any, name: str, without: list[int]) -> dict[str, Any]:
         "note": (
             f"'{name}' is active: what you move, hide or leave out now belongs to it alone, and "
             f"'{first}' stays as it was. A changed part file changes in every variant. "
-            + ("Component indexes are lower now: list the components again." if without else "")
-        ).strip(),
+            + ("Component indexes are lower now: list the components again. " if without else "")
+            + _OPENS_IN.format(names[0] if names else first)
+        ),
     }
+
+
+#: Whatever was active at the save (measured 27 Dec 2026).
+_OPENS_IN = "The file always opens in '{}', also when it is saved in another variant."
 
 
 def _use_in_assembly(doc: Any, name: str) -> dict[str, Any]:
@@ -219,8 +224,8 @@ def _use_in_assembly(doc: Any, name: str) -> dict[str, Any]:
         "component_count": len(parts),
         "hidden_components": sum(1 for each in parts if com_get(each, "Visible") is False),
         "note": (
-            "Component indexes can differ per variant: list the components again. The file "
-            "opens in the variant that was active at its last save."
+            "Component indexes can differ per variant: list the components again. "
+            + _OPENS_IN.format(names[0])
         ),
     }
 
@@ -772,6 +777,10 @@ def delete(doc: Any, name: str) -> dict[str, Any]:
     name = _find(names, name)
     if len(names) == 1:
         raise ValueError("This is the last variant: the assembly itself. It cannot be deleted.")
+    if name == names[0]:  # Solid Edge answers "Exception occurred"
+        raise ValueError(
+            f"'{name}' is the first variant, the one the file opens in: it has to stay."
+        )
     _leaves_family(doc)
     left = [each for each in names if each != name]
     if _active(family, names) == name:

@@ -94,6 +94,8 @@ class _Family(_List):
         self.asm.active = name
 
     def DeleteMember(self, name):  # noqa: N802 - COM member name
+        if name == self.items[0].MemberName:
+            raise ComError("E_INVALIDARG")  # as Solid Edge does
         self.items[:] = [each for each in self.items if each.MemberName != name]
         del self.asm.states[name]
 
@@ -222,6 +224,16 @@ def test_the_exploded_view_must_be_closed_first(machine):
         variants.add(machine, "Light", None, None)
 
 
+def test_the_file_opens_in_the_first_variant_so_that_one_stays(machine):
+    said = "always opens in 'Default'"
+    assert said in variants.add(machine, "Light", None, [0])["note"]
+    assert said in variants.add(machine, "Bare", None, None)["note"]
+    assert said in variants.use(machine, "Light")["note"]
+    with pytest.raises(ValueError, match="'Default' is the first variant.*has to stay"):
+        variants.delete(machine, "default")
+    assert machine.active == "Light"
+
+
 def test_delete_leaves_the_last_one_and_goes_to_another_first(machine):
     variants.add(machine, "Light", None, None)
     reply = variants.delete(machine, "light")
@@ -306,7 +318,7 @@ def test_the_configurations_that_differ_become_variants(machine, tmp_path):
     assert [each["name"] for each in again["made"]] == ["Step"]
     assert machine.states["Step"]["out"] == set()  # a copy of Default, not of the one in front
     assert {"name": "Bare", "why": "there is a variant of this name already"} in again["not_made"]
-    variants.delete(machine, "Default")
+    machine.family.items.pop(0)  # renamed by hand in Solid Edge
     with pytest.raises(ValueError, match="nothing to start from"):
         variants.from_solidworks(machine)
 
