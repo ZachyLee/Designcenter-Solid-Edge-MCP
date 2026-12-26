@@ -153,9 +153,14 @@ def _model(doc: Any) -> Any:
 def _face(model: Any, face_index: int, face_id: int = -1) -> Any:
     """The face with ``face_id`` when one is given (0 or more), else the one at ``face_index``."""
     if face_id >= 0:
-        face = model.Body.GetFaceByFaceID(face_id)
+        face = None
+        with contextlib.suppress(Exception):  # an unknown id raises E_INVALIDARG
+            face = model.Body.GetFaceByFaceID(face_id)
         if face is None:
-            raise ValueError(f"The body has no face with id {face_id}.")
+            raise ValueError(
+                f"The body has no face with id {face_id}. An edit or reopening the file can "
+                "change the ids: read them again with query_body."
+            )
         return face
     faces = model.Body.Faces(FaceQueryConstants.igQueryAll)
     count = int(faces.Count)
@@ -274,7 +279,10 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple[bool
     Returns True when the body had to be made synchronous first, and the boxes of the faces
     just before the edit: read again after the convert, which can give the faces new ids.
     """
-    made = False
+    # Under an ordered scale feature a face moves by the distance times the scale (5.1 mm for
+    # 5 mm, 26 Dec 2026), so that feature has to become part of the body first.
+    scales = com_get(com_get(_model(doc), "ScaleBodyFeatures"), "Count", 0)
+    made = isinstance(scales, int) and scales > 0 and make_synchronous(doc) > 0
     before = _boxes(doc)
     if only_this_face:
         doc.SuspendLiveRules(True)

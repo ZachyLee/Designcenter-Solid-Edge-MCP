@@ -28,7 +28,7 @@ import uuid
 from typing import Any
 
 from . import face_places, sync_edits
-from .comutil import com_get, late_bound
+from .comutil import com_get, late_bound, solid_models
 from .constants import DocumentTypeConstants, FaceQueryConstants
 from .errors import com_hresult
 from .face_places import Box, Place
@@ -83,11 +83,11 @@ _State = list[tuple[float, int, bool, list[tuple[Any, ...]]]]
 
 def _models(doc: Any) -> list[Any]:
     """The solid models of the part, or its imported surfaces when it has no solid."""
-    for name in ("Models", "Constructions"):
-        found = com_get(doc, name)
-        count = int(com_get(found, "Count", 0) or 0)
-        if count:
-            return [found.Item(index) for index in range(1, count + 1)]
+    if solids := solid_models(doc):
+        return [model for _, model in solids]
+    surfaces = com_get(doc, "Constructions")
+    if com_get(surfaces, "Count", 0):
+        return _items(surfaces)
     raise ValueError("There is no body to check. Open the part itself first, not an assembly.")
 
 

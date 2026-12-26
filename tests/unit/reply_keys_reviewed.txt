@@ -287,6 +287,7 @@ faces_gone
 faces_gone_where
 faces_moved
 faces_new_where
+faces_removed
 faces_thickened
 faces_unreadable
 facet_count
@@ -357,6 +358,7 @@ inside
 interactive
 interactive_error
 internal_id
+intersect
 is_adjustable
 is_closed
 is_construction
@@ -470,6 +472,7 @@ old_name
 old_value
 opacity
 openWorldHint
+open_faces
 operation
 operation_related
 order
@@ -559,6 +562,7 @@ relief_type
 remaining_sheets
 remaining_views
 remove_inside_material
+removed
 removed_features
 replace_all
 requested
@@ -632,6 +636,7 @@ style_name
 style_note
 sub_occurrences
 subfix
+subtract
 suffix
 superfix
 suppressed
@@ -693,6 +698,7 @@ type_name
 undo
 unique_parts
 unit
+unite
 units
 units_type
 units_warning
@@ -722,10 +728,12 @@ wall_type
 want_end_caps
 warning
 warnings
+was
 was_faulty
 weld_symbols
 weld_type
 weldment
+what
 where
 which
 winding

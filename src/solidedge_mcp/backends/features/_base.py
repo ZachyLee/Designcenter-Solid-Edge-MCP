@@ -505,11 +505,14 @@ class FeatureManagerBase:
 
         Returns None as soon as any body's count is unreadable or not a plain
         int, so a partial sum can never be mistaken for a real measurement.
+        A model without a body (it was joined to another one) counts for nothing.
         """
         total = 0
         try:
             for i in range(1, models_count + 1):
-                body = doc.Models.Item(i).Body
+                body = com_get(doc.Models.Item(i), "Body")
+                if body is None:
+                    continue
                 fc = body.Faces(FaceQueryConstants.igQueryAll).Count
                 if type(fc) is not int:
                     return None
@@ -524,7 +527,10 @@ class FeatureManagerBase:
         total = 0.0
         try:
             for i in range(1, models_count + 1):
-                volume = com_get(doc.Models.Item(i).Body, "Volume")
+                body = com_get(doc.Models.Item(i), "Body")
+                if body is None:
+                    continue
+                volume = com_get(body, "Volume")
                 if type(volume) is not float:
                     return None
                 total += volume
@@ -800,6 +806,15 @@ class FeatureManagerBase:
                     "error": (
                         "Nothing to delete: the part has no feature after its first one, "
                         "and the first one is the body itself."
+                    )
+                }
+            if len({entry["body_index"] for entry in entries if "body_index" in entry}) > 1:
+                names = ", ".join(str(entry["name"]) for entry in entries)
+                return {
+                    "error": (
+                        "Nothing was deleted: the part is built from several bodies, so its newest "
+                        "feature cannot be told. Use action delete with feature_name, as the "
+                        f"reply to that edit named it. The features are: {names}."
                     )
                 }
             return self.delete_feature(len(entries) - 1)

@@ -243,8 +243,8 @@ are known broken due to SAFEARRAY(VT_DISPATCH) marshaling issues in late binding
 - [x] `Add` - via `create_bead`
 
 #### DeleteFaces Collection (4 methods)
-- [x] `Add` - via `delete_faces`
-- [x] `AddNoHeal` - via `delete_faces_no_heal`
+- [x] `Add` - via `delete_faces` and `delete_region`
+- [ ] `AddNoHeal` - refuses a set of faces with E_INVALIDARG
 
 #### DeleteHoles Collection (3 methods)
 - [x] `Add` - via `create_delete_hole`
@@ -697,7 +697,7 @@ The authoritative list of what refuses and why, with the evidence for each, is `
 1. **Assembly relations** take `Reference` objects, not faces: `AssemblyDocument.CreateReference(occurrence, face)`. Planar and axial relations and the mate/align constraints build that way; the angle constraint still refuses (no way to pick its elements).
 2. **Feature patterns** (non-Ex variants): `AddByRectangular`, `AddByCircular`, `AddByCurve` require SAFEARRAY(IDispatch) that fails in late binding. Use `Ex` variants instead.
 3. **RecognizeAndCreatePatterns**: SAFEARRAY(Hole*) + in/out array params — infeasible in late binding
-4. **Shell/Thinwalls** requires face selection for open faces, not automatable via COM
+4. **Sets of faces** (`Thinwalls`, `DeleteFaces`, `ReplaceFaces`) are `Body.CreateCollection(1)` filled with `Add`, not an array: `Thinwalls.Add` opens only the first face of an array and says nothing
 5. **Cutout via models.Add*Cutout** does NOT work - must use collection-level methods (ExtrudedCutouts.AddFiniteMulti)
 6. **Mirror copy**: ordered `Add` records a feature and builds nothing; `AddSync` builds when the part and the mirrored feature are synchronous, and `create_mirror` is volume-verified. `AddSyncEx` refuses.
 7. **Extrude thin wall/infinite** via models.AddExtrudedProtrusionWithThinWall has unknown extra params

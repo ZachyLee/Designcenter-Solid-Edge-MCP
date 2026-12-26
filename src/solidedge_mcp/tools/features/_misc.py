@@ -191,6 +191,8 @@ def face_operation(
         "make_synchronous",
         "find_holes",
         "repair_body",
+        "replace",
+        "hollow",
         "rotate_by_points",
         "rotate_by_edge",
     ] = "rotate_by_points",
@@ -213,8 +215,11 @@ def face_operation(
     vertex2_index: int = 0,
     edge_index: int = 0,
     angle: float = 0.0,
+    face_ids: list[int] | None = None,
+    target_face_id: int = -1,
+    thickness: float = 0.0,
 ) -> dict[str, Any]:
-    """Move, turn or resize a face of the solid body (synchronous editing).
+    """Move, turn, resize or replace a face of the solid body, or hollow the body.
 
     move, rotate_about_axis, resize_round and resize_cylinder also work on a part with no
     history, such as an imported one: the faces next to the edited face follow.
@@ -255,6 +260,15 @@ def face_operation(
     or round face with a new size (old_diameter, new_diameter, where), and
     faces_moved every other face that moved: tell the user all of them.
 
+    replace: brings the faces in face_ids (or face_id) onto the surface of
+    target_face_id, for example the top of a rib level with the top of a boss.
+    hollow: turns the solid into a shell (thin wall) with walls of thickness
+    mm; the outside keeps its size. face_ids are the faces to leave open, such
+    as the bottom of a cover; without them the hollow is closed on all sides,
+    so ask which side is open when the user did not say. The wall must be
+    thinner than half of the thinnest rib or wall. Both also work on an
+    imported part and make a feature: undo says how to take it back.
+
     By default Solid Edge keeps symmetric, equal and parallel faces together
     (move one of four equal holes and all four move; move the floor of a
     recess and the plate's top face can follow, so the plate gets no thicker).
@@ -280,6 +294,7 @@ def face_operation(
         angle=angle,
         distance=distance,
         radius=radius,
+        thickness=thickness,
         direction_x=direction_x,
         direction_y=direction_y,
         direction_z=direction_z,
@@ -329,6 +344,13 @@ def face_operation(
             return feature_manager.find_holes()
         case "repair_body":
             return feature_manager.repair_body()
+        case "replace":
+            return feature_manager.replace_face(
+                face_ids=face_ids or ([face_id] if face_id >= 0 else []),
+                target_face_id=target_face_id,
+            )
+        case "hollow":
+            return feature_manager.hollow(thickness=thickness, open_face_ids=face_ids or [])
         case "rotate_by_points":
             return feature_manager.create_face_rotate_by_points(
                 face_index=face_index,
@@ -345,33 +367,69 @@ def face_operation(
 
 
 def add_body(
-    method: Literal["basic", "by_mesh", "feature", "construction", "by_tag"] = "basic",
+    method: Literal[
+        "basic",
+        "by_mesh",
+        "feature",
+        "construction",
+        "by_tag",
+        "unite",
+        "subtract",
+        "intersect",
+        "scale",
+    ] = "basic",
     body_type: Literal["Solid", "Part", "SheetMetal", "Construction"] = "Solid",
     body_name: str = "",
     import_file_path: str = "",
     construction_index: int = 0,
     tag: str = "",
+    body_index: int = 0,
+    tool_body_index: int = 1,
+    scale: float = 1.0,
 ) -> dict[str, Any]:
-    """Add a new body to the part document.
+    """Add a body to the part, combine two bodies, or scale the part.
 
     basic: body_type is passed to Models.AddBody ('Solid'/'Part',
     'SheetMetal', 'Construction') along with body_name (defaults to 'Body').
     feature: import_file_path, the absolute path of the file to import the
-    body from (required). construction: construction_index, 0-based into
-    doc.Constructions. by_tag: tag. 'by_mesh' (unsupported: needs an array
-    of facet vertex coordinates; import the mesh in the Solid Edge UI).
+    body from (required); it comes in as one more body, where its file has it.
+    construction: construction_index, 0-based into doc.Constructions.
+    by_tag: tag. 'by_mesh' (unsupported: needs an array of facet vertex
+    coordinates; import the mesh in the Solid Edge UI).
+
+    unite, subtract, intersect: change body_index with tool_body_index (both
+    0-based; the reply lists the bodies). unite joins two bodies into one;
+    subtract cuts the tool body out of the first, and the tool body stays in
+    the part; intersect keeps what they share. create_split cuts one body in
+    two. scale: makes the whole part bigger or smaller by the factor scale,
+    such as a shrink allowance for a mould: 1.02 is 2 % bigger. Holes grow too.
+    All four also work on an imported part and make a feature: undo in the
+    reply says how to take it back.
     """
+    err = validate_numerics(scale=scale)
+    if err:
+        return err
     match method:
         case "basic":
             return feature_manager.add_body(body_type=body_type, body_name=body_name)
         case "by_mesh":
             return feature_manager.add_body_by_mesh()
         case "feature":
-            return feature_manager.add_body_feature(import_file_name=import_file_path)
+            return feature_manager.add_body_feature(
+                import_file_name=import_file_path, body_name=body_name
+            )
         case "construction":
             return feature_manager.add_by_construction(construction_index=construction_index)
         case "by_tag":
             return feature_manager.add_body_by_tag(tag=tag)
+        case "unite":
+            return feature_manager.combine_bodies("unite", body_index, tool_body_index)
+        case "subtract":
+            return feature_manager.combine_bodies("subtract", body_index, tool_body_index)
+        case "intersect":
+            return feature_manager.combine_bodies("intersect", body_index, tool_body_index)
+        case "scale":
+            return feature_manager.scale_part(factor=scale)
         case _:
             return {"error": f"Unknown method: {method}"}
 

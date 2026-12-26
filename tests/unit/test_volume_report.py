@@ -151,6 +151,8 @@ class TestRegistryWrapper:
 
 
 class _BoxBody:
+    Volume = 1.0e-6
+
     def __init__(self, low, high):
         self._box = (tuple(low), tuple(high))
 

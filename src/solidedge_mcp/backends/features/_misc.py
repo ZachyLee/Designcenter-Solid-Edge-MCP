@@ -2,11 +2,12 @@
 
 import contextlib
 import math
+from collections.abc import Callable
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import sync_edits
+from .. import shape_edits, sync_edits
 from ..comutil import com_get
 from ..constants import (
     DirectionConstants,
@@ -16,7 +17,7 @@ from ..constants import (
     PatternTypeConstants,
 )
 from ..logging import get_logger
-from ..validation import guard_overwrite
+from ..validation import guard_overwrite, validate_path
 from ._base import verifies_collection_growth, verifies_geometry
 
 _logger = get_logger(__name__)
@@ -63,32 +64,6 @@ class MiscFeaturesMixin:
             "feature objects which is not supported via COM late binding. "
             "Use assembly-level pattern_component() for component patterns instead.",
             "pattern_type": pattern_type,
-        }
-
-    def create_shell(
-        self, thickness: float, remove_face_indices: list[int] | None = None
-    ) -> dict[str, Any]:
-        """
-        Create a shell feature (hollow out the part).
-
-        Note: Shell (Thinwalls) requires face selection for open faces which cannot
-        be reliably automated via COM late binding. The Thinwalls.Add method requires
-        complex VARIANT parameters for face arrays.
-
-        Args:
-            thickness: Wall thickness in meters
-            remove_face_indices: Indices of faces to remove (optional)
-
-        Returns:
-            Dict with error explaining limitation
-        """
-        del remove_face_indices  # no COM call to pass them to; see above
-        return {
-            "error": "Shell (Thinwalls) feature requires face selection for open faces "
-            "which cannot be reliably automated via COM. Use the Solid Edge UI "
-            "to create shell features.",
-            "unsupported": True,
-            "thickness": thickness,
         }
 
     def list_features(self) -> dict[str, Any]:
@@ -407,58 +382,38 @@ class MiscFeaturesMixin:
         except Exception as e:
             return error_result(e)
 
-    def delete_faces(self, face_indices: list[int]) -> dict[str, Any]:
-        """
-        Delete faces from the model body.
+    def _shape_edit(self, edit: Callable[..., dict[str, Any]], *given: Any) -> dict[str, Any]:
+        """Run one edit of ``shape_edits`` on the active part."""
+        try:
+            return edit(self.doc_manager.get_active_document(), *given)
+        except Exception as e:
+            return error_result(e)
 
-        NOT AVAILABLE via COM automation. DeleteFaces.Add takes a single
-        argument, FaceSetToDelete (VT_DISPATCH) - a FaceSet object. No
-        collection in the Part type library hands out a FaceSet, so this server
-        cannot build the argument. The call is never made.
+    def delete_faces(
+        self, face_ids: list[int], face_indices: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Remove faces of the body, by id or by 0-based index; the ones around close the gap."""
+        return self._shape_edit(shape_edits.delete_faces, face_ids, face_indices or [])
 
-        Args:
-            face_indices: List of 0-based face indices to delete
+    def delete_region(self, face_index: int, face_id: int = -1) -> dict[str, Any]:
+        """Remove the whole boss, rib, pocket or hole one face belongs to."""
+        return self._shape_edit(shape_edits.delete_region, face_index, face_id)
 
-        Returns:
-            Dict with an unsupported error
-        """
-        return {
-            "error": (
-                "Delete faces is not available through this server: "
-                "DeleteFaces.Add(FaceSetToDelete) takes one FaceSet object, and "
-                "the Solid Edge Part API exposes no way to build a FaceSet from "
-                "face indices. Delete the faces in the Solid Edge UI."
-            ),
-            "unsupported": True,
-            "type": "delete_faces",
-            "face_indices": list(face_indices),
-        }
+    def replace_face(self, face_ids: list[int], target_face_id: int) -> dict[str, Any]:
+        """Bring faces onto the surface of another face."""
+        return self._shape_edit(shape_edits.replace_face, face_ids, target_face_id)
 
-    def delete_faces_no_heal(self, face_indices: list[int]) -> dict[str, Any]:
-        """
-        Delete faces from the model body without healing.
+    def hollow(self, thickness: float, open_face_ids: list[int]) -> dict[str, Any]:
+        """Hollow the part (thin wall) with the given faces open."""
+        return self._shape_edit(shape_edits.hollow, thickness, open_face_ids)
 
-        NOT AVAILABLE via COM automation. DeleteFaces.AddNoHeal takes a single
-        FaceSetToDelete (VT_DISPATCH) argument, which this server cannot build.
-        The call is never made.
+    def scale_part(self, factor: float) -> dict[str, Any]:
+        """Scale the part evenly."""
+        return self._shape_edit(shape_edits.scale, factor)
 
-        Args:
-            face_indices: List of 0-based face indices to delete
-
-        Returns:
-            Dict with an unsupported error
-        """
-        return {
-            "error": (
-                "Delete faces (no heal) is not available through this server: "
-                "DeleteFaces.AddNoHeal(FaceSetToDelete) takes one FaceSet "
-                "object, and the Solid Edge Part API exposes no way to build a "
-                "FaceSet from face indices. Delete the faces in the Solid Edge UI."
-            ),
-            "unsupported": True,
-            "type": "delete_faces_no_heal",
-            "face_indices": list(face_indices),
-        }
+    def combine_bodies(self, how: str, body_index: int, tool_body_index: int) -> dict[str, Any]:
+        """Join, cut or intersect two bodies of the part."""
+        return self._shape_edit(shape_edits.combine, how, body_index, tool_body_index)
 
     def add_body_by_mesh(self) -> dict[str, Any]:
         """
@@ -480,39 +435,12 @@ class MiscFeaturesMixin:
             "type": "body_by_mesh",
         }
 
-    def add_body_feature(self, import_file_name: str = "") -> dict[str, Any]:
-        """
-        Add a body feature by importing a body from a file.
-
-        Uses Models.AddBodyFeature(ImportFileName).
-
-        Args:
-            import_file_name: Full path of the file to import the body from
-
-        Returns:
-            Dict with status and body info
-        """
-        if not import_file_name:
-            return {
-                "error": (
-                    "Models.AddBodyFeature(ImportFileName) needs the path of the "
-                    "file to import the body from; pass import_file_name."
-                )
-            }
-        try:
-            doc = self.doc_manager.get_active_document()
-            models = doc.Models
-
-            # Models.AddBodyFeature(ImportFileName: BSTR)
-            models.AddBodyFeature(import_file_name)
-
-            return {
-                "status": "created",
-                "type": "body_feature",
-                "import_file_name": import_file_name,
-            }
-        except Exception as e:
-            return error_result(e)
+    def add_body_feature(self, import_file_name: str = "", body_name: str = "") -> dict[str, Any]:
+        """Bring the solid of a file in as a body of its own (Models.AddBodyFeature)."""
+        path, err = validate_path(import_file_name, must_exist=True)
+        if err:
+            return err
+        return self._shape_edit(shape_edits.import_body, path, body_name)
 
     def add_by_construction(self, construction_index: int = 0) -> dict[str, Any]:
         """

@@ -706,6 +706,7 @@ class TestDeleteTopology:
             ("hole_by_face", "delete_hole_by_face"),
             ("blend", "create_delete_blend"),
             ("faces", "delete_faces"),
+            ("region", "delete_region"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -1326,7 +1327,9 @@ class TestAddBody:
     def test_feature_passes_import_path(self, mock_mgr):
         mock_mgr.add_body_feature.return_value = {"status": "ok"}
         add_body(method="feature", import_file_path="C:/parts/insert.x_t")
-        mock_mgr.add_body_feature.assert_called_once_with(import_file_name="C:/parts/insert.x_t")
+        mock_mgr.add_body_feature.assert_called_once_with(
+            import_file_name="C:/parts/insert.x_t", body_name=""
+        )
 
     def test_construction_passes_index(self, mock_mgr):
         mock_mgr.add_by_construction.return_value = {"status": "ok"}

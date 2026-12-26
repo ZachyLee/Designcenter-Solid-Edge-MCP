@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from .comutil import com_get
+from .comutil import solid_models
 from .constants import FaceQueryConstants
 
 #: What a tool is expected to do to the volume.
@@ -43,9 +43,12 @@ def active_body_volume() -> float | None:
         count = doc.Models.Count
         if type(count) is not int:
             return None
+        solids = solid_models(doc)
+        if count and not solids:
+            return None
         total = 0.0
-        for index in range(1, count + 1):
-            volume = com_get(doc.Models.Item(index).Body, "Volume")
+        for _, model in solids:
+            volume = model.Body.Volume
             if type(volume) is not float:
                 return None
             total += volume
@@ -74,8 +77,8 @@ def active_body_face_count() -> int | None:
         if type(count) is not int or count < 1:
             return None
         total = 0
-        for index in range(1, count + 1):
-            faces = doc.Models.Item(index).Body.Faces(FaceQueryConstants.igQueryAll).Count
+        for _, model in solid_models(doc) or [(0, doc.Models.Item(1))]:
+            faces = model.Body.Faces(FaceQueryConstants.igQueryAll).Count
             if type(faces) is not int:
                 return None
             total += faces
@@ -118,8 +121,8 @@ def active_body_box() -> Box | None:
             return None
         low = [float("inf")] * 3
         high = [float("-inf")] * 3
-        for index in range(1, count + 1):
-            box = doc.Models.Item(index).Body.GetRange([0.0] * 3, [0.0] * 3)
+        for _, model in solid_models(doc) or [(0, doc.Models.Item(1))]:
+            box = model.Body.GetRange([0.0] * 3, [0.0] * 3)
             for axis in range(3):
                 low[axis] = min(low[axis], float(box[0][axis]))
                 high[axis] = max(high[axis], float(box[1][axis]))

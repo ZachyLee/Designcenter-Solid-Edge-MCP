@@ -63,47 +63,6 @@ def feature_mgr(managers):
 
 
 # ============================================================================
-# DELETE FACES
-# ============================================================================
-
-
-class TestDeleteFaces:
-    """DeleteFaces.Add takes a single FaceSet object that cannot be built here."""
-
-    def test_unsupported(self, feature_mgr, managers):
-        _, _, _, _, model, _ = managers
-        result = feature_mgr.delete_faces([0])
-        assert result["unsupported"] is True
-        assert "FaceSet" in result["error"]
-        assert result["face_indices"] == [0]
-        model.DeleteFaces.Add.assert_not_called()
-
-    def test_unsupported_multiple_faces(self, feature_mgr, managers):
-        _, _, _, _, model, _ = managers
-        result = feature_mgr.delete_faces([0, 2])
-        assert result["unsupported"] is True
-        assert result["face_indices"] == [0, 2]
-        model.DeleteFaces.Add.assert_not_called()
-
-
-# ============================================================================
-# DELETE FACES NO HEAL
-# ============================================================================
-
-
-class TestDeleteFacesNoHeal:
-    """DeleteFaces.AddNoHeal also takes a single FaceSet object."""
-
-    def test_unsupported(self, feature_mgr, managers):
-        _, _, _, _, model, _ = managers
-        result = feature_mgr.delete_faces_no_heal([0])
-        assert result["unsupported"] is True
-        assert "FaceSet" in result["error"]
-        assert result["face_indices"] == [0]
-        model.DeleteFaces.AddNoHeal.assert_not_called()
-
-
-# ============================================================================
 # GET FEATURE INFO
 # ============================================================================
 
@@ -1692,23 +1651,6 @@ class TestAddBodyByMesh:
         assert result["unsupported"] is True
         assert "facet vertex" in result["error"]
         models.AddBodyByMeshFacets.assert_not_called()
-
-
-class TestAddBodyFeature:
-    def test_success(self, feature_mgr, managers):
-        _, _, _, models, _, _ = managers
-        result = feature_mgr.add_body_feature("C:/parts/base.par")
-        assert result["status"] == "created"
-        assert result["import_file_name"] == "C:/parts/base.par"
-        # Models.AddBodyFeature(ImportFileName)
-        models.AddBodyFeature.assert_called_once_with("C:/parts/base.par")
-
-    def test_file_name_required(self, feature_mgr, managers):
-        _, _, _, models, _, _ = managers
-        result = feature_mgr.add_body_feature()
-        assert "error" in result
-        assert "import_file_name" in result["error"]
-        models.AddBodyFeature.assert_not_called()
 
 
 class TestAddByConstruction:

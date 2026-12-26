@@ -125,21 +125,28 @@ def create_blend(
 
 
 def delete_topology(
-    type: Literal["hole", "hole_by_face", "blend", "faces"] = "hole",
+    type: Literal["hole", "hole_by_face", "blend", "faces", "region"] = "hole",
     max_diameter: float = 1.0,
     hole_type: Literal["All", "Round", "NonRound"] = "All",
     face_index: int = 0,
     face_indices: list[int] | None = None,
+    face_id: int = -1,
+    face_ids: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Remove topology from the body: fill holes, remove blends or faces.
+    """Remove a boss, rib, pocket, hole or blend; the part closes up. Also imported parts.
 
     max_diameter in mm; face indices are 0-based. This deletes geometry.
+    region: removes the whole boss, rib, pocket or hole that ONE face belongs
+    to (face_id from query_body, or face_index), with its rounds and the holes
+    in it. It works where the shape stands on one flat face or goes into it.
+    faces: removes exactly the faces in face_ids (or face_indices): all faces
+    of a shape that region cannot tell from the part, such as a rib that runs
+    out to a side.
+    region and faces make a feature. removed names what went and undo says how
+    to take it back: check that nothing else went, and tell the user.
     hole: fills every hole of hole_type up to max_diameter.
     hole_by_face: fills the hole owning face_index.
     blend: removes the blend on face_index.
-    'faces' (unsupported: DeleteFaces.Add takes one FaceSet object and the
-    Part API exposes no way to build a FaceSet from face indices); delete the
-    faces in the Solid Edge UI.
     """
     err = validate_numerics(max_diameter=max_diameter)
     if err:
@@ -154,6 +161,8 @@ def delete_topology(
         case "blend":
             return feature_manager.create_delete_blend(face_index=face_index)
         case "faces":
-            return feature_manager.delete_faces(face_indices=face_indices or [])
+            return feature_manager.delete_faces(face_ids=face_ids or [], face_indices=face_indices)
+        case "region":
+            return feature_manager.delete_region(face_index=face_index, face_id=face_id)
         case _:
             return {"error": f"Unknown type: {type}"}

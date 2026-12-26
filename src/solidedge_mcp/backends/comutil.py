@@ -26,6 +26,21 @@ def com_get(obj: Any, member: str, default: Any = None) -> Any:
         return default
 
 
+def solid_models(doc: Any) -> list[tuple[int, Any]]:
+    """The models of a part that hold a body, with their 0-based index.
+
+    A body that was joined to another one leaves its Model behind, and there reading the
+    body raises. Counting it as unreadable took the volume out of every later reply.
+    """
+    models = com_get(doc, "Models")
+    found = []
+    for index in range(int(com_get(models, "Count", 0) or 0)):
+        model = models.Item(index + 1)
+        if com_get(com_get(model, "Body"), "Volume") is not None:
+            found.append((index, model))
+    return found
+
+
 def late_bound(item: Any) -> Any:
     """A raw dispatch object as a proxy whose members can be read."""
     with contextlib.suppress(Exception):
