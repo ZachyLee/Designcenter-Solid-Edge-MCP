@@ -336,11 +336,13 @@ class DocumentManager:
                 err = guard_overwrite(file_path, overwrite)
                 if err:
                     return err
-                self.active_document.SaveAs(file_path)
+                with _placement_undo.together(self.active_document):
+                    self.active_document.SaveAs(file_path)
                 _logger.info(f"Saved document to: {file_path}")
                 return {"status": "saved", "path": file_path, "name": self.active_document.Name}
             else:
-                self.active_document.Save()
+                with _placement_undo.together(self.active_document):
+                    self.active_document.Save()
                 _logger.info(f"Saved document: {self.active_document.Name}")
                 return {
                     "status": "saved",
@@ -361,6 +363,7 @@ class DocumentManager:
             app = self.connection.get_application()
 
             if save:
+                _placement_undo.collapse(self.active_document)
                 # Document.Dirty is the real member; Document.Saved does not
                 # exist on any Solid Edge document interface.
                 try:
@@ -807,6 +810,7 @@ class DocumentManager:
                     doc = docs.Item(i)
                     if save:
                         with contextlib.suppress(Exception):
+                            _placement_undo.collapse(doc)
                             doc.Save()
                     else:
                         with contextlib.suppress(Exception):

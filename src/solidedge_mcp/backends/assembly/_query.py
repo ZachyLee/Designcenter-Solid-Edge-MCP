@@ -9,10 +9,12 @@ import tempfile
 import time
 from typing import Any
 
+from solidedge_mcp.backends import arrange
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import describe_document_type
 from ..comutil import late_bound as _late_bound
+from ..constants import RELATION_TYPE_NAMES
 from ..invoke import (
     IN,
     IN_OUT,
@@ -257,7 +259,12 @@ class QueryMixin:
                     "property tree lists them. Look there before you say that a part is not here."
                 )
             }
-            return {**(note if inside else {}), "components": components, "count": len(components)}
+            return {
+                **(note if inside else {}),
+                "components": components,
+                "count": len(components),
+                **arrange.suppressed_names(doc),
+            }
         except Exception as e:
             return error_result(e)
 
@@ -703,11 +710,6 @@ class QueryMixin:
                 with contextlib.suppress(Exception):
                     item["visible"] = occ.Visible
 
-                try:
-                    item["suppressed"] = occ.IsSuppressed
-                except Exception:
-                    item["suppressed"] = False
-
                 # Check for sub-occurrences (subassembly)
                 children = []
                 try:
@@ -741,6 +743,7 @@ class QueryMixin:
                 "bom": bom,
                 "top_level_count": len(bom),
                 "document": com_get(doc, "Name", "Unknown"),
+                **arrange.suppressed_names(doc),
             }
         except Exception as e:
             return error_result(e)
@@ -1123,20 +1126,6 @@ class QueryMixin:
             relations = doc.Relations3d
             relation_list = []
 
-            # Relation type constants
-            type_names = {
-                0: "Ground",
-                1: "Axial",
-                2: "Planar",
-                3: "Connect",
-                4: "Angle",
-                5: "Tangent",
-                6: "Cam",
-                7: "Gear",
-                8: "ParallelAxis",
-                9: "Center",
-            }
-
             for i in range(1, relations.Count + 1):
                 try:
                     rel = relations.Item(i)
@@ -1144,7 +1133,9 @@ class QueryMixin:
 
                     try:
                         rel_info["type"] = rel.Type
-                        rel_info["type_name"] = type_names.get(rel.Type, f"Unknown({rel.Type})")
+                        rel_info["type_name"] = RELATION_TYPE_NAMES.get(
+                            rel.Type, f"Unknown({rel.Type})"
+                        )
                     except Exception:
                         pass
 
@@ -1173,11 +1164,11 @@ class QueryMixin:
         have thousands of occurrences and every COM read is slow, so the walk
         stops after TREE_SECONDS: an occurrence it did not finish carries
         ``more``, the number of direct children it did not read, and the reply
-        carries ``complete: false``. Top-level nodes keep their file, visible
-        and suppressed flags. The top two levels carry their range box
-        (``min``/``max``, assembly coordinates). Other nodes carry only their
-        name, which ends in the file name and ":n". Parts (.par/.psm) are not
-        asked for children.
+        carries ``complete: false``. Top-level nodes keep their file and
+        visible flag; a suppressed one is no occurrence and is named apart. The
+        top two levels carry their range box (``min``/``max``, assembly
+        coordinates). Other nodes carry only their name, which ends in the file
+        name and ":n". Parts (.par/.psm) are not asked for children.
 
         Returns:
             Dict with nested tree of components
@@ -1213,7 +1204,6 @@ class QueryMixin:
                     node["file"] = com_get(occ, "OccurrenceFileName", "Unknown")
                     with contextlib.suppress(Exception):
                         node["visible"] = occ.Visible
-                    node["suppressed"] = com_get(occ, "IsSuppressed", False)
                 if depth <= BOX_DEPTH:
                     with contextlib.suppress(Exception):
                         low, high = occ.GetRangeBox([0.0] * 3, [0.0] * 3)
@@ -1236,6 +1226,7 @@ class QueryMixin:
                 "nodes_read": state["nodes"],
                 "complete": state["complete"],
                 "document": com_get(doc, "Name", "Unknown"),
+                **arrange.suppressed_names(doc),
             }
             if more:
                 result["more"] = more

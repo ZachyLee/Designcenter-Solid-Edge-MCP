@@ -238,3 +238,40 @@ def test_an_error_on_the_way_puts_the_part_back(monkeypatch):
 def test_a_move_without_a_direction_is_refused():
     with pytest.raises(ValueError, match="Give dx, dy, dz"):
         gaps.move_until_hit(_Assembly(_pin()), 0, (0.0, 0.0, 0.0))
+
+
+class _Arm(_Box):
+    """A box whose range box follows a turn about Z, as Solid Edge's does."""
+
+    def GetRangeBox(self, low, high):  # noqa: N802 - COM member name
+        m = self.matrix
+        corners = [
+            [x * m[k] + y * m[4 + k] + z * m[8 + k] + m[12 + k] for k in range(3)]
+            for x in (self.low[0], self.high[0])
+            for y in (self.low[1], self.high[1])
+            for z in (self.low[2], self.high[2])
+        ]
+        return tuple(tuple(end(c[k] for c in corners) for k in range(3)) for end in (min, max))
+
+
+def test_a_part_turns_until_it_hits_and_undo_puts_it_back():
+    arm = _Arm("arm", (0.0, -0.0001, 0.0), (0.1, 0.0001, 0.01))
+    stop, far = (
+        _Box("stop", (-0.01, 0.05, 0), (0.01, 0.06, 0.01)),
+        _Box("far", (1, 1, 1), (2, 2, 2)),
+    )
+    doc = _Assembly(arm, stop, far)
+    reply = gaps.turn_until_hit(doc, 0, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), math.radians(90))
+    # The box of the arm, 0.1 long, reaches x 0.01 to y 0.05 where 0.1 * sin(a) = 0.05.
+    assert reply["status"] == "hit" and reply["touched"][0]["name"] == "stop"
+    assert reply["angle_degrees"] == pytest.approx(30, abs=0.2)
+    assert "distance" not in reply
+    placement_undo.undo(doc)
+    assert arm.matrix[:3] == [1.0, 0, 0]
+
+
+def test_turned_is_right_handed_about_a_line():
+    start = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 2.0, 0.0, 0.0, 1.0]
+    now = gaps.turned(start, (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), math.pi / 2)
+    assert now[12:15] == pytest.approx([1.0, 1.0, 0.0])
+    assert now[:3] == pytest.approx([0.0, 1.0, 0.0])

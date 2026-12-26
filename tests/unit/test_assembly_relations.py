@@ -57,16 +57,16 @@ class TestGetAssemblyRelations:
         am, doc = asm_mgr
 
         rel1 = MagicMock()
-        rel1.Type = 0
+        rel1.Type = 1959028688  # as Solid Edge 2026 answers
         rel1.Status = 1
         rel1.Suppressed = False
         rel1.Name = "Ground_1"
 
         rel2 = MagicMock()
-        rel2.Type = 2
+        rel2.Type = -1244417873
         rel2.Status = 1
         rel2.Suppressed = False
-        rel2.Name = "Planar_1"
+        rel2.Name = "Gear_1"
 
         relations = MagicMock()
         relations.Count = 2
@@ -76,7 +76,7 @@ class TestGetAssemblyRelations:
         result = am.get_assembly_relations()
         assert result["count"] == 2
         assert result["relations"][0]["type_name"] == "Ground"
-        assert result["relations"][1]["type_name"] == "Planar"
+        assert result["relations"][1]["type_name"] == "Gear"
 
     def test_not_assembly(self, asm_mgr):
         am, doc = asm_mgr
@@ -396,28 +396,12 @@ class TestAddTangentRelation:
 class TestAddGearRelation:
     """AddGear needs Face/Edge geometry this server cannot select."""
 
-    def test_unsupported_does_not_call_com(self, asm_mgr):
+    def test_refuses_a_ratio_of_nothing_and_a_part_document(self, asm_mgr):
         am, doc = asm_mgr
-        occurrences = MagicMock()
-        occurrences.Count = 2
-        doc.Occurrences = occurrences
-        relations = MagicMock()
-        doc.Relations3d = relations
-
-        result = am.add_gear_relation(0, 1, 2.0, 1.0)
-
-        assert result["unsupported"] is True
-        assert "geartype" in result["error"].lower()
-        relations.AddGear.assert_not_called()
-        occurrences.Item.assert_not_called()
-
-    def test_unsupported_even_without_assembly(self, asm_mgr):
-        am, doc = asm_mgr
+        doc.Occurrences.Count = 2
+        assert "above 0" in am.add_gear_relation(0, 1, 0.0, 1.0)["error"]
         doc.Type = IG_PART_DOCUMENT
-
-        result = am.add_gear_relation(0, 1, 2.0, 1.0)
-
-        assert result["unsupported"] is True
+        assert "error" in am.add_gear_relation(0, 1, 2.0, 1.0)
         doc.Relations3d.AddGear.assert_not_called()
 
 

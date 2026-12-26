@@ -204,10 +204,17 @@ class TestDeleteComponent:
 
     def test_success(self, asm_mgr):
         am, doc, occ = asm_mgr
+        occ.Delete.side_effect = lambda: setattr(doc.Occurrences, "Count", 0)
         result = am.delete_component(0)
         assert result["status"] == "deleted"
         assert result["name"] == "Part1:1"
         occ.Delete.assert_called_once()
+
+    def test_a_copy_that_a_pattern_made_stays_and_that_is_said(self, asm_mgr):
+        am, doc, occ = asm_mgr
+        doc.AssemblyPatterns.Count = 1
+        doc.AssemblyPatterns.Item.return_value.Name = "Copies 1"
+        assert "Patterns: Copies 1" in am.delete_component(0)["error"]
 
     def test_invalid_index(self, asm_mgr):
         am, doc, occ = asm_mgr
@@ -247,6 +254,17 @@ class TestGroundComponent:
         assert result["status"] == "grounded"
         rels.AddGround.assert_called_once_with(occ)
 
+    def test_unground_takes_only_the_ground_relation_of_this_component(self, asm_mgr):
+        am, doc, occ, rels = asm_mgr
+        ground, axial = MagicMock(Type=1959028688), MagicMock(Type=1472929712)
+        occ.Relations3d.Count = 2
+        occ.Relations3d.Item.side_effect = lambda i: [ground, axial][i - 1]
+        assert am.ground_component(0, False)["status"] == "ungrounded"
+        ground.Delete.assert_called_once_with()
+        axial.Delete.assert_not_called()
+        occ.Relations3d.Count = 0
+        assert "error" in am.ground_component(0, False)
+
     def test_invalid_index(self, asm_mgr):
         am, doc, occ, rels = asm_mgr
         result = am.ground_component(99, True)
@@ -258,7 +276,7 @@ class TestGroundComponent:
 # ============================================================================
 
 
-class TestReplaceComponent:
+class TestReplaceComponent:  # the swap itself: test_arrange.py
     @pytest.fixture
     def asm_mgr(self):
         from solidedge_mcp.backends.assembly import AssemblyManager
@@ -276,45 +294,6 @@ class TestReplaceComponent:
         doc.Occurrences = occurrences
 
         return AssemblyManager(dm), doc, occurrence
-
-    def test_passes_both_required_arguments(self, asm_mgr):
-        """Occurrence.Replace(NewOccurrenceFileName, ReplaceAll) takes two.
-
-        This passed one, so the call raised; the fallback then assigned to
-        Occurrence.OccurrenceFileName, which the type library marks read-only,
-        so that raised too and the caller got an error naming the wrong thing.
-        Neither path could ever have replaced anything.
-        """
-        am, _doc, occ = asm_mgr
-        import unittest.mock
-
-        with unittest.mock.patch("os.path.exists", return_value=True):
-            result = am.replace_component(0, "C:/parts/new.par")
-
-        occ.Replace.assert_called_once_with("C:/parts/new.par", False)
-        assert result["status"] == "replaced"
-        assert result["replace_all"] is False
-
-    def test_replace_all_is_passed_through(self, asm_mgr):
-        am, _doc, occ = asm_mgr
-        import unittest.mock
-
-        with unittest.mock.patch("os.path.exists", return_value=True):
-            am.replace_component(0, "C:/parts/new.par", replace_all=True)
-
-        occ.Replace.assert_called_once_with("C:/parts/new.par", True)
-
-    def test_no_fallback_to_the_read_only_property(self, asm_mgr):
-        """A failing Replace must surface, not be retried on a read-only member."""
-        am, _doc, occ = asm_mgr
-        occ.Replace.side_effect = Exception("E_FAIL")
-        import unittest.mock
-
-        with unittest.mock.patch("os.path.exists", return_value=True):
-            result = am.replace_component(0, "C:/parts/new.par")
-
-        assert "error" in result
-        assert "E_FAIL" in result["error"]
 
     def test_not_assembly(self, asm_mgr):
         am, doc, occ = asm_mgr
@@ -387,7 +366,6 @@ class TestGetStructuredBom:
         occ1.Name = "Part1:1"
         occ1.OccurrenceFileName = "C:/part1.par"
         occ1.Visible = True
-        occ1.IsSuppressed = False
         sub_occs = MagicMock()
         sub_occs.Count = 0
         occ1.SubOccurrences = sub_occs

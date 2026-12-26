@@ -408,7 +408,10 @@ RevolvedCutout, Round, Chamfer, Hole, etc.) and allow editing after creation:
 - [x] `Delete` - via `delete_component`
 - [x] `GetTransform` / `GetMatrix` - via `get_component_transform`
 - [x] `PutMatrix` - via `update_component_position`
-- [x] `Replace` - via `replace_component`
+- [x] `AssemblyDocument.ReplaceComponents` - via `replace_component`
+- [x] `AssemblyDocument.GetMissingFilesInfo` - via `query_component` property `missing_files`
+- [x] `AssemblyPatterns.CreateDuplicateEx` - via `manage_component` action `pattern_along`
+- [x] `AssemblyDocument.DragComponentRotation` - via `rotate_component` on a linked part
 - [x] `Select` (implicit) - via selection tools
 - [x] `PutTransform` - via `assembly_put_transform_euler`
 - [x] `PutOrigin` - via `assembly_put_origin`
@@ -441,6 +444,7 @@ Key Properties NOT exposed:
 - [x] `AddPoint` - via `assembly_add_point_relation`
 - [x] `AddTangent` - via `assembly_add_tangent_relation`
 - [x] `AddGear` - via `assembly_add_gear_relation`
+- [x] `AddRigidSet` - via `add_assembly_relation` type `rigid_set`
 
 **Individual Relation Editing** (PlanarRelation3d, AxialRelation3d, etc.):
 - [x] `Offset` (get/put) - via `assembly_get_relation_offset`, `assembly_set_relation_offset`

@@ -4,9 +4,10 @@ import contextlib
 import math
 from typing import Any
 
+from solidedge_mcp.backends import arrange
 from solidedge_mcp.backends.errors import error_result
 
-from ..constants import FaceQueryConstants
+from ..constants import RELATION_TYPE_NAMES, FaceQueryConstants
 from ..features._base import verifies_collection_growth
 from ..logging import get_logger
 from ._base import com_get
@@ -281,24 +282,11 @@ class RelationsMixin:
 
             rel = relations.Item(relation_index + 1)
 
-            type_names = {
-                0: "Ground",
-                1: "Axial",
-                2: "Planar",
-                3: "Connect",
-                4: "Angle",
-                5: "Tangent",
-                6: "Cam",
-                7: "Gear",
-                8: "ParallelAxis",
-                9: "Center",
-            }
-
             info: dict[str, Any] = {"relation_index": relation_index}
 
             with contextlib.suppress(Exception):
                 info["type"] = rel.Type
-                info["type_name"] = type_names.get(rel.Type, f"Unknown({rel.Type})")
+                info["type_name"] = RELATION_TYPE_NAMES.get(rel.Type, f"Unknown({rel.Type})")
             with contextlib.suppress(Exception):
                 info["status"] = rel.Status
             with contextlib.suppress(Exception):
@@ -539,38 +527,38 @@ class RelationsMixin:
         occurrence2_index: int,
         ratio1: float = 1.0,
         ratio2: float = 1.0,
+        opposite: bool = True,
     ) -> dict[str, Any]:
+        """Couple the turning of two occurrences, each about its own axis.
+
+        ``ratio1`` turns of the first give ``ratio2`` turns of the second. The ground
+        relations of both are taken away, because a grounded part does not turn.
         """
-        Add a gear relation between two assembly components.
+        try:
+            doc = self.doc_manager.get_active_document()
+            _, _, err = self._validate_occurrences(doc, occurrence1_index, occurrence2_index)
+            if err:
+                return err
+            if ratio1 <= 0 or ratio2 <= 0:
+                return {"error": "ratio1 and ratio2 must be above 0."}
+            return arrange.gear(
+                doc, (occurrence1_index, occurrence2_index), (ratio1, ratio2), opposite
+            )
+        except Exception as e:
+            _logger.error(f"Failed to add gear relation: {e}")
+            return error_result(e)
 
-        NOT AVAILABLE via COM automation. The real signature is
-        ``Relations3d.AddGear(Element1, Element2, GearType, RatioType,
-        GearRatio1, GearRatio2, Flip)``: ``Element1``/``Element2`` are the
-        rotational Faces or axes the gear couples, not the occurrences. This
-        server cannot select geometry, so it returns an ``unsupported`` error
-        dict without touching COM. The signature is kept so tool dispatch
-        keeps working.
-
-        Args:
-            occurrence1_index: 0-based index of first component
-            occurrence2_index: 0-based index of second component
-            ratio1: Gear ratio value for first component (default 1.0)
-            ratio2: Gear ratio value for second component (default 1.0)
-
-        Returns:
-            Dict with an ``unsupported`` error
-        """
-        _logger.warning("add_gear_relation is not available via COM automation")
-        del occurrence1_index, occurrence2_index, ratio1, ratio2
-        return {
-            "error": (
-                "Gear relations need the two rotational Face/axis elements being "
-                "coupled (Relations3d.AddGear takes Element1, Element2, GearType, "
-                "RatioType, GearRatio1, GearRatio2, Flip), which this server cannot "
-                "select. Use the Solid Edge UI."
-            ),
-            "unsupported": True,
-        }
+    def add_rigid_set(self, occurrence1_index: int, occurrence2_index: int) -> dict[str, Any]:
+        """Tie two occurrences together: from now on they move and turn as one."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            _, _, err = self._validate_occurrences(doc, occurrence1_index, occurrence2_index)
+            if err:
+                return err
+            return arrange.tie(doc, occurrence1_index, occurrence2_index)
+        except Exception as e:
+            _logger.error(f"Failed to add rigid set: {e}")
+            return error_result(e)
 
     def get_relation_offset(self, relation_index: int) -> dict[str, Any]:
         """

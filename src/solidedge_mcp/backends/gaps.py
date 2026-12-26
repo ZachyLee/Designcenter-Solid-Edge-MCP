@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from . import placement_undo
@@ -238,22 +239,109 @@ def move_until_hit(
     if furthest == 0:
         raise ValueError("Give dx, dy, dz: the direction, and how far the part may go at most.")
     along = tuple(value / furthest for value in travel)
+
+    def placed(start: list[float], distance: float) -> list[float]:
+        return [*start[:12], *(start[12 + k] + along[k] * distance for k in range(3)), *start[15:]]
+
+    moving = _parts(_chain(doc, [component_index])[0], (component_index,), [])
+    reply = _until_hit(
+        doc,
+        component_index,
+        moving,
+        furthest,
+        placed,
+        lambda part: _in_the_way(moving, part, travel),
+        ignore,
+    )
+    return {**reply, "delta": [value * reply["distance"] for value in along]}
+
+
+def turned(matrix: list[float], point: Vector, axis: Vector, angle: float) -> list[float]:
+    """``matrix`` turned by ``angle`` (radians, right-handed) about the line through ``point``."""
+    cos, sin = math.cos(angle), math.sin(angle)
+
+    def turn(v: list[float]) -> list[float]:
+        along = sum(a * b for a, b in zip(axis, v, strict=True)) * (1 - cos)
+        x, y, z = axis
+        across = (y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0])
+        return [v[k] * cos + across[k] * sin + axis[k] * along for k in range(3)]
+
+    place = turn([matrix[12 + k] - point[k] for k in range(3)])
+    rows = [value for at in (0, 4, 8) for value in (*turn(matrix[at : at + 3]), matrix[at + 3])]
+    return [*rows, *(place[k] + point[k] for k in range(3)), matrix[15]]
+
+
+def turn_until_hit(
+    doc: Any,
+    component_index: int,
+    point: Vector,
+    axis: Vector,
+    angle: float,
+    ignore: list[int] | None = None,
+) -> dict[str, Any]:
+    """Turn a component about a line, by at most ``angle`` radians, until it touches a part.
+
+    The way of the point furthest from the line is the distance: no point goes further, so a
+    step as long as the smallest gap cannot jump over anything here either.
+    """
+    if angle == 0:
+        raise ValueError("Give an angle: the way to turn, and how far the part may turn at most.")
+    moving = _parts(_chain(doc, [component_index])[0], (component_index,), [])
+
+    corners = [
+        (x, y, z)
+        for part in moving
+        for x in (part.low[0], part.high[0])
+        for y in (part.low[1], part.high[1])
+        for z in (part.low[2], part.high[2])
+    ]
+    along = [sum((c[k] - point[k]) * axis[k] for k in range(3)) for c in corners]
+    middle = (min(along) + max(along)) / 2
+    on_axis = [[point[k] + at * axis[k] for k in range(3)] for at in along]
+    radius = max(math.dist(c, foot) for c, foot in zip(corners, on_axis, strict=True))
+    # Whatever the angle, the parts stay in this ball around a point of the axis.
+    x, y, z = (point[k] + middle * axis[k] for k in range(3))
+    ball = max(math.dist(c, (x, y, z)) for c in corners) + CONTACT
+    around = Part((), "", None, (x - ball, y - ball, z - ball), (x + ball, y + ball, z + ball))
+    way = math.copysign(1.0, angle) / radius
+
+    reply = _until_hit(
+        doc,
+        component_index,
+        moving,
+        abs(angle) * radius,
+        lambda start, distance: turned(start, point, axis, distance * way),
+        lambda part: _box_gap(around, part) == 0,
+        ignore,
+    )
+    if "checked_every" in reply:
+        reply["checked_every_degrees"] = math.degrees(reply.pop("checked_every") / radius)
+    turn = round(math.degrees(reply.pop("distance") * way), 6)
+    return {**reply, "angle_degrees": turn}
+
+
+def _until_hit(
+    doc: Any,
+    component_index: int,
+    moving: list[Part],
+    furthest: float,
+    placed: Callable[[list[float], float], list[float]],
+    near: Callable[[Part], bool],
+    ignore: list[int] | None,
+) -> dict[str, Any]:
+    """Move along the way of ``placed(start matrix, distance)`` until a hit, see above."""
     occurrence = _chain(doc, [component_index])[0]
-    moving = _parts(occurrence, (component_index,), [])
     others: list[Part] = []
     for at in range(doc.Occurrences.Count):
         if at != component_index and at not in (ignore or ()):
             _parts(doc.Occurrences.Item(at + 1), (at,), others)
-    others = [part for part in others if _in_the_way(moving, part, travel)]
+    others = [part for part in others if near(part)]
 
     start = [float(value) for value in occurrence.GetMatrix([0.0] * 16)]
     ends_at = time.monotonic() + MAX_SECONDS
 
     def place(distance: float) -> None:
-        matrix = list(start)
-        for k in range(3):
-            matrix[12 + k] += along[k] * distance
-        occurrence.PutMatrix(matrix, True)
+        occurrence.PutMatrix(placed(start, distance), True)
 
     def gap(part: Part) -> float:
         return min(_measure(doc, each.shape, part.shape)[0] for each in moving)
@@ -331,7 +419,6 @@ def move_until_hit(
         "status": "hit" if hit else "stopped_early" if early else "no_hit",
         "component_index": component_index,
         "distance": moved,
-        "delta": [value * moved for value in along],
         "touched": [part.said() for part in hit],
     }
     if sliding:

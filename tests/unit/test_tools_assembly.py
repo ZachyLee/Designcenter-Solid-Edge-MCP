@@ -94,6 +94,9 @@ class TestManageComponent:
             ("ground", "ground_component"),
             ("pattern", "pattern_component"),
             ("mirror", "mirror_component"),
+            ("pattern_along", "pattern_along"),
+            ("explode", "explode_view"),
+            ("collapse", "collapse_view"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):
@@ -101,6 +104,21 @@ class TestManageComponent:
         result = manage_component(action=disc)
         getattr(mock_mgr, method).assert_called_once()
         assert result == {"status": "ok"}
+
+    def test_holes_need_the_part_that_has_them(self, mock_mgr):
+        assert "holes_in" in manage_component(action="pattern_to_holes")["error"]
+        manage_component(action="pattern_to_holes", component_index=1, holes_in=[2, 0])
+        mock_mgr.pattern_to_holes.assert_called_once_with(component_index=1, holes_in=[2, 0])
+
+    def test_arguments_reach_the_backend(self, mock_mgr):
+        manage_component(action="mirror", component_index=1, plane_index=2, offset=0.05)
+        mock_mgr.mirror_component.assert_called_once_with(
+            component_index=1, plane_index=2, offset=0.05
+        )
+        manage_component(action="delete", component_name="Copies 1")
+        mock_mgr.delete_component.assert_called_once_with(
+            component_index=0, component_name="Copies 1"
+        )
 
     def test_unknown(self, mock_mgr):
         result = manage_component(action="bogus")
@@ -115,6 +133,7 @@ class TestQueryComponent:
         "disc, method",
         [
             ("list", "list_components"),
+            ("missing_files", "missing_files"),
             ("info", "get_component_info"),
             ("bounding_box", "get_occurrence_bounding_box"),
             ("bom", "get_bom"),
@@ -329,6 +348,8 @@ class TestRotateComponent:
             axis_y2=0,
             axis_z2=1,
             angle=90,
+            until_hit=False,
+            ignore=None,
         )
         assert result == {"status": "ok"}
 
@@ -371,6 +392,7 @@ class TestAddAssemblyRelation:
             ("point", "add_point_relation"),
             ("tangent", "add_tangent_relation"),
             ("gear", "add_gear_relation"),
+            ("rigid_set", "add_rigid_set"),
         ],
     )
     def test_dispatch(self, mock_mgr, disc, method):

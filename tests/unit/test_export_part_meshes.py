@@ -256,6 +256,11 @@ class TestExportPartMeshes:
         assert len(facets) == 1
         assert [part["stl"] for part in result["parts"]] == ["p0.stl", "p0.stl"]
 
+    def test_the_key_of_a_sub_assembly_gives_all_its_parts(self, assembly, facets, tmp_path):
+        em, *_ = assembly
+        result = em.export_part_meshes(str(tmp_path), part_keys=["1"])
+        assert [part["key"] for part in result["parts"]] == ["1/0", "1/1"]
+
     def test_part_keys_skip_sub_assemblies_that_hold_none(self, assembly, facets, tmp_path):
         em, doc, _saves = assembly
         old = doc.Occurrences.items[1]
