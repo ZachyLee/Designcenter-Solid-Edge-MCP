@@ -13,7 +13,7 @@ from solidedge_mcp.backends import placement_undo, sync_edits, variants
 from solidedge_mcp.backends.comutil import document_name, document_path
 from solidedge_mcp.backends.query import QueryManager
 
-from .test_solidworks_file import UP, assembly, reference, write
+from .test_solidworks_file import NS, UP, assembly, record, reference, write
 
 HOME = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
 
@@ -293,6 +293,32 @@ def test_the_configurations_that_differ_become_variants(machine, tmp_path):
     assert list(machine.states["Open"]["places"]) == ["pin.par:1"]
     with pytest.raises(ValueError, match="variants already"):
         variants.from_solidworks(machine)
+
+
+@pytest.mark.parametrize("used", ["M5", "M4"])
+def test_a_part_from_an_assembly_has_the_size_that_the_assembly_uses(tmp_path, used):
+    features = "".join(f'<swModel swConfigurationName="{name}"/>' for name in ("M4", "M5", "M6"))
+    about = (
+        '<Properties><property name="SW-Configuration Name" pid="7"><vt:lpstr>M4</vt:lpstr>'
+        "</property></Properties>"
+    )
+    write(
+        tmp_path,
+        "pin.sldprt",
+        record("swXmlContents/Features", f"<a {NS}>{features}</a>".encode()),
+        record("docProps/ISolidWorksInformation.xml", about.encode()),
+    )
+    solidworks(tmp_path, {"Default": [reference("plate"), reference("pin", used)]})
+    told = variants._describe(str(tmp_path / "pin.par"))["solidworks"]
+    if used == "M4":  # both ways give the same one
+        assert told["configurations"][0] == {"name": "M4", "opened": True}
+        return
+    assert told["configurations"] == [
+        {"name": "M4", "last_saved": True},
+        {"name": "M5", "used_by": ["top.sldasm"]},
+        {"name": "M6"},
+    ]
+    assert "came in with that assembly" in told["note"]
 
 
 def test_copies_of_one_file_are_paired_in_their_order(tmp_path):

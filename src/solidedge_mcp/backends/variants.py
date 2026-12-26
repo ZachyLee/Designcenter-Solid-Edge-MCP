@@ -249,6 +249,23 @@ def _is_same(differences: dict[str, Any]) -> bool:
     return not any(differences.values())
 
 
+def _used_by(twin: str) -> dict[str, list[str]]:
+    """Per configuration of a SolidWorks part, the assemblies beside it that place it so.
+
+    An assembly brings the part in with the configuration it uses, not the one the part
+    file was last saved with (sample: 1041-1042 against 1041-1041, 27 Dec 2026).
+    """
+    folder, part = os.path.dirname(twin), os.path.splitext(os.path.basename(twin))[0].lower()
+    used: dict[str, list[str]] = {}
+    beside = sorted(each for each in os.listdir(folder) if each.lower().endswith(".sldasm"))
+    for name in beside[:_MOST_NAMED]:
+        found = _solidworks(os.path.join(folder, os.path.splitext(name)[0] + ".asm"))
+        placed = found.parts.get(found.last_saved, []) if found else []
+        for configuration in {p.configuration for p in placed if p.file.lower() == part}:
+            used.setdefault(configuration, []).append(name)
+    return used
+
+
 def _describe(path: str) -> dict[str, Any]:
     """The configurations of the SolidWorks file beside ``path``, for the list of variants."""
     twin = solidworks_file.beside(path)
@@ -263,9 +280,14 @@ def _describe(path: str) -> dict[str, Any]:
             }
         }
     listed: list[dict[str, Any]] = []
+    used = {} if found.parts else _used_by(twin)
+    unsure = bool(set(used) - {found.last_saved})
     for name in found.names:
         entry: dict[str, Any] = {"name": name}
-        if name == found.last_saved:
+        if unsure:
+            entry.update({"last_saved": True} if name == found.last_saved else {})
+            entry.update({"used_by": used[name]} if name in used else {})
+        elif name == found.last_saved:
             entry["opened"] = True
         elif found.parts:
             differences = _differences(found, name)
@@ -279,6 +301,11 @@ def _describe(path: str) -> dict[str, Any]:
             entry["not_rebuilt"] = True
         listed.append(entry)
     note = "Solid Edge opened one configuration, the one last saved in SolidWorks."
+    if unsure:
+        note = (
+            "Solid Edge has one configuration of this part: the used_by one when the part came in "
+            "with that assembly, the last_saved one when the part file was opened by itself."
+        )
     if len(found.names) > 1:
         note += " The others are not in the Solid Edge file."
         if found.parts:
