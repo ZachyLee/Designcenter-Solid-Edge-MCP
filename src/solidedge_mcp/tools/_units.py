@@ -116,7 +116,15 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
     "draw_sheet_geometry": _names(*_XY3, "center_x", "center_y", "radius"),
     "edit_feature_extent": _names("distance", "thickness", "offset", "crown_radius_or_offset"),
     "face_operation": _names(
-        "distance", "radius", "axis_x1", "axis_y1", "axis_z1", "axis_x2", "axis_y2", "axis_z2"
+        "distance",
+        "radius",
+        "thickness",
+        "axis_x1",
+        "axis_y1",
+        "axis_z1",
+        "axis_x2",
+        "axis_y2",
+        "axis_z2",
     ),
     "manage_annotation_data": _names("x", "y"),
     "manage_component": _names("spacing"),
@@ -154,6 +162,7 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
 #: few handled by :data:`SPECIAL_INPUTS`. Listed so that the test can demand
 #: every such parameter of every tool be classified here or above.
 OTHER_PARAMS: dict[str, frozenset[str]] = {
+    "add_body": _names("scale"),  # a factor
     "add_assembly_component": _names("angle_x", "angle_y", "angle_z", "matrix", "segment_indices"),
     "add_assembly_constraint": _names("angle"),
     "add_assembly_relation": _names("angle", "ratio1", "ratio2"),
@@ -179,12 +188,12 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "create_revolved_cutout": _names("angle"),
     "create_revolved_surface": _names("angle"),
     "create_surface_mark": _names("face_indices"),
-    "delete_topology": _names("face_indices"),
+    "delete_topology": _names("face_indices", "face_ids"),
     "draft_config": _names("value"),  # raw DraftGlobalConstants value
     "draw": _names("start_angle", "end_angle", "angle"),
     "draw_profile": _names("start", "segments"),  # the backend reads them as mm
     "edit_feature_extent": _names("body_indices", "draft_angle", "crown_takeoff_angle"),
-    "face_operation": _names("angle", "direction_x", "direction_y", "direction_z"),
+    "face_operation": _names("angle", "direction_x", "direction_y", "direction_z", "face_ids"),
     "manage_drawing_view": _names("scale"),
     "manage_material": _names("density"),  # kg/m3
     "manage_relation": _names("angle"),

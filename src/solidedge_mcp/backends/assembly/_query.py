@@ -247,7 +247,17 @@ class QueryMixin:
 
                 components.append(comp)
 
-            return {"components": components, "count": len(components)}
+            files = dict.fromkeys(str(c["file_path"]).replace("/", "\\") for c in components)
+            inside = [f.rsplit("\\", 1)[-1] for f in files if f.lower().endswith(".asm")]
+            # First, because a client can cut a long reply: a part one level down was then
+            # reported as "not in the assembly" (26 Dec 2026).
+            note = {
+                "note": (
+                    f"Top level only. {', '.join(inside[:12])} hold parts of their own: "
+                    "property tree lists them. Look there before you say that a part is not here."
+                )
+            }
+            return {**(note if inside else {}), "components": components, "count": len(components)}
         except Exception as e:
             return error_result(e)
 

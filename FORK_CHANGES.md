@@ -6,6 +6,46 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-26
 
+### Change the shape of an imported part: `delete_topology`, `face_operation`, `add_body`
+
+New: `delete_topology` type `region` (the whole boss, rib, pocket or hole that one face belongs to) and a
+working type `faces`; `face_operation` types `replace` and `hollow`; `add_body` methods `unite`,
+`subtract`, `intersect` and `scale`. The tool count stays the same. Facts behind it, on Solid Edge 2026
+with parts from STEP and SolidWorks:
+
+- A set of faces can be built: `Body.CreateCollection(1)`, then `Add`. The old texts said it could not.
+  `Thinwalls.Add` with an array of two open faces opens only the first and says nothing.
+- Every edit is an ordered feature, also on a synchronous body. In synchronous mode `DeleteFaces.Add`
+  raises E_NOINTERFACE after it has done the edit, and the body box stays the old one. Deleting the
+  feature is the undo, also after a save.
+- A feature that cannot be built is still added, without an error. It is judged by its status and by the
+  body, and deleted when it failed.
+- `region` finds a shape that stands on one flat face or goes into it. A shape that runs out to a side
+  is refused: its faces go in `face_ids`.
+- `ScaleBodyFeatures.Add` needs `None` for its optional key point; it scales about the origin. A face
+  below an ordered scale feature moves by the distance times the scale, so `face_operation` makes the
+  part synchronous first.
+- `Models.AddBodyFeature` replaces the active body: `add_body` `feature` took the user's part away. An
+  empty body is now added first, with a name that is still free. A damaged file is an error and changes
+  nothing. The new feature gets its own name, because Solid Edge can name it as the first body's.
+- A body that was united with another one leaves a `Model` whose body cannot be read. The volume, box
+  and face count of the replies, and `query_body` `check`, now pass over it. `delete_last` refuses on a
+  part built from several bodies: the newest feature cannot be told there.
+- After `subtract` the tool body stays in the part, and an export contains it.
+
+`query_component` `list` now starts with a note when it leaves out the parts inside assemblies: in a
+chat a base plate one level down was "not in the assembly", and another part was changed.
+
+Left out: `Threads.Add` and `Blends.Add` refuse on an imported body. `SplitFaces` and
+`DeleteFaces.AddNoHeal` add nothing or refuse. `create_shell` and `delete_faces_no_heal`, which no tool
+used, are gone.
+
+Files: `backends/shape_edits.py` (new), `backends/comutil.py`, `backends/sync_edits.py`,
+`backends/volume_report.py`, `backends/body_check.py`, `backends/features/_base.py`,
+`backends/features/_misc.py`, `backends/assembly/_query.py`, `tools/features/_misc.py`,
+`tools/features/_rounds_chamfers.py`, `tools/_units.py`. Tests: `tests/unit/test_shape_edits.py`,
+`tests/unit/test_assembly_query.py`.
+
 ### `sheet_metal_misc`: an imported part as sheet metal
 
 `convert` only pressed a menu command and answered success. It now converts, and eight actions are

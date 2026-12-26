@@ -1062,6 +1062,21 @@ class TestTransformUnits:
         assert comp["position"] == [0.1, 0.2, 0.3]
         assert comp["rotation_degrees"] == pytest.approx([0.0, 0.0, 90.0])
 
+    def test_list_components_says_first_what_it_leaves_out(self, asm_mgr):
+        """A part one level down was reported as not in the assembly."""
+        am, doc = asm_mgr
+        parts = [self._occ(self.QUARTER_TURN) for _ in range(3)]
+        for part, name in zip(parts, ("a.par", "Slide.asm", "Slide.asm"), strict=True):
+            part.OccurrenceFileName = f"C:\\x\\{name}"
+        doc.Occurrences.Count = 3
+        doc.Occurrences.Item.side_effect = lambda index: parts[index - 1]
+        reply = am.list_components()
+        assert next(iter(reply)) == "note"
+        assert "Top level only. Slide.asm hold parts" in reply["note"]
+
+        doc.Occurrences.Count = 1
+        assert "note" not in am.list_components()
+
     def test_component_info_reports_degrees(self, asm_mgr):
         am, doc = asm_mgr
         occurrences = MagicMock()
