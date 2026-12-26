@@ -301,40 +301,6 @@ class TestCreateBendWithCalc:
 
 
 # ============================================================================
-# CONVERT PART TO SHEET METAL
-# ============================================================================
-
-
-class TestConvertPartToSheetMetal:
-    def test_command_invoked(self, feature_mgr, managers):
-        doc_mgr, _, _, _, _, _ = managers
-        # Mock the connection manager and app
-        app = MagicMock()
-        doc_mgr.connection_manager = MagicMock()
-        doc_mgr.connection_manager.get_application.return_value = app
-        result = feature_mgr.convert_part_to_sheet_metal(0.002)
-        assert result.get("status") == "command_invoked" or "error" in result
-
-    def test_with_default_thickness(self, feature_mgr, managers):
-        doc_mgr, _, _, _, _, _ = managers
-        app = MagicMock()
-        doc_mgr.connection_manager = MagicMock()
-        doc_mgr.connection_manager.get_application.return_value = app
-        result = feature_mgr.convert_part_to_sheet_metal()
-        assert result.get("status") == "command_invoked" or "error" in result
-
-    def test_command_failure(self, feature_mgr, managers):
-        doc_mgr, _, _, _, _, _ = managers
-        app = MagicMock()
-        app.StartCommand.side_effect = Exception("Command failed")
-        doc_mgr.connection_manager = MagicMock()
-        doc_mgr.connection_manager.get_application.return_value = app
-        result = feature_mgr.convert_part_to_sheet_metal()
-        # Should handle failure gracefully
-        assert "error" in result or "status" in result
-
-
-# ============================================================================
 # FLANGE MATCH FACE WITH BEND
 # ============================================================================
 

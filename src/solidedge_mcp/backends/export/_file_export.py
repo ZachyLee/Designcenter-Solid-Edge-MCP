@@ -6,6 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import sheet_parts
 from ..logging import get_logger
 from ..validation import guard_overwrite
 from ..volume_report import active_body_box, assembly_box
@@ -268,8 +269,8 @@ class FileExportMixin:
         """
         Export sheet metal flat pattern to DXF format.
 
-        Only works on sheet metal documents. Exports the flat pattern
-        geometry to DXF for use in CNC/laser cutting.
+        Only works on sheet metal documents. The flat pattern is made, or brought
+        up to date, first.
 
         Args:
             file_path: Output DXF file path
@@ -283,34 +284,16 @@ class FileExportMixin:
             if not file_path.lower().endswith(".dxf"):
                 file_path += ".dxf"
 
-            # Access FlatPatternModels collection (sheet metal only)
-            try:
-                flat_models = doc.FlatPatternModels
-            except Exception:
-                flat_models = None
-            if flat_models is None:
-                return {
-                    "error": "Active document is not a "
-                    "sheet metal document. "
-                    "FlatPatternModels not available."
-                }
-
-            # SaveAsFlatDXFEx(FileName, Face, Edge, Vertex, UseFlatPatternModel)
-            # is on Models, not on FlatPatternModels; calling it on the latter
-            # always raised. FlatPatternModels is still the right thing to look
-            # for: a document without one is not sheet metal.
-            del flat_models
             err = guard_overwrite(file_path, overwrite)
             if err:
                 return err
-
-            doc.Models.SaveAsFlatDXFEx(file_path, None, None, None, True)
 
             return {
                 "status": "exported",
                 "format": "Flat DXF",
                 "path": file_path,
-                "size_bytes": os.path.getsize(file_path) if os.path.exists(file_path) else 0,
+                **sheet_parts.save_flat_dxf(doc, file_path),
+                "size_bytes": os.path.getsize(file_path),
             }
         except Exception as e:
             return error_result(e)

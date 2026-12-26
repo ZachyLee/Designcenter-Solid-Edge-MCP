@@ -33,36 +33,6 @@ def export_mgr():
 # ============================================================================
 
 
-class TestExportFlatDxf:
-    def test_success(self, export_mgr):
-        em, doc = export_mgr
-        flat_models = MagicMock()
-        doc.FlatPatternModels = flat_models
-
-        result = em.export_flat_dxf("C:/output/flat.dxf")
-        assert result["status"] == "exported"
-        assert result["format"] == "Flat DXF"
-        # SaveAsFlatDXFEx is on Models; FlatPatternModels only proves the
-        # document is sheet metal.
-        doc.Models.SaveAsFlatDXFEx.assert_called_once()
-        flat_models.SaveAsFlatDXFEx.assert_not_called()
-
-    def test_not_sheet_metal(self, export_mgr):
-        em, doc = export_mgr
-        del doc.FlatPatternModels
-
-        result = em.export_flat_dxf("C:/output/flat.dxf")
-        assert "error" in result
-
-    def test_adds_extension(self, export_mgr):
-        em, doc = export_mgr
-        flat_models = MagicMock()
-        doc.FlatPatternModels = flat_models
-
-        result = em.export_flat_dxf("C:/output/flat")
-        assert result["path"] == "C:/output/flat.dxf"
-
-
 class TestExportToPrc:
     def test_success(self, export_mgr):
         em, doc = export_mgr

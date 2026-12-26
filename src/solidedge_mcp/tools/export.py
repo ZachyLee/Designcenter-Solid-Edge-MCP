@@ -49,7 +49,8 @@ def export_file(
     Writing over an existing file is refused unless overwrite=true: Solid Edge
     answers one with a modal prompt that blocks every later call.
     plmxml: also ini_file_path. image: screenshot at width x height pixels.
-    flat_dxf needs a sheet metal part; pdf/dxf work best on drafts.
+    flat_dxf: the flat pattern of a sheet metal part, made or refreshed first (a solid
+    part: sheet_metal_misc, action convert, before it). pdf/dxf work best on drafts.
     stl_parts (assembly): file_path is a folder; one mm STL per part file plus
     parts.json (every placed part: key = 0-based index path "2/0", file, stl,
     4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only

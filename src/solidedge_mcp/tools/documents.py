@@ -171,8 +171,9 @@ def import_file(
     SolidWorks parts and assemblies, DXF, DWG.
     open_as: auto takes a SolidWorks or STEP assembly as an assembly, DXF/DWG
     as a drawing and the rest as a part. Set assembly for an assembly in
-    another format: as a part its parts are merged into one. Set sheet_metal
-    for a part to go on with in sheet metal; it does not add bends by itself.
+    another format: as a part its parts are merged into one. To turn a part
+    into sheet metal, open it as a part, save it, then sheet_metal_misc, action
+    convert; opened with sheet_metal it cannot be converted.
     The reply says what came in: document type, solid or not, faces, size_mm,
     volume_mm3. STL (and some JT) is a mesh: no holes or edges to edit.
     Keep it with save_document and a file_path (.par, .psm, .asm, .dft); an

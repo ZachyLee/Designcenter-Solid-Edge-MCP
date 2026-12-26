@@ -1,7 +1,7 @@
 """Sheet metal and part feature operations (flanges, tabs, bends, dimples, etc.)."""
 
-import contextlib
 import math
+from collections.abc import Callable
 from typing import Any
 
 import pythoncom
@@ -9,6 +9,7 @@ from win32com.client import VARIANT
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import sheet_parts
 from ..comutil import com_get
 from ..constants import (
     BendCalculationMethodConstants,
@@ -2005,49 +2006,68 @@ class SheetMetalMixin:
         except Exception as e:
             return error_result(e)
 
-    def convert_part_to_sheet_metal(
-        self,
-        thickness: float = 0.001,
-    ) -> dict[str, Any]:
-        """
-        Convert a part document to sheet metal.
-
-        Attempts to convert the current part document to a sheet metal
-        document by saving it as a .psm file and reopening, or by using
-        the Solid Edge command API.
-
-        Args:
-            thickness: Sheet metal thickness in meters
-
-        Returns:
-            Dict with status and conversion info
-        """
+    def _on_sheet(self, work: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+        """Run one step of ``sheet_parts`` on the active document."""
         try:
-            # Try using the StartCommand API to invoke the Convert to Sheet Metal command
-            # This is a UI-level command approach
-            app = self.doc_manager.connection_manager.get_application()
-
-            with contextlib.suppress(Exception):
-                # Try SE command for converting to sheet metal
-                # Command ID for "Convert to Sheet Metal" may vary
-                app.StartCommand(45000)  # seSheetMetalSelectCommand = 45000
-
-                return {
-                    "status": "command_invoked",
-                    "type": "convert_part_to_sheet_metal",
-                    "thickness": thickness,
-                    "note": "Convert to Sheet Metal command invoked. "
-                    "User interaction may be required to complete the conversion.",
-                }
-
-            # Alternative: Save as .psm and reopen
-            return {
-                "error": "Convert to sheet metal command not available. "
-                "To create a sheet metal part, use create_sheet_metal_document() instead, "
-                "or save the part as .psm format.",
-            }
+            return work(self.doc_manager.get_active_document())
         except Exception as e:
             return error_result(e)
+
+    def convert_part_to_sheet_metal(self, neutral_factor: float = 0.33) -> dict[str, Any]:
+        """Turn the solid part into sheet metal; the bends come from its shape."""
+        return self._on_sheet(lambda doc: sheet_parts.convert(doc, neutral_factor))
+
+    def undo_convert_to_sheet_metal(self) -> dict[str, Any]:
+        """Put the part back as it was before ``convert_part_to_sheet_metal``."""
+
+        def open_file(path: str) -> Any:
+            opened = self.doc_manager.open_document(path)
+            if "error" in opened:
+                raise RuntimeError(f"{path} did not open again: {opened['error']}")
+            return self.doc_manager.get_active_document()
+
+        return self._on_sheet(lambda doc: sheet_parts.undo_convert(doc, open_file))
+
+    def make_flat_pattern(self) -> dict[str, Any]:
+        """Make or refresh the flat pattern, show it and report its size."""
+        return self._on_sheet(sheet_parts.flat_pattern)
+
+    def show_folded(self) -> dict[str, Any]:
+        """Show the folded part again after a flat pattern."""
+        return self._on_sheet(sheet_parts.show_folded)
+
+    def resize_bend(self, new_radius: float, indices: list[int] | None = None) -> dict[str, Any]:
+        """Give bends another inside radius (metres)."""
+        return self._on_sheet(lambda doc: sheet_parts.resize_bends(doc, new_radius, indices))
+
+    def unbend(self, indices: list[int] | None = None) -> dict[str, Any]:
+        """Unfold one bend in the part itself."""
+        return self._on_sheet(lambda doc: sheet_parts.unbend(doc, indices))
+
+    def rebend(self) -> dict[str, Any]:
+        """Fold the bend again that ``unbend`` unfolded."""
+        return self._on_sheet(sheet_parts.rebend)
+
+    def break_corner(
+        self, corner_shape: str, corner_size: float, indices: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Round or chamfer free outside corners of the sheet (metres)."""
+        return self._on_sheet(
+            lambda doc: sheet_parts.break_corners(doc, corner_shape, corner_size, indices)
+        )
+
+    def add_tab(self) -> dict[str, Any]:
+        """Add a tab from the active closed sketch."""
+
+        def work(doc: Any) -> dict[str, Any]:
+            profile = self.sketch_manager.get_active_sketch()
+            if not profile:
+                raise ValueError("Draw a closed sketch that overlaps the sheet first.")
+            reply = sheet_parts.add_tab(doc, profile)
+            self.sketch_manager.clear_accumulated_profiles()
+            return reply
+
+        return self._on_sheet(work)
 
     @verifies_geometry
     def create_dimple_ex(

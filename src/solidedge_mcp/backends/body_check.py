@@ -334,7 +334,7 @@ def take_back(doc: Any, before: _State, copy: str) -> None:
         )
 
 
-def _copy(doc: Any) -> str:
+def copy_beside(doc: Any, when: str = "before repair") -> str:
     """Save the part beside itself, so that whoever deletes its folder deletes the copy too."""
     sheet = com_get(doc, "Type") == DocumentTypeConstants.igSheetMetalDocument
     folder, name = os.path.split(str(com_get(doc, "FullName", "") or ""))
@@ -342,13 +342,13 @@ def _copy(doc: Any) -> str:
         # shortcut: a copy in the temp folder is never deleted here.
         folder = os.path.join(tempfile.gettempdir(), "solidedge-mcp-before-repair")
         os.makedirs(folder, exist_ok=True)
-    stem = f"{os.path.splitext(name)[0]} before repair {uuid.uuid4().hex[:8]}"
+    stem = f"{os.path.splitext(name)[0]} {when} {uuid.uuid4().hex[:8]}"
     path = os.path.join(folder, f"{stem}{'.psm' if sheet else '.par'}")
     doc.SaveCopyAs(path)
     return path
 
 
-def _drop(copy: str) -> None:
+def drop(copy: str) -> None:
     """The part is as it was, so its copy has no use."""
     with contextlib.suppress(OSError):
         os.remove(copy)
@@ -398,20 +398,20 @@ def repair(doc: Any) -> tuple[dict[str, Any], tuple[_State, str] | None]:
             "faults_left": 0,
             "note": "Solid Edge finds no faults in this part, so there was nothing to repair.",
         }, None
-    copy = _copy(doc)
+    copy = copy_beside(doc)
     faces = [face_places.read_all(model.Body) for model in _models(doc)]
     try:
         run(doc)
         after = _state(doc)
     except Exception:
         take_back(doc, before, copy)  # its own error matters more: the part is changed then
-        _drop(copy)
+        drop(copy)
         raise
     left, solid = _count(after), _solid(after)
     if left >= faults or not solid:
         if not _same(after, before):
             take_back(doc, before, copy)
-        _drop(copy)
+        drop(copy)
         found = f"{left} faults are left" if solid else "it was no longer a solid"
         raise RuntimeError(
             f"Solid Edge could not repair this part: {found} (it had {faults} faults). The "
