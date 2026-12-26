@@ -275,7 +275,8 @@ def manage_drawing_view(
     break: shorten a long view with two break lines, vertical ones (width) or
     horizontal ones (height), leaving out break_from to break_to on the sheet
     (default the middle half); dimensions keep the true length. unbreak: undo.
-    update_all: force_update (ignores view_index). delete removes the view.
+    update_all: force_update (ignores view_index); replies with the rows of the
+    parts lists and hole tables as they are now. delete removes the view.
     """
     match action:
         case "get_model_link":

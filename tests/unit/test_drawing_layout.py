@@ -848,6 +848,12 @@ class TestHoleTable:
         others = [t for t in layout.occupied(doc, doc.active) if t[0] != "hole table"]
         assert not layout.covered_by(box, others) and layout.inside_frame(box, doc.active)
 
+    def test_an_update_says_what_the_table_holds_now(self, hole_edges):
+        em, doc, _ = self._doc("Top")
+        rows = em.create_hole_table(0)["rows"]
+        doc.UpdateAll = lambda force: None  # type: ignore[attr-defined]
+        assert em.update_all_views()["tables"] == [{"rows": rows}] and rows
+
     def test_on_a_new_sheet_the_origin_mark_stays_with_the_view(self, hole_edges, monkeypatch):
         em, doc, _ = self._doc("Top")
         real = layout.free_spot

@@ -698,6 +698,7 @@ symbols
 symmetric
 synchronous
 system_name
+tables
 tag
 target_index
 target_type

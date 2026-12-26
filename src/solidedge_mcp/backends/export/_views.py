@@ -20,6 +20,7 @@ from ._drawing import (
     orientation_name,
     unalign,
 )
+from ._tables import _items, _table_rows
 
 _logger = get_logger(__name__)
 
@@ -1236,7 +1237,7 @@ class ViewsMixin:
             force_update: If True, forces update even if views appear current
 
         Returns:
-            Dict with status
+            Dict with status, and the rows of every parts list and hole table
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -1245,6 +1246,12 @@ class ViewsMixin:
                 return err
 
             doc.UpdateAll(force_update)
-            return {"status": "updated_all", "force_update": force_update}
+            # What the tables say now, so nobody has to open the PDF to know it.
+            tables = []
+            for kind in ("PartsLists", "HoleTables2"):
+                with contextlib.suppress(Exception):  # the views are updated all the same
+                    for table in _items(getattr(doc, kind)):
+                        tables.append({"rows": _table_rows(table)})
+            return {"status": "updated_all", "force_update": force_update, "tables": tables}
         except Exception as e:
             return error_result(e)
