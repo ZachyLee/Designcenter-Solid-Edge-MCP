@@ -1,5 +1,7 @@
 """Primitive solid feature operations (box, cylinder, sphere)."""
 
+import contextlib
+from collections.abc import Iterator
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
@@ -18,6 +20,26 @@ _logger = get_logger(__name__)
 @verify_geometry_on_creators
 class PrimitiveMixin:
     """Mixin providing primitive solid creation methods."""
+
+    @contextlib.contextmanager
+    def _plane_at(self, doc: Any, plane_index: int, height: float) -> Iterator[Any]:
+        """A base plane, or for the time of one cut a plane at ``height`` along its normal.
+
+        The primitive cuts start on the plane they get, whatever their z is: asked for
+        Z 2 to 5 mm, Solid Edge 2026 cut Z 0 to 3 mm (27 Dec 2026).
+        """
+        plane = self._get_ref_plane(doc, plane_index)
+        if height == 0:
+            yield plane
+            return
+        side = DirectionConstants.igRight if height > 0 else DirectionConstants.igLeft
+        moved = doc.RefPlanes.AddParallelByDistance(plane, abs(height), side)
+        try:
+            yield moved
+        finally:
+            # A plane that stays behind does no harm, and the cut is made: do not call it an error.
+            with contextlib.suppress(Exception):
+                moved.Delete()
 
     def create_box_by_center(
         self,
@@ -343,8 +365,9 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-            depth = abs(z2 - z1) if abs(z2 - z1) > 0 else abs(y2 - y1)
+            depth = abs(z2 - z1)
+            if depth == 0:
+                return {"error": "z1 and z2 are the same, so the cut has no depth."}
 
             # BoxFeatures belongs to Model, not to the Models collection, so
             # the probe that used to come first here could never succeed.
@@ -353,22 +376,23 @@ class PrimitiveMixin:
             if box_features is None:
                 return {"error": "BoxFeatures collection not accessible"}
 
-            box_features.AddCutoutByTwoPoints(
-                x1,
-                y1,
-                z1,
-                x2,
-                y2,
-                z2,
-                0,  # dAngle
-                depth,  # dDepth
-                top_plane,  # pPlane
-                ThicknessSideConstants.igInside,  # ProfileSide
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, min(z1, z2)) as plane:
+                box_features.AddCutoutByTwoPoints(
+                    x1,
+                    y1,
+                    0.0,  # Z1, Z2: the plane is at the start of the cut
+                    x2,
+                    y2,
+                    0.0,
+                    0,  # dAngle
+                    depth,  # dDepth
+                    plane,  # pPlane
+                    ThicknessSideConstants.igInside,  # ProfileSide
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -553,9 +577,10 @@ class PrimitiveMixin:
         ProfileSide, ExtentSide, vbKeyPointExtent, pKeyPointObj, pKeyPointFlags).
 
         Args:
-            center_x, center_y, center_z: Center coordinates (meters)
+            center_x, center_y: Center in the plane's own x and y (meters)
+            center_z: Where the cut starts, along the plane's normal (meters)
             radius: Cylinder radius (meters)
-            height: Cylinder/cut depth (meters)
+            height: Cylinder/cut depth (meters), from center_z along the normal
             plane_index: Reference plane (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
 
         Returns:
@@ -571,27 +596,26 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-
             # CylinderFeatures belongs to Model, not to the Models collection.
             cyl_features = com_get(models.Item(1), "CylinderFeatures")
 
             if cyl_features is None:
                 return {"error": "CylinderFeatures collection not accessible"}
 
-            cyl_features.AddCutoutByCenterAndRadius(
-                center_x,
-                center_y,
-                center_z,
-                radius,
-                height,  # dDepth
-                top_plane,  # pPlane
-                DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, center_z) as plane:
+                cyl_features.AddCutoutByCenterAndRadius(
+                    center_x,
+                    center_y,
+                    0.0,  # z: the plane is at the start of the cut
+                    radius,
+                    height,  # dDepth
+                    plane,  # pPlane
+                    DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -633,27 +657,26 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-
             # SphereFeatures belongs to Model, not to the Models collection.
             sph_features = com_get(models.Item(1), "SphereFeatures")
 
             if sph_features is None:
                 return {"error": "SphereFeatures collection not accessible"}
 
-            sph_features.AddCutoutByCenterAndRadius(
-                center_x,
-                center_y,
-                center_z,
-                radius,
-                top_plane,  # pPlane
-                DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                False,  # vbCreateLiveSection
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, center_z) as plane:
+                sph_features.AddCutoutByCenterAndRadius(
+                    center_x,
+                    center_y,
+                    0.0,  # z: the plane goes through the center
+                    radius,
+                    plane,  # pPlane
+                    DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    False,  # vbCreateLiveSection
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",

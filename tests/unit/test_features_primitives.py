@@ -86,10 +86,10 @@ class TestBoxCutout:
         box_features.AddCutoutByTwoPoints.assert_called_once_with(
             0,
             0,
-            0,
+            0.0,
             0.05,
             0.05,
-            0.05,
+            0.0,
             0,
             0.05,
             ref_planes.Item.return_value,
@@ -99,6 +99,22 @@ class TestBoxCutout:
             None,
             0,
         )
+
+    def test_the_cut_starts_at_the_lower_corner(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        planes = doc.RefPlanes
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_box_cutout_by_two_points(0.01, 0.02, 0.005, 0.03, 0.04, 0.002)
+        planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, 0.002, 2)
+        given = models.Item(1).BoxFeatures.AddCutoutByTwoPoints.call_args.args
+        assert given[:7] == (0.01, 0.02, 0.0, 0.03, 0.04, 0.0, 0)
+        assert given[7] == pytest.approx(0.003) and given[8:] == (moved, 4, 2, False, None, 0)
+        moved.Delete.assert_called_once_with()
+
+    def test_two_corners_at_one_height_are_refused(self, feature_mgr, managers):
+        _, _, _, models, _, _ = managers
+        assert "no depth" in feature_mgr.create_box_cutout_by_two_points(0, 0, 1, 1, 1, 1)["error"]
+        models.Item(1).BoxFeatures.AddCutoutByTwoPoints.assert_not_called()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
@@ -218,7 +234,33 @@ class TestCylinderCutout:
         assert result["type"] == "cylinder_cutout"
         assert result["radius"] == 0.01
         assert result["height"] == 0.05
-        cyl_features.AddCutoutByCenterAndRadius.assert_called_once()
+        # x, y, z, dRadius, dDepth, pPlane, ProfileSide igLeft, ExtentSide igRight, ...
+        cyl_features.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0, 0, 0.0, 0.01, 0.05, ref_planes.Item.return_value, 1, 2, False, None, 0
+        )
+        ref_planes.AddParallelByDistance.assert_not_called()
+
+    @pytest.mark.parametrize(("start", "side"), [(0.002, 2), (-0.004, 1)])
+    def test_the_cut_starts_at_its_height(self, feature_mgr, managers, start, side):
+        """Solid Edge starts on the plane whatever z is, so the plane is put at the start."""
+        _, _, doc, models, _, _ = managers
+        planes = doc.RefPlanes
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_cylinder_cutout(0.01, 0.02, start, 0.005, 0.003, plane_index=2)
+        planes.Item.assert_called_once_with(2)
+        planes.AddParallelByDistance.assert_called_once_with(
+            planes.Item.return_value, abs(start), side
+        )
+        cut = models.Item(1).CylinderFeatures.AddCutoutByCenterAndRadius
+        cut.assert_called_once_with(0.01, 0.02, 0.0, 0.005, 0.003, moved, 1, 2, False, None, 0)
+        moved.Delete.assert_called_once_with()
+
+    def test_the_plane_goes_when_the_cut_fails(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        cut = models.Item(1).CylinderFeatures.AddCutoutByCenterAndRadius
+        cut.side_effect = RuntimeError("refused")
+        assert "error" in feature_mgr.create_cylinder_cutout(0, 0, 0.002, 0.005, 0.003)
+        doc.RefPlanes.AddParallelByDistance.return_value.Delete.assert_called_once_with()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
@@ -245,7 +287,20 @@ class TestSphereCutout:
         assert result["status"] == "created"
         assert result["type"] == "sphere_cutout"
         assert result["radius"] == 0.02
-        sph_features.AddCutoutByCenterAndRadius.assert_called_once()
+        sph_features.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0, 0, 0.0, 0.02, ref_planes.Item.return_value, 1, 2, False, False, None, 0
+        )
+
+    def test_the_plane_goes_through_the_center(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        planes = doc.RefPlanes
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_sphere_cutout(0.01, 0.02, -0.003, 0.02)
+        planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, 0.003, 1)
+        models.Item(1).SphereFeatures.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0.01, 0.02, 0.0, 0.02, moved, 1, 2, False, False, None, 0
+        )
+        moved.Delete.assert_called_once_with()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers

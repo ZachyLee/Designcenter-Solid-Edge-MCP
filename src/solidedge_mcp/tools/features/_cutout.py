@@ -2,6 +2,7 @@
 
 from typing import Any, Literal
 
+from solidedge_mcp.backends import walls
 from solidedge_mcp.backends.validation import validate_numerics
 from solidedge_mcp.managers import feature_manager
 
@@ -23,6 +24,7 @@ def create_extruded_cutout(
     direction: Literal["Normal", "Reverse", "Symmetric"] = "Normal",
     from_plane_index: int = 0,
     to_plane_index: int = 0,
+    allow_thin_wall: bool = False,
 ) -> dict[str, Any]:
     """Create an extruded cutout (removes material) from the active sketch.
 
@@ -33,6 +35,10 @@ def create_extruded_cutout(
     2=Right/YZ, 3=Front/XZ).
     'by_keypoint' (unsupported: needs a KeyPoint or tangent face object this
     server cannot select); use 'finite', 'from_to' or 'through_all'.
+    finite and through_all: when a wall or floor under 1 mm would be left, nothing changes
+    and the reply is a question for the user (wall_left, what it is next to). A cut that
+    runs out at a side is made without a question. allow_thin_wall=true goes on: only when
+    the user said so, knowing how thin it gets.
     """
     err = validate_numerics(distance=distance)
     if err:
@@ -42,6 +48,20 @@ def create_extruded_cutout(
             "error": f"direction='Symmetric' is only available for method 'finite' or "
             f"'through_all', not {method!r}. Use 'Normal' or 'Reverse'."
         }
+    if (
+        not allow_thin_wall
+        and method in ("finite", "through_all", "multi_body", "through_all_multi_body")
+        and (
+            ask := feature_manager.before_cut(
+                walls.before_sketch_cut,
+                feature_manager.sketch_manager.get_active_sketch(),
+                "through_all" in method,
+                distance,
+                direction,
+            )
+        )
+    ):
+        return ask
     match method:
         case "finite":
             return feature_manager.create_extruded_cutout(distance=distance, direction=direction)

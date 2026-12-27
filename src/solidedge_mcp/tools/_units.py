@@ -206,12 +206,12 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     # without: 0-based component indexes
     "manage_variable": _names("value", "values", "without"),
     "print_control": _names("scale"),
-    "transform_component": _names("ignore"),  # 0-based component indexes
+    "transform_component": _names("ignore", "path"),  # 0-based component indexes
     "query_body": _names("direction_x", "direction_y", "direction_z"),
     "query_component": _names("path"),  # 0-based indexes down the assembly tree
     "query_edge": _names("param"),
     "query_face": _names("u", "v"),
-    "rotate_component": _names("angle", "ignore"),  # ignore: 0-based component indexes
+    "rotate_component": _names("angle", "ignore", "path"),  # 0-based component indexes
     "select_set": _names("path"),  # 0-based indexes down the assembly tree
     "set_appearance": _names("opacity", "reflectivity"),
     "set_camera": _names("up_x", "up_y", "up_z", "scale_or_angle"),

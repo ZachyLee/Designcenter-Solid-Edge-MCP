@@ -387,6 +387,18 @@ _FIT_NOT_CHECKED = (
 )
 
 
+#: A nested part: the check of one component does not see the parts of its own subassembly.
+_NESTED_FIT_NOT_CHECKED = (
+    "Not checked: whether the part now runs into others, also those of its own subassembly. "
+    "Check it before you reply (query_component, property interference, with no "
+    "component_index) and tell the user. Not needed when you put a part back where it was."
+)
+_NESTED_NOT_UNTIL_HIT = (
+    "Until a hit works for a component at the top level only, not with a path. Measure the gap "
+    "(measure, type gap) and move or turn the part by that much, or open the subassembly."
+)
+
+
 def transform_component(
     method: Literal["update_position", "set_origin", "put_origin", "move", "move_until_hit"],
     component_index: int = 0,
@@ -397,9 +409,13 @@ def transform_component(
     dy: float = 0,
     dz: float = 0,
     ignore: list[int] | None = None,
+    path: list[int] | None = None,
 ) -> dict[str, Any]:
     """Reposition a component (0-based index). Lengths in mm.
 
+    path instead of component_index: a part inside a subassembly, as query_component
+    'find' gives it, such as [2, 0]; x,y,z and dx,dy,dz stay those of the top assembly. The
+    part moves in every copy of that subassembly: also_moved names them, tell the user.
     update_position/set_origin/put_origin: absolute x,y,z.
     move: relative dx,dy,dz.
     move_until_hit: straight along dx,dy,dz until it touches another part, and
@@ -421,6 +437,18 @@ def transform_component(
     )
     if err:
         return err
+    if path and len(path) == 1:
+        component_index, path = path[0], None
+    if path:
+        if method == "move_until_hit":
+            return {"error": _NESTED_NOT_UNTIL_HIT}
+        relative = method == "move"
+        moved = assembly_manager.place_nested(
+            path=path, to=(dx, dy, dz) if relative else (x, y, z), relative=relative
+        )
+        if "error" not in moved:
+            moved["note"] = _NESTED_FIT_NOT_CHECKED
+        return moved
     match method:
         case "update_position":
             moved = assembly_manager.update_component_position(
@@ -537,6 +565,7 @@ def rotate_component(
     angle: float = 0,
     until_hit: bool = False,
     ignore: list[int] | None = None,
+    path: list[int] | None = None,
 ) -> dict[str, Any]:
     """Rotate a component (0-based index) about the axis from point 1 to point 2.
 
@@ -546,6 +575,8 @@ def rotate_component(
     until_hit: turns until it touches another part, and at most by angle. Like
     transform_component 'move_until_hit': the same replies, ignore works the same,
     and the parts it is linked to stay.
+    path instead of component_index: a part inside a subassembly, as in
+    transform_component: it turns in every copy of that subassembly (also_moved).
     """
     err = validate_numerics(
         angle=angle,
@@ -558,7 +589,11 @@ def rotate_component(
     )
     if err:
         return err
-    return assembly_manager.occurrence_rotate(
+    if path and len(path) == 1:
+        component_index, path = path[0], None
+    if path and until_hit:
+        return {"error": _NESTED_NOT_UNTIL_HIT}
+    turned = assembly_manager.occurrence_rotate(
         component_index=component_index,
         axis_x1=axis_x1,
         axis_y1=axis_y1,
@@ -569,7 +604,11 @@ def rotate_component(
         angle=angle,
         until_hit=until_hit,
         ignore=ignore,
+        path=path,
     )
+    if path and "error" not in turned:
+        turned["note"] = _NESTED_FIT_NOT_CHECKED
+    return turned
 
 
 # ================================================================

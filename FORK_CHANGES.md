@@ -6,6 +6,26 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### Where a cut starts, more cuts checked, and nested parts moved
+
+- `create_primitive_cutout`: a cylinder, box or ball is cut at the height it is asked for. Solid Edge starts these cuts
+  on the plane it gets, whatever their z is, so the server puts a plane there for the time of the cut. A cylinder with a
+  minus `height` goes down from `z1`. A box with `z1` equal to `z2` is refused; its depth was guessed before.
+- The wall check also looks at `create_extruded_cutout` (`finite`, `through_all` and their multi-body forms), a box and a
+  ball cut, and `face_operation`, type `move` (a flat face moved in, or a hole moved), and at the wall before the start of
+  a cut. `allow_thin_wall` goes on, as before. A sketch, box or ball that runs out at a side is no question: a slot or a
+  step is often meant to.
+- `transform_component` and `rotate_component` take `path`: a part inside a subassembly, at any depth, in the axes of the
+  top assembly. The place belongs to the file of that subassembly, so the part moves in every copy of it; `also_moved`
+  names them. undo_redo puts it back.
+
+Not covered: a revolved, swept, lofted, helical or normal cut, `through_next` and `from_to`, a sketch with an ellipse or a
+free curve, a face that is turned, faces that Solid Edge's live rules take along, and `delete_topology`. Until a hit works
+at the top level only.
+
+Files: `backends/cut_shapes.py` (new), `walls.py`, `arrange.py`, `constants.py`, `features/_primitives.py`,
+`assembly/_transforms.py`, `tools/assembly.py`, `tools/_units.py`, `tools/features/_primitives.py`, `_cutout.py`, `_misc.py`.
+
 ### The wall a cut would leave
 
 - `create_hole`, `create_primitive_cutout` (cylinder) and `face_operation`, type `resize_cylinder`, first work out the

@@ -23,7 +23,7 @@ import math
 import os
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 from . import placement_undo, sync_edits
@@ -288,6 +288,76 @@ def swap(doc: Any, paths: list[list[int]], new_file: str) -> dict[str, Any]:
     if inside:
         names = ", ".join(os.path.basename(each) for each in inside)
         reply["inside_subassemblies"] = f"Also changed in every other place of: {names}."
+    return reply
+
+
+# ---------------------------------------------------------------------------
+# Move a part inside a subassembly
+# ---------------------------------------------------------------------------
+
+
+def _within(matrix: list[float], holder: list[float]) -> list[float]:
+    """A place in the top assembly as a place in the subassembly that stands at ``holder``."""
+    # Rows are axes, so the turn back is the same table with rows and columns swapped.
+    rows = [holder[0:3], holder[4:7], holder[8:11]]
+
+    def back(v: list[float]) -> list[float]:
+        return [sum(v[k] * row[k] for k in range(3)) for row in rows]
+
+    turned_ = [value for at in (0, 4, 8) for value in (*back(matrix[at : at + 3]), 0.0)]
+    return [*turned_, *back([matrix[12 + k] - holder[12 + k] for k in range(3)]), 1.0]
+
+
+def place_nested(
+    doc: Any, path: list[int], place: Callable[[list[float]], list[float]]
+) -> dict[str, Any]:
+    """Put the part at ``path`` where ``place`` says; both matrices are the top assembly's.
+
+    The place belongs to the subassembly's own file, so the part moves in every other copy of
+    that subassembly too. The reply names them.
+    """
+    placement_undo.need_together(doc)
+    chain = _chain(doc, path)
+    part, holder = chain[-1], chain[-2]
+    # The part as the subassembly's own file holds it: its matrix is the one that is saved.
+    own = part.ThisAsOccurrence
+    was, want = _matrix(own), place(_matrix(part))
+    own.PutMatrix(_within(want, _matrix(holder)), True)
+    if math.dist(_matrix(_chain(doc, path)[-1]), want) > CONTACT:
+        own.PutMatrix(was, True)
+        raise RuntimeError(
+            "Solid Edge did not put the part there, so it was put back. A relation in the "
+            "subassembly may hold it: open the subassembly and look at its relations."
+        )
+    placement_undo.remember_places(doc, [(own, was)])
+
+    file = _file(holder, len(path) - 1)
+    reply: dict[str, Any] = {
+        "changed_components": [path[0]],
+        "path": path,
+        "name": str(part.Name),
+        "subassembly": file,
+    }
+    try:
+        others = [
+            [*each, path[-1]]
+            for each, other in _every(doc)
+            if _same_file(file, other) and list(each) != path[:-1]
+        ]
+    except ValueError:
+        reply["also_moved_note"] = (
+            f"{os.path.basename(file)} may be placed more than once; the assembly is too big to "
+            "find out. The part moved in every copy of it. Tell the user."
+        )
+        return reply
+    if others:
+        reply["changed_components"] = sorted({path[0], *(each[0] for each in others)})
+        reply["also_moved_count"] = len(others)
+        reply["also_moved"] = others[:_MOST_NAMED]
+        reply["also_moved_note"] = (
+            f"{os.path.basename(file)} is placed {len(others) + 1} times and is one file, so the "
+            "part moved in every copy, in the directions of that copy. Tell the user."
+        )
     return reply
 
 

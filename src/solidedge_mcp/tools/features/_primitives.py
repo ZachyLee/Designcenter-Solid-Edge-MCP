@@ -116,10 +116,12 @@ def create_primitive_cutout(
     """Create a primitive cutout (removes material; no sketch needed).
 
     All coordinates/dimensions in mm. box: (x1,y1,z1)-(x2,y2,z2) corners.
-    cylinder: center (x1,y1,z1), radius, height. sphere: center, radius.
-    plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
-    A cylinder that would leave a wall under 1 mm, or break into another face, is not
-    cut and the reply is a question for the user (wall_left, what it is next to).
+    cylinder: from z1 to z1 + height around (x1,y1), radius. sphere: center, radius.
+    plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ): x and y are the plane's
+    own, z goes along its normal.
+    A cut that would leave a wall under 1 mm, or a cylinder that would break into another
+    face, is not made and the reply is a question for the user (wall_left, what it is next
+    to). A box or ball that runs out at a side is cut without a question.
     allow_thin_wall=true goes on: only when the user said so, knowing how thin it gets.
     """
     err = validate_numerics(
@@ -136,14 +138,20 @@ def create_primitive_cutout(
         return err
     match shape:
         case "box":
+            corners = (x1, y1, z1, x2, y2, z2)
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(walls.before_box, plane_index, *corners)
+            ):
+                return ask
             return feature_manager.create_box_cutout_by_two_points(
                 x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, plane_index=plane_index
             )
         case "cylinder":
-            # Solid Edge starts this cut on the plane, whatever z1 is (27 Dec 2026).
+            if height < 0:
+                z1, height = z1 + height, -height
             if not allow_thin_wall and (
                 ask := feature_manager.before_cut(
-                    walls.before_hole, plane_index, x1, y1, radius, "Normal", height
+                    walls.before_hole, plane_index, x1, y1, radius, "Normal", height, z1
                 )
             ):
                 return ask
@@ -156,6 +164,12 @@ def create_primitive_cutout(
                 plane_index=plane_index,
             )
         case "sphere":
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(
+                    walls.before_ball, plane_index, x1, y1, z1, radius
+                )
+            ):
+                return ask
             return feature_manager.create_sphere_cutout(
                 center_x=x1, center_y=y1, center_z=z1, radius=radius, plane_index=plane_index
             )

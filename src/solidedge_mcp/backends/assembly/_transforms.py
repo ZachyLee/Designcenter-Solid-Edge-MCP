@@ -105,6 +105,26 @@ class TransformsMixin:
             _logger.error(f"Failed to move component: {e}")
             return error_result(e)
 
+    def place_nested(
+        self, path: list[int], to: tuple[float, float, float], relative: bool
+    ) -> dict[str, Any]:
+        """Move a part inside a subassembly by ``to``, or put its origin there (meters)."""
+
+        def place(matrix: list[float]) -> list[float]:
+            start = matrix[12:15] if relative else (0.0, 0.0, 0.0)
+            return [*matrix[:12], *(a + b for a, b in zip(start, to, strict=True)), matrix[15]]
+
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_assembly(doc)
+            if err:
+                return err
+            moved = arrange.place_nested(doc, path, place)
+            return {**moved, "status": "moved", "delta" if relative else "origin": list(to)}
+        except Exception as e:
+            _logger.error(f"Failed to move a part inside a subassembly: {e}")
+            return error_result(e)
+
     def move_until_hit(
         self, component_index: int, dx: float, dy: float, dz: float, ignore: list[int] | None = None
     ) -> dict[str, Any]:
@@ -131,22 +151,35 @@ class TransformsMixin:
         angle: float,
         until_hit: bool = False,
         ignore: list[int] | None = None,
+        path: list[int] | None = None,
     ) -> dict[str, Any]:
         """Turn a component about the axis from point 1 to point 2 (meters), angle in degrees.
 
         until_hit: only until it touches another part. ignore: the components to pass by.
+        path: a part inside a subassembly, instead of component_index.
         """
         try:
             doc = self.doc_manager.get_active_document()
-            _, occurrence, err = self._validate_occurrence_index(doc, component_index)
-            if err:
-                return err
+            if not path:
+                _, occurrence, err = self._validate_occurrence_index(doc, component_index)
+                if err:
+                    return err
             start, end = (axis_x1, axis_y1, axis_z1), (axis_x2, axis_y2, axis_z2)
             length = math.dist(start, end)
             if length == 0:
                 return {"error": "The two points of the axis are the same: they give no axis."}
             axis = tuple((b - a) / length for a, b in zip(start, end, strict=True))
             assert len(axis) == 3
+            if path:
+                turned = arrange.place_nested(
+                    doc, path, lambda was: gaps.turned(was, start, axis, math.radians(angle))
+                )
+                return {
+                    **turned,
+                    "status": "rotated",
+                    "axis": [list(start), list(end)],
+                    "angle_degrees": angle,
+                }
             if until_hit:
                 return gaps.turn_until_hit(
                     doc, component_index, start, axis, math.radians(angle), ignore
