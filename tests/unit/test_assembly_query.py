@@ -574,6 +574,7 @@ class TestCheckInterference:
 
         result = am.check_interference()
 
+        assert "overlaps only" in result.pop("note")
         assert result == {
             "status": "no_interference",
             "analysis": "no interference",

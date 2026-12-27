@@ -6,6 +6,20 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### The fit after a change
+
+- `measure`, type `gap`, with `path_a` and `face_id_a` of a flat face and no `path_b`: the room straight in front of
+  that face, and the first part there. The closest gap of two parts cannot give it: a bracket that stands on a plate
+  has gap 0 to it, while its foot has 6.35 mm to a pad of the same plate.
+- `query_component`, property `interference`, says that it finds overlaps only, and names that measurement.
+- `transform_component` says after a move that the fit is not checked yet, and how to check it.
+
+Why: in trial chats "no new clash" was told as "it still fits" with 1.35 mm left (3 of 3), and a slide moved into a
+cylinder was told as done (2 of 5). Limits: flat faces only; it looks along the face's own direction; a part that
+the face is already in is named in `overlaps`, not measured.
+
+Files: `backends/room.py` (new), `measuring.py`, `assembly/_query.py`, `tools/assembly.py`, `tools/query.py`.
+
 ### Angle, centre distance, watched limits, goal seek
 
 New types and an action on existing tools (the tool count stays 122):

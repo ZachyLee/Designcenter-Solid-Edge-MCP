@@ -47,7 +47,9 @@ def measure(
     assembly: path_a and path_b, 0-based indexes down the tree, [2] or [2, 0]
     for a part inside a subassembly; a whole subassembly works too. Add
     face_id_a/face_id_b (from query_body) to measure from one face of that
-    part. In a part: face_id_a and face_id_b, no paths. 0 means that they
+    part. path_a and face_id_a of a flat face without path_b: the room straight in
+    front of that face, and the first part there (say after you moved that face).
+    In a part: face_id_a and face_id_b, no paths. 0 means that they
     touch or overlap: query_component, property interference, tells which.
     Two faces also give angle_degrees (the smallest, 0 to 90); corner_degrees when
     they meet (the real corner, 0 to 180); plane_distance of two parallel flat faces;

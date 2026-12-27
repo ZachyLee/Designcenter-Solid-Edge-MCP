@@ -243,7 +243,13 @@ class TestTransformComponent:
         getattr(mock_mgr, method).return_value = {"status": "ok"}
         result = transform_component(method=disc)
         getattr(mock_mgr, method).assert_called_once()
+        # Each move but the one that stops at a hit says that the fit is not checked.
+        assert ("Not checked" in result.pop("note", "")) == (disc != "move_until_hit")
         assert result == {"status": "ok"}
+
+    def test_a_move_that_failed_says_nothing_of_the_fit(self, mock_mgr):
+        mock_mgr.occurrence_move.return_value = {"error": "no"}
+        assert transform_component(method="move") == {"error": "no"}
 
     def test_update_position_passes_xyz(self, mock_mgr):
         mock_mgr.update_component_position.return_value = {"status": "ok"}

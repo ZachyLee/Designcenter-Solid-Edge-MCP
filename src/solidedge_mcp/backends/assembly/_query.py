@@ -37,6 +37,12 @@ _logger = get_logger(__name__)
 #: left out. A 1,200-part assembly took more than two minutes to walk whole.
 TREE_SECONDS = 60.0
 
+#: Said with every clash check: "no new clash" was told as "it still fits" with 1.35 mm left.
+_OVERLAPS_ONLY = (
+    "This finds overlaps only, not how close parts are. Before you say that a part still fits "
+    "after you moved a flat face of it, measure the room left: measure, type gap, with path_a "
+    "and face_id_a of that face and no path_b. Tell the user the number."
+)
 #: check_interference checks every pair only up to this many placed parts. On
 #: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
 #: and answered nothing else, after several minutes.
@@ -1009,6 +1015,7 @@ class QueryMixin:
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
                 "count": int(count),
+                "note": _OVERLAPS_ONLY,
                 "clashes": clashes,
                 "component_checked": component_index,
             }
