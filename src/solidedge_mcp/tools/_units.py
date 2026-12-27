@@ -386,6 +386,7 @@ REPLY_KEYS: dict[str, str] = {
             "old_radius",
             "old_size",
             "outer_diameter",
+            "own_size",
             "overall_height",
             "overall_width",
             "pitch",

@@ -12,7 +12,7 @@ from typing import Any
 from solidedge_mcp.backends import arrange
 from solidedge_mcp.backends.errors import error_result
 
-from ..comutil import describe_document_type
+from ..comutil import body_size, describe_document_type
 from ..comutil import late_bound as _late_bound
 from ..constants import RELATION_TYPE_NAMES
 from ..invoke import (
@@ -37,6 +37,16 @@ _logger = get_logger(__name__)
 #: left out. A 1,200-part assembly took more than two minutes to walk whole.
 TREE_SECONDS = 60.0
 
+#: Said with every clash check: "no new clash" was told as "it still fits" with 1.35 mm left.
+_OVERLAPS_ONLY = (
+    "This finds overlaps only, not how close parts are. Before you say that a part still fits "
+    "after you moved a flat face of it, measure the room left: measure, type gap, with path_a "
+    "and face_id_a of that face and no path_b. Tell the user the number."
+)
+_TURNED = (
+    "This part is turned in the assembly, so size is a box around the turned part and larger "
+    "than the part. own_size, when given, is the part itself, along its own axes."
+)
 #: check_interference checks every pair only up to this many placed parts. On
 #: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
 #: and answered nothing else, after several minutes.
@@ -431,7 +441,7 @@ class QueryMixin:
             # Reading them back gave every component a zero-sized box.
             min_point, max_point = occurrence.GetRangeBox([0.0] * 3, [0.0] * 3)
 
-            return {
+            reply: dict[str, Any] = {
                 **({"path": steps} if path else {"component_index": component_index}),
                 "min": [min_point[0], min_point[1], min_point[2]],
                 "max": [max_point[0], max_point[1], max_point[2]],
@@ -441,6 +451,16 @@ class QueryMixin:
                     max_point[2] - min_point[2],
                 ],
             }
+            turn: list[float] = []
+            with contextlib.suppress(Exception):
+                turn = list(occurrence.GetMatrix([0.0] * 16))[:11]
+            if any(1e-4 < abs(value) < 0.9999 for value in turn):
+                reply["note"] = _TURNED
+                inside = "SubOccurrenceDocument" if len(steps) > 1 else "OccurrenceDocument"
+                own = body_size(com_get(occurrence, inside))
+                if own:
+                    reply["own_size"] = own
+            return reply
         except Exception as e:
             return error_result(e)
 
@@ -1009,6 +1029,7 @@ class QueryMixin:
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
                 "count": int(count),
+                "note": _OVERLAPS_ONLY,
                 "clashes": clashes,
                 "component_checked": component_index,
             }

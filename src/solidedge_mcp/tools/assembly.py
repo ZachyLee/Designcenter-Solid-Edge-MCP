@@ -272,7 +272,8 @@ def query_component(
     Per-component properties use 0-based component_index (default 0).
     'bounding_box' also takes path instead: 0-based indexes down the tree
     (as in 'tree' and select_set) for a part inside a subassembly, e.g.
-    [2, 0]; the box is in the top assembly's coordinates.
+    [2, 0]; the box is in the top assembly's coordinates. For a turned part
+    it is larger than the part: own_size is then the part itself.
     'occurrence' looks up by internal_id instead.
     'face' needs path (one step for a top-level part) and face_id: what that
     face of the placed part is (geometry), and for a cylinder its base_point
@@ -371,6 +372,14 @@ def set_component_appearance(
 # ================================================================
 
 
+#: After a move: in a chat a slide was left inside a cylinder, and the user was told that it moved.
+_FIT_NOT_CHECKED = (
+    "Not checked: whether the part now runs into others. Check it before you reply "
+    "(query_component, property interference, with this component_index) and tell the user. "
+    "Not needed when you put a part back where it was."
+)
+
+
 def transform_component(
     method: Literal["update_position", "set_origin", "put_origin", "move", "move_until_hit"],
     component_index: int = 0,
@@ -407,17 +416,17 @@ def transform_component(
         return err
     match method:
         case "update_position":
-            return assembly_manager.update_component_position(
+            moved = assembly_manager.update_component_position(
                 component_index=component_index, x=x, y=y, z=z
             )
         case "set_origin":
-            return assembly_manager.set_component_origin(
+            moved = assembly_manager.set_component_origin(
                 component_index=component_index, x=x, y=y, z=z
             )
         case "put_origin":
-            return assembly_manager.put_origin(component_index=component_index, x=x, y=y, z=z)
+            moved = assembly_manager.put_origin(component_index=component_index, x=x, y=y, z=z)
         case "move":
-            return assembly_manager.occurrence_move(
+            moved = assembly_manager.occurrence_move(
                 component_index=component_index, dx=dx, dy=dy, dz=dz
             )
         case "move_until_hit":
@@ -426,6 +435,10 @@ def transform_component(
             )
         case _:
             return {"error": f"Unknown method: {method}"}
+
+    if "error" not in moved:
+        moved["note"] = _FIT_NOT_CHECKED
+    return moved
 
 
 # ================================================================

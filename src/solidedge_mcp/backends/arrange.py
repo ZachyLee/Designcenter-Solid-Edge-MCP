@@ -26,7 +26,7 @@ from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from . import placement_undo, sync_edits
-from .comutil import com_get, document_path, late_bound, solid_models
+from .comutil import body_size, com_get, document_path, late_bound, solid_models
 from .constants import AssemblyRelationConstants, FaceQueryConstants
 from .gaps import CONTACT, Part, Vector, _chain, _parts, turned
 
@@ -68,6 +68,12 @@ def _middle(box: tuple[Vector, Vector]) -> list[float]:
 
 def _size(box: tuple[Vector, Vector]) -> list[float]:
     return [b - a for a, b in zip(*box, strict=True)]
+
+
+def _own_size(occurrence: Any, depth: int) -> list[float] | None:
+    return body_size(
+        com_get(occurrence, "SubOccurrenceDocument" if depth > 1 else "OccurrenceDocument")
+    )
 
 
 def _matrix(occurrence: Any) -> list[float]:
@@ -199,6 +205,7 @@ def swap(doc: Any, paths: list[list[int]], new_file: str) -> dict[str, Any]:
     if _same_file(new_file, document_path(doc)):
         raise ValueError("An assembly cannot hold itself.")
     before: dict[tuple[int, ...], tuple[str, str, tuple[Vector, Vector], list[float]]] = {}
+    sizes: dict[str, list[float] | None] = {}  # read now: after the swap the old part is gone
     shapes: dict[tuple[str, int], Any] = {}
     inside: list[str] = []
     for path in dict.fromkeys(tuple(each) for each in paths):
@@ -208,6 +215,8 @@ def swap(doc: Any, paths: list[list[int]], new_file: str) -> dict[str, Any]:
         if _same_file(file, new_file):
             continue
         before[path] = str(part.Name), file, _box(part), _matrix(part)
+        if file not in sizes:
+            sizes[file] = _own_size(part, len(path))
         # A subassembly that is placed twice holds its part once.
         owner = _file(chain[-2], len(path) - 1) if len(path) > 1 else ""
         if owner and owner not in inside:
@@ -230,10 +239,13 @@ def swap(doc: Any, paths: list[list[int]], new_file: str) -> dict[str, Any]:
             shifted.append(str(part.Name))
         if file not in kinds:
             now = _box(part)
+            old_size, new_size = sizes[file], _own_size(part, len(path))
+            if old_size is None or new_size is None:  # a subassembly: both as boxes, or neither
+                old_size, new_size = _size(box), _size(now)
             kinds[file] = {
                 "old_file": file,
-                "old_size": _size(box),
-                "new_size": _size(now),
+                "old_size": old_size,
+                "new_size": new_size,
                 "centre_moved": [b - a for a, b in zip(_middle(box), _middle(now), strict=True)],
             }
     if not swapped:

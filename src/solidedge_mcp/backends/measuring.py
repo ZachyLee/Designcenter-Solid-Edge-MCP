@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from . import gaps, sync_edits
+from . import gaps, room, sync_edits
 from .comutil import com_get, document_name, document_path, solid_models
 from .constants import DocumentTypeConstants, GNTTypePropertyConstants, UnitTypeConstants
 from .value_units import LENGTH_POWER
@@ -138,6 +138,8 @@ def between(
 ) -> dict[str, Any]:
     """The closest gap; between two faces also their angle and centre distance."""
     if is_assembly(doc):
+        if path_a and face_id_a >= 0 and not path_b:
+            return room.in_front(doc, path_a, face_id_a)
         if not path_a or not path_b:
             raise ValueError("In an assembly give path_a and path_b, one per part.")
         reply = gaps.placed_gap(doc, path_a, path_b, face_id_a, face_id_b)
@@ -209,6 +211,8 @@ def _value(
         case "gap" | "centres" | "angle":
             found = between(doc, path_a, path_b, face_id_a, face_id_b)
             if of == "gap":
+                if found["distance"] is None:
+                    raise ValueError(found["note"])
                 return float(found["distance"]) * 1000
             key = "angle_degrees" if of == "angle" else "centre_distance"
             if key not in found:
