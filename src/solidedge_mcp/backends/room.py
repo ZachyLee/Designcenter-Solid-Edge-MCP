@@ -18,6 +18,7 @@ from . import gaps, sync_edits
 from .comutil import com_get, solid_models
 from .constants import GNTTypePropertyConstants
 from .facets import body_facets
+from .gaps import CONTACT
 
 Vector = tuple[float, float, float]
 Flat = tuple[float, float]
@@ -94,7 +95,7 @@ def _ahead(face: list[Triangle], part: list[Triangle]) -> float | None:
     for triangle in part:
         below, above = _box(triangle)
         if (
-            above[2] < -gaps.CONTACT
+            above[2] < -CONTACT
             or (best is not None and below[2] >= best)
             or any(above[k] <= low[k] or below[k] >= high[k] for k in (0, 1))
         ):
@@ -106,7 +107,7 @@ def _ahead(face: list[Triangle], part: list[Triangle]) -> float | None:
             if len(shared) < 3 or _area(shared) < _SLIVER:
                 continue
             height = min(p[2] for p in shared)
-            if height >= -gaps.CONTACT and (best is None or height < best):
+            if height >= -CONTACT and (best is None or height < best):
                 best = max(height, 0.0)
     return best
 
@@ -180,12 +181,12 @@ def in_front(doc: Any, path: list[int], face_id: int) -> dict[str, Any]:
                 for z in (part.low[2], part.high[2])
             ]
             below, above = _box(corners)
-            if above[2] >= -gaps.CONTACT and all(
+            if above[2] >= -CONTACT and all(
                 above[k] > low[k] and below[k] < high[k] for k in (0, 1)
             ):
                 others.append((below[2], part))
     # A part that the face is already in shows only its far side ahead, so it is named apart.
-    behind = [part for start, part in others if start < -gaps.CONTACT]
+    behind = [part for start, part in others if start < -CONTACT]
     inside = [part.said() for part in behind if gaps._clashes(doc, itself, [part])]
     best: tuple[float, gaps.Part] | None = None
     for start, part in sorted(others, key=lambda each: each[0]):
