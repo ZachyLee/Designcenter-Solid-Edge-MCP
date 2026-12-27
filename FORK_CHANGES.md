@@ -8,9 +8,10 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ### Where a cut starts, more cuts checked, and nested parts moved
 
-- `create_primitive_cutout`: a cylinder, box or ball is cut at the height it is asked for. Solid Edge starts these cuts
-  on the plane it gets, whatever their z is, so the server puts a plane there for the time of the cut. A cylinder with a
-  minus `height` goes down from `z1`. A box with `z1` equal to `z2` is refused; its depth was guessed before.
+- `create_primitive_cutout` and `create_primitive` (box_two_points, cylinder, sphere) start at the height they are given.
+  Solid Edge drops x, y, z onto the plane it gets and starts there, so the server puts a plane at that height and deletes it
+  after. x, y, z are a point of the part on every plane, not the plane's own x and y (measured on Top, Right and Front).
+  A box cut with no depth and a minus `height` are refused. box_center and box_three_points still start on the plane.
 - The wall check also looks at `create_extruded_cutout` (`finite`, `through_all` and their multi-body forms), a box and a
   ball cut, and `face_operation`, type `move` (a flat face moved in, or a hole moved), and at the wall before the start of
   a cut. `allow_thin_wall` goes on, as before. A sketch, box or ball that runs out at a side is no question: a slot or a
@@ -19,8 +20,11 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
   top assembly. The place belongs to the file of that subassembly, so the part moves in every copy of it; `also_moved`
   names them. undo_redo puts it back.
 
+A flat face that is moved takes its mirror image across a base plane along (live rules), so a wall between the two is counted
+from both sides.
+
 Not covered: a revolved, swept, lofted, helical or normal cut, `through_next` and `from_to`, a sketch with an ellipse or a
-free curve, a face that is turned, faces that Solid Edge's live rules take along, and `delete_topology`. Until a hit works
+free curve, a face that is turned, other faces that the live rules take along, and `delete_topology`. Until a hit works
 at the top level only.
 
 Files: `backends/cut_shapes.py` (new), `walls.py`, `arrange.py`, `constants.py`, `features/_primitives.py`,
@@ -35,7 +39,7 @@ Files: `backends/cut_shapes.py` (new), `walls.py`, `arrange.py`, `constants.py`,
 - `allow_thin_wall`: go on; for when the user said so.
 
 Why: Solid Edge makes such a cut without a word, and an assistant told its user about the thin wall only after the cut
-(5 of 6 chats). Not checked: a cut from a sketch, and a hole that comes out through the same face it is close to.
+(5 of 6 chats). Not checked: a hole that comes out through the same face it is close to.
 
 Files: `backends/walls.py` (new), `tools/features/_holes.py`, `_primitives.py`, `_misc.py`.
 
