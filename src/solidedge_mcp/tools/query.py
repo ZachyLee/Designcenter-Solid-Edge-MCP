@@ -653,7 +653,9 @@ def query_body(
 
     faces: each face has index, id (stays the same after an edit; use it as
     face_id in face_operation), area, geometry, its box (min, max) and, for a
-    flat face, its outward normal.
+    flat face, its outward normal: all in the axes of the part. When the part
+    sits turned in the open assembly, the reply says so (turned_in, axes) and
+    side says where each flat face looks there: TOP, FRONT, LEFT...
 
     faces / edges / vertices / shells are PAGED: they walk the collection one
     COM call per entity, so they return at most `limit` items starting at the

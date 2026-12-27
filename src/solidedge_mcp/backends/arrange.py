@@ -80,15 +80,15 @@ def _matrix(occurrence: Any) -> list[float]:
     return [float(value) for value in occurrence.GetMatrix([0.0] * 16)]
 
 
-def _every(doc: Any) -> Iterator[tuple[tuple[int, ...], str]]:
+def _every(doc: Any, seconds: float = WALK_SECONDS) -> Iterator[tuple[tuple[int, ...], str]]:
     """Path and file of each placed part and subassembly. Raises when it takes too long."""
-    until = time.monotonic() + WALK_SECONDS
+    until = time.monotonic() + seconds
 
     def walk(collection: Any, above: tuple[int, ...]) -> Iterator[tuple[tuple[int, ...], str]]:
         for at in range(int(collection.Count)):
             if time.monotonic() > until:
                 raise ValueError(
-                    f"The assembly is too big to read all its parts in {WALK_SECONDS:g} s. "
+                    f"The assembly is too big to read all its parts in {seconds:g} s. "
                     "Open the subassembly on its own, or name the parts by path."
                 )
             item, path = collection.Item(at + 1), (*above, at)

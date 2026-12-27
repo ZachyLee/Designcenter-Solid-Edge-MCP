@@ -9,6 +9,7 @@ from solidedge_mcp.backends.errors import error_result
 from .. import body_check, sync_edits
 from ..comutil import OWNED_STYLE_PREFIX, com_get, face_style_named
 from ..logging import get_logger
+from ..turned import Turn
 from ._base import (
     DEFAULT_PAGE_LIMIT,
     all_faces,
@@ -91,6 +92,7 @@ class BRepMixin:
             total = faces.Count
             start, stop, limit = page_bounds(total, offset, limit)
 
+            turn = Turn(doc)
             face_list = []
             for i in range(start + 1, stop + 1):
                 try:
@@ -111,6 +113,7 @@ class BRepMixin:
                     if face_info["geometry"] == "plane":
                         with contextlib.suppress(Exception):
                             face_info["normal"] = list(sync_edits.face_normal(face))
+                            face_info.update(turn.side(face_info["normal"]))
                     else:
                         # A round face: the radius a resize_cylinder starts from.
                         radius = com_get(com_get(face, "Geometry"), "Radius")
@@ -120,7 +123,8 @@ class BRepMixin:
                 except Exception:
                     face_list.append({"index": i - 1})
 
-            return page_result(face_list, total, start, limit)
+            # First in the reply: a part has many faces, and this says how to read them.
+            return {**turn.reply, **page_result(face_list, total, start, limit)}
         except Exception as e:
             return error_result(e)
 
