@@ -151,6 +151,7 @@ class TestQueryComponent:
             ("adjustable_part", "get_adjustable_part"),
             ("face_style", "get_face_style"),
             ("occurrence", "get_occurrence"),
+            ("copies", "count_copies"),
             ("interference", "check_interference"),
             ("tube", "get_tube"),
             ("face", "get_placed_face"),

@@ -8,13 +8,15 @@ top level only, and a "thomson shaft" there looked close enough to stop looking.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
 from . import arrange
+from .com_thread import call_timeout_seconds
 
-#: Solid Edge 2026 read all 6,067 nodes of a machine with 5,598 parts in 40 s.
-FIND_SECONDS = 60.0
+#: Solid Edge 2026 read all 6,067 nodes of a machine with 5,598 parts in 40 to 51 s.
+FIND_SECONDS = 120.0
 #: The list of components is also read when a model opens, so what it adds has to stay quick.
 _INSIDE_SECONDS = 3.0
 _MOST_FILES = 20
@@ -48,13 +50,41 @@ def _until_time(walk: Iterator[tuple[tuple[int, ...], str]]) -> tuple[list[Any],
     return found, True
 
 
+def _seconds() -> float:
+    """How long to read. Less than one call may take: what was found by then must still be told."""
+    limit = call_timeout_seconds()
+    return FIND_SECONDS if limit is None else min(FIND_SECONDS, 0.9 * limit)
+
+
+def copies(doc: Any) -> dict[str, Any]:
+    """How often each part file is placed, at every level, most first."""
+    seconds = _seconds()
+    every, complete = _until_time(arrange._every(doc, seconds))
+    placed = Counter(file for _, file in every if not arrange.is_assembly(file))
+    reply: dict[str, Any] = {}
+    if not complete:
+        reply["note"] = (
+            f"Only {len(every)} parts and subassemblies were read in {seconds:g} s; there are "
+            "more. Say that these counts are not complete: another part may be placed more often."
+        )
+    return {
+        **reply,
+        "parts": [{"file": _base(f), "placed": n} for f, n in placed.most_common(_MOST_FILES)],
+        "part_files": len(placed),
+        "parts_placed": sum(placed.values()),
+        "complete": complete,
+        **arrange.suppressed_names(doc),
+    }
+
+
 def find(doc: Any, name: str) -> dict[str, Any]:
     """The files whose name holds all words of ``name``, with every place in the assembly."""
     said = _words(name)
     wanted = [word for word in said if word not in _AROUND] or said
     if not wanted:
         return {"error": "Give name: the part's name, or some words of it."}
-    every, complete = _until_time(arrange._every(doc, FIND_SECONDS))
+    seconds = _seconds()
+    every, complete = _until_time(arrange._every(doc, seconds))
     places: dict[str, list[tuple[int, ...]]] = {}
     for path, file in every:
         places.setdefault(file, []).append(path)
@@ -80,7 +110,7 @@ def find(doc: Any, name: str) -> dict[str, Any]:
     reply: dict[str, Any] = {}
     if not complete:
         reply["note"] = (
-            f"Only {len(every)} parts and subassemblies were read in {FIND_SECONDS:g} s; there are "
+            f"Only {len(every)} parts and subassemblies were read in {seconds:g} s; there are "
             "more. Do not say that a part is not here: say that you did not find it yet."
         )
     elif not full:

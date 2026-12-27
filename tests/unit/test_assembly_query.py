@@ -654,7 +654,8 @@ class TestCheckInterference:
 
         assert result["status"] == "no_interference"
         args = doc._oleobj_.InvokeTypes.call_args.args[5:]
-        assert args[:4] == (1, [parts[1]], 0, 2)  # seInterferenceComparisonSet1vsAllOther
+        # Set 1 against set 2, with all others named (seInterferenceComparisonSet1vsSet2).
+        assert args[:6] == (1, [parts[1]], 0, 1, 2, [parts[0], parts[2]])
 
     def test_clashes_are_named_and_get_the_volume_from_the_report(self, asm_mgr):
         am, doc = asm_mgr
