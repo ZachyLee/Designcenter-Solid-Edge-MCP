@@ -13,12 +13,15 @@ from __future__ import annotations
 import math
 from typing import Any, NamedTuple
 
-from . import cut_shapes, face_places, sync_edits
+from . import cut_shapes, face_places, sync_edits, wall_trial
 from .comutil import com_get, solid_models
 from .constants import GNTTypePropertyConstants
 from .cut_shapes import BESIDE, FLOOR, NOISE, Frame, Wall, clipped, floors
 from .facets import body_facets
+from .logging import get_logger
 from .room import _SLIVER, TOLERANCE, Triangle, Vector, _across, _area, _box, _common, _dot
+
+_logger = get_logger(__name__)
 
 #: A wall thinner than this is asked about first: 1 mm.
 THIN = 1e-3
@@ -284,9 +287,11 @@ def before_move(
     """The question to ask before a flat face or a hole is moved, or None.
 
     Without ``only_this_face`` the live rules move the mirror image of a flat face too, so a wall
-    between the two gets thinner from both sides (measured on 27 Dec 2026).
-    shortcut: other faces that the live rules take along are not known before the move; measure
-    the part again after it when that comes up.
+    between the two gets thinner from both sides (measured on 27 Dec 2026). They can take other
+    faces along too, as the inner side of a tube: then the wall stays as it is. So before it asks,
+    the move is made on a copy of the part and the wall is measured there.
+    shortcut: a wall that gets thin only because of those other faces is asked about only when the
+    moved face seems to leave a thin wall as well; try every move on a copy when that comes up.
     """
     face = sync_edits._face(sync_edits._model(doc), face_index, face_id)
     picked = com_get(face, "ID")
@@ -295,13 +300,18 @@ def before_move(
         normal = sync_edits.face_normal(face)
         along = direction or normal
         inwards = -distance * _dot(along, normal) / math.hypot(*along)
-        twin = None if only_this_face else _facing(solids, picked, normal)
-        wall = _behind(solids, picked, twin, normal, inwards)
-        if twin is not None:
-            back = (-normal[0], -normal[1], -normal[2])
-            other = _behind(solids, twin, picked, back, inwards)
-            wall = _thinner(wall, other) if other else wall
-        return _ask(doc, solids, wall, "the moved face")
+        if inwards <= NOISE:
+            return None  # it goes outwards or sideways: no wall behind it gets thinner
+        left = _after_move(solids, picked, normal, inwards, only_this_face)
+        ask = _ask(doc, solids, _thinnest_of(left), "the moved face")
+        if ask is None or only_this_face:
+            return ask
+        try:
+            left = _tried(doc, solids, picked, normal, along, distance)
+        except Exception as e:
+            _logger.warning("The move could not be tried on a copy: %s", e)
+            return ask
+        return _ask(doc, solids, _thinnest_of(left), "the moved face")
     radius = sync_edits._radius(face)
     bore = sync_edits._bore(face, radius) if radius else None
     if radius is None or bore is None or not bore.hole or direction is None:
@@ -332,6 +342,89 @@ def before_move(
     return _ask(doc, solids, after)
 
 
+#: Face id -> the wall between it and the moved face.
+_Left = dict[int, Wall]
+
+
+def _thinnest_of(left: _Left) -> Wall | None:
+    return min(left.values(), key=lambda wall: wall.left, default=None)
+
+
+def _after_move(
+    solids: list[list[tuple[int, Triangle]]],
+    picked: int,
+    normal: Vector,
+    inwards: float,
+    only_this_face: bool = False,
+    done: bool = False,
+) -> _Left:
+    """The walls behind a flat face and its mirror image, when no other face moves along.
+
+    ``done``: the move was made already, so the walls are told as they are.
+    """
+    twin = None if only_this_face else _facing(solids, picked, normal)
+    left = _behind(solids, picked, twin, normal, inwards, done)
+    if twin is not None:
+        back = (-normal[0], -normal[1], -normal[2])
+        for id_, wall in _behind(solids, twin, picked, back, inwards, done).items():
+            left[id_] = _thinner(left.get(id_), wall)
+    return left
+
+
+def _tried(
+    doc: Any,
+    solids: list[list[tuple[int, Triangle]]],
+    picked: int,
+    normal: Vector,
+    along: Vector,
+    distance: float,
+) -> _Left:
+    """The walls that the move really leaves, measured after it on a copy of the part."""
+    size = math.hypot(*along)
+    way = (along[0] / size, along[1] / size, along[2] / size)
+    inwards = -distance * _dot(way, normal)
+    with wall_trial.copy_of(doc) as copy:
+        sync_edits.ensure_synchronous(copy)
+        before = _solids(copy)
+        # The copy can count its faces in another way, so they are found by their place.
+        face = _same_face(before, _face_box(solids, picked), picked)
+        sync_edits._edit_once(
+            copy,
+            False,
+            lambda: sync_edits._move(
+                copy, sync_edits._face(sync_edits._model(copy), 0, face), way, distance
+            ),
+        )
+        expected = _after_move(before, face, normal, inwards)
+        after = _solids(copy)
+        real = _after_move(after, face, normal, inwards, done=True)
+        found: _Left = {}
+        for id_ in {*expected, *real}:
+            # Broken through, a wall is not behind the face any more: then it is as expected.
+            wall = real.get(id_) or expected[id_]
+            if wall.left <= THIN:
+                own = _same_face(solids, _face_box(before, id_), id_)
+                found[own] = wall._replace(face_id=own)
+        return found
+
+
+def _face_box(solids: list[list[tuple[int, Triangle]]], face: int) -> tuple[Any, Any]:
+    return _box([p for solid in solids for id_, corners in solid if id_ == face for p in corners])
+
+
+def _same_face(solids: list[list[tuple[int, Triangle]]], box: tuple[Any, Any], likely: int) -> int:
+    """The face in this box: the one with the same id when it is there."""
+    points: dict[int, Triangle] = {}
+    for solid in solids:
+        for id_, corners in solid:
+            points.setdefault(id_, []).extend(corners)
+    for id_ in sorted(points, key=lambda id_: id_ != likely):
+        low, high = _box(points[id_])
+        if math.dist(low, box[0]) < _SAME_SPOT and math.dist(high, box[1]) < _SAME_SPOT:
+            return id_
+    raise LookupError("A face of the part is not in its copy.")
+
+
 def _facing(solids: list[list[tuple[int, Triangle]]], picked: int, normal: Vector) -> int | None:
     """The face that mirrors this flat one across a base plane, on the other side of the part."""
     axis = next((k for k in range(3) if abs(normal[k]) > 1 - 1e-6), None)
@@ -360,14 +453,13 @@ def _behind(
     twin: int | None,
     normal: Vector,
     inwards: float,
-) -> Wall | None:
-    """The thinnest wall straight behind a flat face once it moves in; below 0 it breaks through.
+    done: bool,
+) -> _Left:
+    """The walls straight behind a flat face once it moves in; below 0 it breaks through.
 
     ``twin``: the face that comes towards it as far as it goes itself.
     """
     number = next(at for at, solid in enumerate(solids) if any(id_ == picked for id_, _ in solid))
-    if inwards <= NOISE:
-        return None  # it goes outwards or sideways: no wall behind it gets thinner
     way = (-normal[0], -normal[1], -normal[2])
     root = next(corners[0] for id_, corners in solids[number] if id_ == picked)
     frame = Frame(root, *_across(way), way)
@@ -387,15 +479,13 @@ def _behind(
                 height = min(p[2] for p in shared)
                 walls[id_] = min(height, walls.get(id_, math.inf))
     # A face that starts at the moved one is a side of it, and follows it.
-    behind = [
-        (height - inwards * (2 if id_ == twin else 1), id_)
+    return {
+        id_: Wall(
+            height - (0.0 if done else inwards * (2 if id_ == twin else 1)), number, id_, False
+        )
         for id_, height in walls.items()
         if height > 2 * TOLERANCE
-    ]
-    if not behind:
-        return None
-    left, id_ = min(behind)
-    return Wall(left, number, id_, False)
+    }
 
 
 def before_resize(
