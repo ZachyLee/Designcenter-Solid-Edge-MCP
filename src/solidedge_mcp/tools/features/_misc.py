@@ -2,6 +2,7 @@
 
 from typing import Any, Literal
 
+from solidedge_mcp.backends import walls
 from solidedge_mcp.backends.validation import validate_numerics
 from solidedge_mcp.managers import feature_manager
 
@@ -218,6 +219,7 @@ def face_operation(
     face_ids: list[int] | None = None,
     target_face_id: int = -1,
     thickness: float = 0.0,
+    allow_thin_wall: bool = False,
 ) -> dict[str, Any]:
     """Move, turn, resize or replace a face of the solid body, or hollow the body.
 
@@ -244,6 +246,10 @@ def face_operation(
     how many round faces got the new radius, equal_faces_not_changed which of
     the old size did not. A hole can be made of two half-round faces, so use
     only_this_face only when asked.
+    resize_cylinder (a hole made bigger) and hollow: when a wall under 1 mm would be left, or
+    the hole would break into another face, nothing changes and the reply is a question for
+    the user (wall_left, what it is next to). allow_thin_wall=true goes on: only when the
+    user said so, knowing how thin it gets.
     make_synchronous: moves the ordered features of the part to synchronous;
     the four above do this themselves when needed (made_synchronous: true).
     find_holes: finds the holes of an imported part and which of them form a
@@ -331,6 +337,12 @@ def face_operation(
                 face_index=face_index, radius=radius, face_id=face_id
             )
         case "resize_cylinder":
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(
+                    walls.before_resize, face_index, face_id, radius, all_equal, only_this_face
+                )
+            ):
+                return ask
             return feature_manager.resize_cylinder(
                 face_index=face_index,
                 radius=radius,
@@ -350,6 +362,8 @@ def face_operation(
                 target_face_id=target_face_id,
             )
         case "hollow":
+            if not allow_thin_wall and (ask := walls.before_hollow(thickness)):
+                return ask
             return feature_manager.hollow(thickness=thickness, open_face_ids=face_ids or [])
         case "rotate_by_points":
             return feature_manager.create_face_rotate_by_points(

@@ -1,0 +1,305 @@
+"""The wall a cut would leave, worked out before the cut is made.
+
+Solid Edge makes a hole 0.3 mm from a side, or into the hole next to it, without a word. In 6
+trial chats of 27 Dec 2026 the agent told the user of such a wall once before the cut and five
+times after it. So a hole is measured first, on the triangles of the body: nothing in the part
+changes for it.
+
+All lengths here are metres, as in every backend.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, NamedTuple
+
+from . import face_places, sync_edits
+from .comutil import com_get, solid_models
+from .facets import body_facets
+from .room import TOLERANCE, Triangle, Vector, _across, _box, _dot
+
+#: A wall thinner than this is asked about first: 1 mm.
+THIN = 1e-3
+#: Solid Edge numbers have noise; a wall of exactly the limit is not thin.
+_NOISE = 1e-6
+#: Two holes mirror each other when their middles do, as far as triangles tell.
+_SAME_SPOT = 5e-5
+#: How much a wall must face away from the hole to be a wall beside it (cosine).
+_BESIDE = 0.2
+#: How square to the hole a face must be to count as the floor under it (cosine).
+_FLOOR = 0.99
+
+
+class Hole(NamedTuple):
+    """A round cut to come: its axis, which stretch of it is cut, and its new radius."""
+
+    point: Vector
+    axis: Vector
+    start: float
+    end: float
+    radius: float
+    #: The radius it has now; 0 for a new hole.
+    now: float = 0.0
+    #: A hole that ends in the part leaves a floor.
+    blind: bool = False
+
+
+class Wall(NamedTuple):
+    left: float
+    solid: int
+    face_id: int
+    floor: bool
+
+
+def _clipped(corners: Triangle, low: float, high: float) -> Triangle:
+    """The part of a triangle between two heights (third axis)."""
+    for limit, sign in ((low, 1.0), (high, -1.0)):
+        kept: Triangle = []
+        for number, p in enumerate(corners):
+            q = corners[(number + 1) % len(corners)]
+            above_p, above_q = sign * (p[2] - limit), sign * (q[2] - limit)
+            if above_p >= 0:
+                kept.append(p)
+            if (above_p > 0 > above_q) or (above_p < 0 < above_q):
+                t = above_p / (above_p - above_q)
+                x, y, z = (p[k] + t * (q[k] - p[k]) for k in range(3))
+                kept.append((x, y, z))
+        corners = kept
+        if not corners:
+            break
+    return corners
+
+
+def _nearest(corners: Triangle) -> tuple[float, float]:
+    """The point of a flat shape, seen along the third axis, that is closest to the axis."""
+    best, found, sides = math.inf, (0.0, 0.0), set()
+    for number, (px, py, _) in enumerate(corners):
+        qx, qy, _ = corners[(number + 1) % len(corners)]
+        dx, dy = qx - px, qy - py
+        size = dx * dx + dy * dy
+        t = 0.0 if size == 0 else min(1.0, max(0.0, -(px * dx + py * dy) / size))
+        x, y = px + t * dx, py + t * dy
+        if math.hypot(x, y) < best:
+            best, found = math.hypot(x, y), (x, y)
+        turn = px * qy - py * qx
+        if abs(turn) > 1e-15:
+            sides.add(turn > 0)
+    # Seen edge-on the shape is a line, and no point lies inside it.
+    inside = len(sides) == 1 and abs(_flat_area(corners)) > 1e-12
+    return (0.0, 0.0) if inside else found
+
+
+def _flat_area(corners: Triangle) -> float:
+    ends = [*corners[1:], corners[0]]
+    return sum(p[0] * q[1] - p[1] * q[0] for p, q in zip(corners, ends, strict=True)) / 2
+
+
+def _solids(doc: Any) -> list[list[tuple[int, Triangle]]]:
+    """(face id, corners) of every solid's triangles, turning left when seen from outside."""
+    found = []
+    for _, model in solid_models(doc):
+        points, ids = body_facets(model.Body, TOLERANCE)
+        triangles: list[tuple[int, Triangle]] = []
+        volume = 0.0
+        for n, face in enumerate(ids):
+            a, b, c = (
+                (points[k], points[k + 1], points[k + 2]) for k in range(9 * n, 9 * n + 9, 3)
+            )
+            volume += _dot(a, sync_edits._cross(b, c))
+            triangles.append((face, [a, b, c]))
+        if volume < 0:
+            triangles = [(face, corners[::-1]) for face, corners in triangles]
+        found.append(triangles)
+    return found
+
+
+def thinnest(
+    solids: list[list[tuple[int, Triangle]]], hole: Hole, growing: frozenset[int] = frozenset()
+) -> Wall | None:
+    """The thinnest wall between the hole and another face; below 0 the hole breaks through.
+
+    ``growing``: faces of holes that get the same new radius, so that their side moves too.
+    shortcut: a face that the axis itself goes through, or that touches the hole already, is
+    where the hole comes out. A wall between the hole and another spot of that same face (a hole
+    almost as wide as the shaft it crosses) is not seen; look per triangle when that comes up.
+    """
+    u, v = _across(hole.axis)
+    best: Wall | None = None
+    for number, triangles in enumerate(solids):
+        beside: dict[int, float] = {}
+        open_: set[int] = set()
+        for face, corners in triangles:
+            seen: Triangle = []
+            for corner in corners:
+                apart = tuple(corner[k] - hole.point[k] for k in range(3))
+                seen.append((_dot(apart, u), _dot(apart, v), _dot(apart, hole.axis)))
+            one, other = (tuple(seen[k][n] - seen[0][n] for n in range(3)) for k in (1, 2))
+            normal = sync_edits._cross(one, other)
+            size = math.hypot(*normal)
+            if size == 0:
+                continue
+            if hole.blind and normal[2] > _FLOOR * size:
+                floor = min(p[2] for p in seen) - hole.end
+                # Above the end the hole goes through this face: it was asked for as deep.
+                if floor > _NOISE and math.hypot(*_nearest(seen)) < hole.radius:
+                    best = _thinner(best, Wall(floor, number, face, True))
+            within = _clipped(seen, hole.start + _NOISE, hole.end - _NOISE)
+            if not within:
+                continue
+            x, y = _nearest(within)
+            away = math.hypot(x, y)
+            if away <= hole.now + 2 * TOLERANCE:
+                open_.add(face)
+            elif normal[0] * x + normal[1] * y > _BESIDE * size * away:
+                beside[face] = min(away, beside.get(face, math.inf))
+        for face, away in beside.items():
+            if face not in open_:
+                grown = hole.radius - hole.now if face in growing else 0.0
+                best = _thinner(best, Wall(away - hole.radius - grown, number, face, False))
+    return best
+
+
+def _thinner(one: Wall | None, other: Wall) -> Wall:
+    return one if one is not None and one.left <= other.left else other
+
+
+def _mm(metres: float) -> str:
+    return f"{round(metres * 1000, 2) + 0.0:g}"
+
+
+def _question(left: float | None, what: str, extra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "error": (
+            f"Nothing was changed yet: {what} Tell the user this and ask what they want, with a "
+            "size or place that leaves more wall. allow_thin_wall=true makes the change; use it "
+            "only when the user said to go on although the wall gets this thin."
+        ),
+        **({} if left is None else {"wall_left": left}),
+        **extra,
+    }
+
+
+def _ask(
+    doc: Any, solids: list[list[tuple[int, Triangle]]], wall: Wall | None
+) -> dict[str, Any] | None:
+    """What to ask about this wall; None when it is thick enough."""
+    if wall is None or wall.left > THIN - _NOISE:
+        return None
+    model = solid_models(doc)[wall.solid][1]
+    points = [p for _, corners in solids[wall.solid] for p in corners]
+    place = face_places.read(model.Body.GetFaceByFaceID(wall.face_id))
+    other = face_places.describe(place, _box(points))
+    if wall.floor:
+        what = f"the hole would leave a floor of only {_mm(wall.left)} mm, to the {other}."
+    elif wall.left > _NOISE:
+        what = f"the hole would leave a wall of only {_mm(wall.left)} mm, to the {other}."
+    else:
+        what = f"the hole would break through the {other}, {_mm(-wall.left)} mm past it."
+    return _question(max(wall.left, 0.0), what, {"wall_face_id": wall.face_id})
+
+
+def before_hole(
+    doc: Any,
+    plane_index: int,
+    x: float,
+    y: float,
+    radius: float,
+    how: str,
+    depth: float,
+) -> dict[str, Any] | None:
+    """The question to ask before a new round hole at (x, y) of a reference plane, or None.
+
+    ``how``: "Normal" or "Reverse", the side of the plane that is cut, or "Both".
+    """
+    if radius <= 0:
+        return None
+    solids = _solids(doc)
+    if not solids:
+        return None
+    point, axis = _on_plane(doc.RefPlanes.Item(plane_index), x, y)
+    if how == "Reverse":
+        axis = (-axis[0], -axis[1], -axis[2])
+    start = -math.inf if how == "Both" else 0.0
+    end = depth if depth > 0 else math.inf
+    hole = Hole(point, axis, start, end, radius, 0.0, depth > 0)
+    return _ask(doc, solids, thinnest(solids, hole))
+
+
+def _on_plane(plane: Any, x: float, y: float) -> tuple[Vector, Vector]:
+    """A point given in the plane's own x and y, in the part; and the plane's normal."""
+    normal, along, root = (
+        sync_edits._flat(getattr(plane, name)([0.0] * 3))[:3]
+        for name in ("GetNormal", "GetReferenceDirection", "GetRootPoint")
+    )
+    up = sync_edits._cross(normal, along)
+    a, b, c = (root[k] + x * along[k] + y * up[k] for k in range(3))
+    return (a, b, c), (normal[0], normal[1], normal[2])
+
+
+def before_resize(
+    doc: Any, face_index: int, face_id: int, radius: float, all_equal: bool, only_this_face: bool
+) -> dict[str, Any] | None:
+    """The question to ask before a hole gets a bigger radius, or None.
+
+    Without ``only_this_face`` the live rules size its mirror images along with it.
+    """
+    face = sync_edits._face(sync_edits._model(doc), face_index, face_id)
+    now = sync_edits._radius(face)
+    if now is None or radius <= now:
+        return None
+    picked = com_get(face, "ID")
+    solids = _solids(doc)
+    if all_equal:
+        faces = sync_edits._equal_holes(doc, picked)
+    else:
+        faces = [picked] if only_this_face else _mirrored(doc, picked, now, solids)
+    growing = frozenset(faces)
+    worst: Wall | None = None
+    for each in faces:
+        bore = sync_edits._bore(sync_edits._face(sync_edits._model(doc), 0, each), now)
+        if bore is None or not bore.hole:
+            continue
+        along = [
+            _dot([p[k] - bore.centre[k] for k in range(3)], bore.axis)
+            for solid in solids
+            for face_, corners in solid
+            if face_ == each
+            for p in corners
+        ]
+        if along:
+            hole = Hole(bore.centre, bore.axis, min(along), max(along), radius, now)
+            wall = thinnest(solids, hole, growing)
+            worst = wall if worst is None else _thinner(worst, wall) if wall else worst
+    return _ask(doc, solids, worst)
+
+
+def _mirrored(
+    doc: Any, picked: int, radius: float, solids: list[list[tuple[int, Triangle]]]
+) -> list[int]:
+    """The picked face and the round faces of its size that mirror it across a base plane.
+
+    By the triangles first: asking Solid Edge about every face took 1 s for 48 faces.
+    """
+    points: dict[int, Triangle] = {}
+    for face, corners in solids[0]:
+        points.setdefault(face, []).extend(corners)
+    middles = {}
+    for face, corners in points.items():
+        low, high = _box(corners)
+        middles[face] = tuple((low[k] + high[k]) / 2 for k in range(3))
+    here = middles[picked]
+    images = [tuple(-c if k == at else c for k, c in enumerate(here)) for at in range(3)]
+    found = [picked]
+    for face, middle in middles.items():
+        if face != picked and any(math.dist(middle, image) < _SAME_SPOT for image in images):
+            size = sync_edits._radius(sync_edits._face(sync_edits._model(doc), 0, face))
+            if size is not None and abs(size - radius) <= sync_edits._SAME_RADIUS:
+                found.append(face)
+    return found
+
+
+def before_hollow(thickness: float) -> dict[str, Any] | None:
+    """The question to ask before the part is hollowed with a very thin wall, or None."""
+    if not 0 < thickness < THIN - _NOISE:
+        return None
+    return _question(thickness, f"all walls of the part would be only {_mm(thickness)} mm.", {})

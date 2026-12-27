@@ -2,6 +2,7 @@
 
 from typing import Any, Literal
 
+from solidedge_mcp.backends import walls
 from solidedge_mcp.backends.validation import validate_numerics
 from solidedge_mcp.managers import feature_manager
 
@@ -110,12 +111,16 @@ def create_primitive_cutout(
     radius: float = 0.0,
     height: float = 0.0,
     plane_index: int = 1,
+    allow_thin_wall: bool = False,
 ) -> dict[str, Any]:
     """Create a primitive cutout (removes material; no sketch needed).
 
     All coordinates/dimensions in mm. box: (x1,y1,z1)-(x2,y2,z2) corners.
     cylinder: center (x1,y1,z1), radius, height. sphere: center, radius.
     plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
+    A cylinder that would leave a wall under 1 mm, or break into another face, is not
+    cut and the reply is a question for the user (wall_left, what it is next to).
+    allow_thin_wall=true goes on: only when the user said so, knowing how thin it gets.
     """
     err = validate_numerics(
         x1=x1,
@@ -135,6 +140,13 @@ def create_primitive_cutout(
                 x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, plane_index=plane_index
             )
         case "cylinder":
+            # Solid Edge starts this cut on the plane, whatever z1 is (27 Dec 2026).
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(
+                    walls.before_hole, plane_index, x1, y1, radius, "Normal", height
+                )
+            ):
+                return ask
             return feature_manager.create_cylinder_cutout(
                 center_x=x1,
                 center_y=y1,

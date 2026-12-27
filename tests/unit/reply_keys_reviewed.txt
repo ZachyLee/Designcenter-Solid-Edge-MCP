@@ -820,6 +820,7 @@ views_requested
 visible
 volume_warning
 walk_seconds
+wall_face_id
 wall_type
 want_end_caps
 wanted
