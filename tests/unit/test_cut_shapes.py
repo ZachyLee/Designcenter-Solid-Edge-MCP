@@ -349,7 +349,10 @@ def test_the_copy_is_closed_and_deleted_and_the_part_is_in_front(tmp_path, monke
     folder.mkdir()
     monkeypatch.setattr(walls.wall_trial.tempfile, "mkdtemp", lambda prefix: str(folder))
     calls = []
-    copy = SimpleNamespace(Close=lambda save: calls.append(("close", save)))
+    copy = SimpleNamespace(
+        Activate=lambda: calls.append("copy in front"),
+        Close=lambda save: calls.append(("close", save)),
+    )
     app = SimpleNamespace(
         DisplayAlerts=True, Documents=SimpleNamespace(Open=lambda path, flag: copy)
     )
@@ -362,4 +365,4 @@ def test_the_copy_is_closed_and_deleted_and_the_part_is_in_front(tmp_path, monke
     with pytest.raises(ValueError), walls.wall_trial.copy_of(doc) as opened:
         assert opened is copy and (folder / "trial.par").exists()
         raise ValueError
-    assert calls == [("close", False), "in front"] and not folder.exists()
+    assert calls == ["copy in front", ("close", False), "in front"] and not folder.exists()

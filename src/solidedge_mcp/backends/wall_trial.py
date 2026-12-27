@@ -33,6 +33,8 @@ def copy_of(doc: Any) -> Iterator[Any]:
         doc.SaveCopyAs(path)
         with _no_alerts(doc.Application):
             copy = doc.Application.Documents.Open(path, _NO_WINDOW)
+        # A face move answers E_FAIL in a document that is not the active one (27 Dec 2026).
+        copy.Activate()
         yield copy
     finally:
         try:

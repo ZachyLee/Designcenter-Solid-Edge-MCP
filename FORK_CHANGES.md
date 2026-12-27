@@ -23,7 +23,7 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 A flat face that is moved takes its mirror image across a base plane along (live rules), so a wall between the two is counted
 from both sides. They can take other faces along too: the inner side of a tube went with the outer one, and the check
 warned of a break-through that did not happen. So before `move` asks about a wall, the move is made on a copy of the part
-(`SaveCopyAs` to the temp folder, opened without a window, thrown away after), and the wall that is told was measured
+(`SaveCopyAs` to the temp folder, opened without a window but as the active document, thrown away after), and the wall that is told was measured
 there. A safe move and `only_this_face` make no copy.
 
 Not covered: a revolved, swept, lofted, helical or normal cut, `through_next` and `from_to`, a sketch with an ellipse or a
