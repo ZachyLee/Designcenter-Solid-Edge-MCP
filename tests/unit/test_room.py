@@ -138,3 +138,9 @@ def test_measure_gap_asks_for_the_room_when_path_b_is_left_out(monkeypatch):
         room.in_front(machine, [0], 99)
     with pytest.raises(ValueError, match="No other part"):
         measuring._value(machine, "gap", [0], None, 2)
+
+
+def test_parts_that_only_share_an_edge_are_not_in_front_of_each_other():
+    face = [[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]]
+    beside = [(1.0, 0.0, 0.5), (1.0, 1.0, 0.5), (0.0, 1.0, 0.5)]
+    assert room._ahead(face, [beside]) is None
