@@ -59,7 +59,9 @@ Files: `backends/gaps.py`.
 
 - `query_component`, property `find` with `name`: looks for the user's words at every level and gives per file its
   `file_path`, how often it is placed and the `paths` (as measure, select_set and bounding_box take them). Nothing found:
-  it says so for all levels, with the `closest` names. Out of time (60 s): it says that it did not see everything.
+  it says so for all levels, with the `closest` names. Out of time (120 s, or 90 % of the
+  time one call may take): it says that it did not see everything.
+- Property `copies`: the 20 part files that are placed most often, counted at every level.
 - Property `list` names the parts that the subassemblies hold (`parts_inside`), or counts them when they are more than 40
   names. It may take 3 s for that; after that it only points to `find`.
 - A member of a family of assemblies (`track.asm!2200mm track`) is walked too; its parts were left out before.
@@ -88,6 +90,9 @@ Files: `backends/turned.py` (new), `arrange.py`, `query/_brep.py`, `tools/query.
   that face, and the first part there. The closest gap of two parts cannot give it: a bracket that stands on a plate
   has gap 0 to it, while its foot has 6.35 mm to a pad of the same plate.
 - `query_component`, property `interference`, says that it finds overlaps only, and names that measurement.
+- The check of one component names all other components instead of "against all other": on a machine with 5,598 parts
+  Solid Edge 2026 answered that with a status outside its own list. In an assembly above 1,000 parts a
+  subassembly with more than 200 parts is not checked: it would block Solid Edge for many minutes.
 - `transform_component` says after a move that the fit is not checked yet, and how to check it.
 - `manage_component` replace and `query_component`, property `bounding_box`, give the size of a turned part itself
   (`old_size`, `new_size`, `own_size`), not of the box around it: a 25.4 mm shaft was told as 30.4 mm.
@@ -585,7 +590,7 @@ Files: `backends/profile_path.py` (geometry, no COM), `SketchManager.draw_profil
 
 ### Volume in every feature reply
 
-Feature tools that change the solid now add `volume_mm3` and `volume_change_mm3` to a
+Feature tools that change the solid now add `volume_before_mm3`, `volume_mm3` and `volume_change_mm3` to a
 successful reply, and a `volume_warning` when the change contradicts the feature:
 nothing changed, a protrusion removed material, a cutout added material, or a cutout
 removed more than half of the body (an inverted cut). `create_extrude(operation="Cut")`

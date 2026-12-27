@@ -51,6 +51,10 @@ _TURNED = (
 #: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
 #: and answered nothing else, after several minutes.
 MAX_PARTS_EVERY_PAIR = 1000
+#: In an assembly above that size, one component is checked only up to this many parts in it. On
+#: the machine with 5,598 parts one part took 11 s, a subassembly of 182 parts 189 s, and one of
+#: 261 parts was not done after 240 s.
+MAX_PARTS_OF_ONE = 200
 
 #: Range boxes are read for the top level and the level under it only: one
 #: more COM call per node would double the walk on a big assembly.
@@ -75,7 +79,7 @@ _CHECK_TYPES = (
     (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN_OUT),
 )
 #: InterferenceComparisonConstants.
-_SET1_VS_ALL_OTHER = 2
+_SET1_VS_SET2 = 1
 _SET1_VS_ITSELF = 4
 #: InterferenceReportConstants: seInterferenceReportPartNames | ...InterferenceVolume.
 _REPORT_NAMES_AND_VOLUMES = 1 | 8
@@ -145,10 +149,14 @@ def _parts_up_to(collection: Any, limit: int) -> int:
     for at in range(collection.Count):
         if found >= limit:
             break
-        item = collection.Item(at + 1)
-        inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
-        found += _parts_up_to(inside, limit - found) if inside is not None else 1
+        found += _parts_in(collection.Item(at + 1), limit - found)
     return found
+
+
+def _parts_in(item: Any, limit: int) -> int:
+    """The same for one placed component: 1 for a part."""
+    inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
+    return _parts_up_to(inside, limit) if inside is not None else 1
 
 
 def _add_paths(doc: Any, clashes: list[dict[str, Any]], sides: list[tuple[Any, Any]]) -> None:
@@ -290,6 +298,18 @@ class QueryMixin:
         try:
             doc = self.doc_manager.get_active_document()
             return self._require_assembly(doc) or find_parts.find(doc, name)
+        except Exception as e:
+            return error_result(e)
+
+    def count_copies(self) -> dict[str, Any]:
+        """Which parts are placed most often, at every level of the active assembly.
+
+        Returns:
+            Dict with ``parts`` (file, how often it is placed), most first
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            return self._require_assembly(doc) or find_parts.copies(doc)
         except Exception as e:
             return error_result(e)
 
@@ -1003,10 +1023,25 @@ class QueryMixin:
                         "Solid Edge for many minutes. Give component_index to check one part."
                     }
                 set1 = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
+                set2: list[Any] = []
                 method = _SET1_VS_ITSELF
             else:
-                set1 = [occurrences.Item(component_index + 1)]
-                method = _SET1_VS_ALL_OTHER
+                # The others by name. "Set 1 against all other" (2) gave a status outside Solid
+                # Edge's own list on a machine with 5,598 parts, where this found the contact.
+                parts = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
+                set1 = [parts.pop(component_index)]
+                if (
+                    _parts_in(set1[0], MAX_PARTS_OF_ONE + 1) > MAX_PARTS_OF_ONE
+                    and _parts_up_to(occurrences, MAX_PARTS_EVERY_PAIR + 1) > MAX_PARTS_EVERY_PAIR
+                ):
+                    return {
+                        "error": f"Not checked: this subassembly holds more than {MAX_PARTS_OF_ONE}"
+                        f" parts and the assembly more than {MAX_PARTS_EVERY_PAIR}, so this would "
+                        "block Solid Edge for many minutes. Check a part or a smaller subassembly "
+                        "instead, or open this subassembly and check its parts there."
+                    }
+                set2 = parts
+                method = _SET1_VS_SET2
 
             # The fillers for the optional arguments must be 0: None gives a type
             # mismatch and Missing fails once NumInterferences is in the call.
@@ -1018,8 +1053,8 @@ class QueryMixin:
                 set1,
                 0,
                 method,
-                0,
-                0,
+                len(set2),
+                set2 or 0,
                 False,
                 0,
                 0,
@@ -1032,7 +1067,7 @@ class QueryMixin:
                 {"component_a": _clash_name(a), "component_b": _clash_name(b)} for a, b in sides
             ]
             if clashes:
-                _add_volumes(clashes, self._clash_report(doc, set1, method))
+                _add_volumes(clashes, self._clash_report(doc, set1, method, set2))
                 _add_paths(doc, clashes, sides)
             if int(status) not in _STATUS_NAMES and int(count) == 0:
                 # Seen on a 5,598-part assembly: a status outside Solid Edge's own list.
@@ -1053,7 +1088,7 @@ class QueryMixin:
             return error_result(e)
 
     @staticmethod
-    def _clash_report(doc: Any, set1: list[Any], method: int) -> str:
+    def _clash_report(doc: Any, set1: list[Any], method: int, set2: list[Any]) -> str:
         """The text of Solid Edge's own clash report (part names and volumes), or ""."""
         folder = tempfile.mkdtemp(prefix="solidedge-mcp-")
         # A new folder, so the file cannot exist: Solid Edge asks before it overwrites.
@@ -1067,8 +1102,8 @@ class QueryMixin:
                 set1,
                 0,
                 method,
-                0,
-                0,
+                len(set2),
+                set2 or 0,
                 False,
                 path,
                 _REPORT_NAMES_AND_VOLUMES,

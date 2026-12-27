@@ -92,6 +92,26 @@ def test_a_search_that_ran_out_of_time_does_not_say_no(monkeypatch):
     assert "Do not say that a part is not here" in reply["note"]
 
 
+def test_the_copies_of_each_part_are_counted_at_every_level_most_first():
+    reply = find_parts.copies(machine())
+    assert reply["parts"][0] == {"file": "Thompson rail.par", "placed": 2}
+    assert not any(".asm" in each["file"] for each in reply["parts"])
+    assert (reply["part_files"], reply["parts_placed"], reply["complete"]) == (7, 8, True)
+    assert "note" not in reply
+
+
+def test_a_count_that_ran_out_of_time_says_that_it_is_not_complete(monkeypatch):
+    monkeypatch.setattr(find_parts, "FIND_SECONDS", -1.0)
+    reply = find_parts.copies(machine())
+    assert reply["complete"] is False and "not complete" in reply["note"]
+
+
+@pytest.mark.parametrize(("limit", "seconds"), [("600", 120.0), ("", 108.0), ("0", 120.0)])
+def test_reading_stops_before_the_call_itself_is_stopped(monkeypatch, limit, seconds):
+    monkeypatch.setenv("SOLIDEDGE_MCP_CALL_TIMEOUT", limit)
+    assert find_parts._seconds() == seconds
+
+
 def test_a_common_name_gives_a_short_reply():
     doc = Doc(
         *(Placed("bolt.par") for _ in range(50)), *(Placed(f"bolt {n}.par") for n in range(30))

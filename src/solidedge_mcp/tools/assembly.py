@@ -237,6 +237,7 @@ def query_component(
     property: Literal[
         "list",
         "find",
+        "copies",
         "info",
         "bounding_box",
         "bom",
@@ -270,7 +271,9 @@ def query_component(
     'find': where is the part the user names? name takes the user's words; it looks
     at every level, also inside subassemblies, and gives per file its file_path,
     how often it is placed and the paths. 'list' is the top level only.
-    list/bom/structured_bom/tree/count/missing_files ignore component_index.
+    'copies': which parts are placed most often? The 20 part files with the most
+    copies, counted at every level, and how many part files and parts there are.
+    list/copies/bom/structured_bom/tree/count/missing_files ignore component_index.
     'missing_files': files the assembly cannot find, also inside subassemblies,
     and files it takes from outside its own folder (they would be missing on
     another computer). Suppressed parts are named as suppressed_components.
@@ -284,7 +287,8 @@ def query_component(
     face of the placed part is (geometry), and for a cylinder its base_point
     (mm), axis and radius, in the part's own coordinates.
     'interference' checks component_index against all others, or every
-    pair when component_index is omitted (up to 1,000 parts): count, and
+    pair when component_index is omitted (up to 1,000 parts; above that one part
+    or a subassembly of up to 200 parts at a time, which can take minutes): count, and
     per clash the two components, volume_mm3 when Solid Edge reports it, and
     path_a/path_b: where each sits, also inside a subassembly (null when
     unclear). Give such a path to select_set (add, object_type 'occurrence')
@@ -296,6 +300,8 @@ def query_component(
             return assembly_manager.list_components()
         case "find":
             return assembly_manager.find_component(name=name)
+        case "copies":
+            return assembly_manager.count_copies()
         case "info":
             return assembly_manager.get_component_info(component_index=idx)
         case "bounding_box":

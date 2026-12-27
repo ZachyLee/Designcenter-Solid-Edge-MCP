@@ -851,3 +851,5 @@ work_seconds
 working_views
 x_count
 y_count
+part_files
+parts_placed
