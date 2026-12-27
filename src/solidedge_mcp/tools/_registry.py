@@ -24,6 +24,7 @@ import anyio.to_thread
 
 from solidedge_mcp.backends.com_thread import on_com_thread
 from solidedge_mcp.backends.errors import error_result
+from solidedge_mcp.backends.measuring import warnings as watch_warnings
 from solidedge_mcp.backends.volume_report import (
     Expectation,
     active_body_box,
@@ -101,6 +102,22 @@ def _never_raises(fn: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
+def _checks_watches(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Add to the reply what the tool did to the limits the user asked to watch.
+
+    After a failure too: an edit that ended in an error can have changed the model.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        result = fn(*args, **kwargs)
+        if isinstance(result, dict):
+            result.update(watch_warnings())
+        return result
+
+    return wrapper
+
+
 def tool_annotations(
     *,
     read_only: bool = False,
@@ -144,6 +161,8 @@ def register_tool(
     if volume is not None:
         fn = _reports_volume(fn, volume)
     guarded = _never_raises(in_millimetres(fn))
+    if com and not read_only:
+        guarded = _checks_watches(guarded)
     return mcp.tool(
         _off_the_loop(on_com_thread(guarded) if com else guarded),
         tags=tags,

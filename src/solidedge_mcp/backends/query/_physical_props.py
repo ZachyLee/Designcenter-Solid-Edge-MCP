@@ -5,9 +5,8 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import gaps
+from .. import measuring
 from ..comutil import com_get, owned_style_for
-from ..constants import DocumentTypeConstants
 from ..logging import get_logger
 from ._base import QueryManagerBase, all_faces, body_of, r8_array
 
@@ -364,7 +363,7 @@ class PhysicalPropsMixin(QueryManagerBase):
         except Exception as e:
             return error_result(e)
 
-    def get_user_physical_properties(self, density: float = 7850.0) -> dict[str, Any]:
+    def get_user_physical_properties(self, density: float = 0.0) -> dict[str, Any]:
         """
         Get physical properties of the active part.
 
@@ -376,8 +375,8 @@ class PhysicalPropsMixin(QueryManagerBase):
         ``source`` of "user_override" or "computed".
 
         Args:
-            density: Density (kg/m³) used only for the computed fallback
-                (default 7850 = steel). Ignored when user overrides exist.
+            density: Density (kg/m³) used only for the computed fallback (default: that of
+                the part's material, else 7850 = steel). Ignored when user overrides exist.
 
         Returns:
             Dict with volume, area, mass, center of gravity, etc.
@@ -407,13 +406,15 @@ class PhysicalPropsMixin(QueryManagerBase):
                 return props
 
             # No usable user-set overrides -> compute from geometry.
-            computed = self.get_mass_properties(density)
+            own = 0.0 if density else measuring.material_density(doc)
+            used = density or own or 7850.0
+            computed = self.get_mass_properties(used)
             if "error" not in computed:
                 computed["source"] = "computed"
-                computed["note"] = (
-                    "No user-set physical properties were found; values were "
-                    f"computed from geometry at density={density} kg/m³. Assign a "
-                    "material/density for an exact mass."
+                computed["note"] = f"Computed from the shape at {used:g} kg/m³, " + (
+                    "the density of the part's material."
+                    if own
+                    else "not a density the part has: assign a material for an exact mass."
                 )
             return computed
         except Exception as e:
@@ -456,19 +457,56 @@ class PhysicalPropsMixin(QueryManagerBase):
         face_id_a: int = -1,
         face_id_b: int = -1,
     ) -> dict[str, Any]:
-        """The closest gap between two placed parts, or two faces of the open part (metres)."""
+        """Closest gap of two parts or faces (metres); of two faces also angle and centres."""
         try:
             doc = self.doc_manager.get_active_document()
-            if com_get(doc, "Type") in (
-                DocumentTypeConstants.igAssemblyDocument,
-                DocumentTypeConstants.igWeldmentAssemblyDocument,
-            ):
-                if not path_a or not path_b:
-                    return {"error": "In an assembly give path_a and path_b, one per part."}
-                return gaps.placed_gap(doc, path_a, path_b, face_id_a, face_id_b)
-            if path_a or path_b or face_id_a < 0 or face_id_b < 0:
-                return {"error": "In a part give face_id_a and face_id_b, and no paths."}
-            return gaps.face_gap(doc, face_id_a, face_id_b)
+            return measuring.between(doc, path_a, path_b, face_id_a, face_id_b)
+        except Exception as e:
+            return error_result(e)
+
+    def watch(
+        self,
+        action: str,
+        name: str,
+        of: str,
+        at_least: float | None,
+        at_most: float | None,
+        path_a: list[int] | None,
+        path_b: list[int] | None,
+        face_id_a: int,
+        face_id_b: int,
+        size: str,
+    ) -> dict[str, Any]:
+        """Watched limits (see ``measuring``); at_least and at_most in mm, degrees, mm3 or kg."""
+        try:
+            match action:
+                case "watches":
+                    return measuring.list_watches()
+                case "unwatch":
+                    return measuring.remove_watch(name)
+                case _:
+                    return measuring.add_watch(
+                        self.doc_manager.get_active_document(),
+                        name,
+                        of,
+                        at_least,
+                        at_most,
+                        path_a,
+                        path_b,
+                        face_id_a,
+                        face_id_b,
+                        size,
+                    )
+        except Exception as e:
+            return error_result(e)
+
+    def goal_seek(
+        self, of: str, target: float, name: str, face_id: int, face_id_a: int, face_id_b: int
+    ) -> dict[str, Any]:
+        """Change a size or move a face until ``of`` is ``target`` (mm, degrees, mm3 or kg)."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return measuring.goal_seek(doc, of, target, name, face_id, face_id_a, face_id_b)
         except Exception as e:
             return error_result(e)
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from . import measuring as _measuring
 from . import placement_undo as _placement_undo
 from . import sync_edits as _sync_edits
 from .comutil import com_get, document_name, document_path
@@ -391,6 +392,7 @@ class DocumentManager:
             # which is meant costs nothing and cannot be missed.
             # Before the close: a closed document no longer gives its name.
             _sync_edits.forget(doc)
+            ended = _measuring.forget(doc)
             doc.Close(bool(save))
             _placement_undo.forget(doc)
             self.active_document = None
@@ -405,7 +407,7 @@ class DocumentManager:
                     app.DisplayAlerts = True
 
             _logger.info(f"Closed document: {doc_name} (saved={save})")
-            return {"status": "closed", "document": doc_name, "saved": save}
+            return {"status": "closed", "document": doc_name, "saved": save, **ended}
         except Exception as e:
             # Make sure alerts are re-enabled
             try:
@@ -595,6 +597,7 @@ class DocumentManager:
     def on_connection_lost(self) -> None:
         """Drop every cached COM pointer after Solid Edge goes away."""
         self.active_document = None
+        _measuring.forget()
         if self.sketch_manager is not None:
             self.sketch_manager.clear_state()
 
@@ -845,7 +848,12 @@ class DocumentManager:
             _placement_undo.forget()
             _sync_edits.forget()
 
-            result = {"status": "closed_all", "closed": closed, "total": count}
+            result = {
+                "status": "closed_all",
+                "closed": closed,
+                "total": count,
+                **_measuring.forget(),
+            }
             if errors:
                 result["errors"] = errors
             return result

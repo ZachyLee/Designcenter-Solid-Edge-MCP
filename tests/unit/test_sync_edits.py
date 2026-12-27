@@ -796,3 +796,56 @@ def test_all_equal_with_only_this_face_is_refused():
         sync_edits.resize_cylinder(
             _PlateDoc(), 0, 0.006, face_id=11, all_equal=True, only_this_face=True
         )
+
+
+# --- a refusal that takes earlier edits back as well (27 Dec 2026) -----------
+
+
+def _refuses_and_takes_all_back(doc, monkeypatch):
+    """What Solid Edge did: past 60 mm it refuses, and the body is as at the last save."""
+    faces = 5
+    monkeypatch.setattr(sync_edits, "_state", lambda doc: (doc.length, faces))
+    works = doc._linear_move
+
+    def move(count, moved, connected, precedence, *rest):
+        if rest[8] > 0.06:
+            doc.length = 0.5
+            raise RuntimeError("The server threw an exception.")
+        works(count, moved, connected, precedence, *rest)
+
+    doc.model.SyncLinearMove.side_effect = move
+
+
+def test_a_refused_move_keeps_the_edits_made_before_it(monkeypatch):
+    doc = _Doc(ordered=False)
+    _refuses_and_takes_all_back(doc, monkeypatch)
+    sync_edits.move_face(doc, 1, 0.01)
+    sync_edits.move_face(doc, 1, 0.02)
+    with pytest.raises(RuntimeError, match="threw an exception"):
+        sync_edits.move_face(doc, 1, 0.07)
+    assert doc.length == pytest.approx(0.53)
+    assert sync_edits.undo(doc)["status"] == "undone"
+    assert doc.length == pytest.approx(0.51)
+
+
+def test_when_they_cannot_be_made_again_the_error_says_what_was_lost(monkeypatch):
+    doc = _Doc(ordered=False)
+    _refuses_and_takes_all_back(doc, monkeypatch)
+    sync_edits.move_face(doc, 1, 0.01)
+    monkeypatch.setattr(sync_edits, "_again", MagicMock(side_effect=RuntimeError("no")))
+    with pytest.raises(sync_edits.EditRefused, match="NOT as it was before this step"):
+        sync_edits.move_face(doc, 1, 0.07)
+    assert not sync_edits.has_record(doc)  # the record does not fit this body any more
+
+
+def test_joined_moves_are_one_undo_and_leave_other_edits_alone():
+    doc, other = _Doc(ordered=False), _Doc("other.par", ordered=False)
+    sync_edits.move_face(doc, 1, 0.005)
+    sync_edits.move_face(other, 1, 0.001)
+    sync_edits.move_face(doc, 1, 0.03)
+    sync_edits.move_face(doc, 1, -0.01)
+    sync_edits.join_moves(doc, 2)
+    assert sync_edits.undo(doc)["distance"] == pytest.approx(-0.02)
+    assert doc.length == pytest.approx(0.505)
+    assert sync_edits.undo(doc)["distance"] == pytest.approx(-0.005)
+    assert sync_edits.undo(other)["status"] == "undone"

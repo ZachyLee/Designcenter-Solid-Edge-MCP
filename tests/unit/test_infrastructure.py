@@ -407,6 +407,15 @@ class TestCloseSaysWhetherToSave:
 
         doc.Close.assert_called_once_with(True)
 
+    def test_close_ends_the_watches_of_that_file_and_says_which(self, monkeypatch):
+        dm, doc = self._manager()
+        forget = MagicMock(return_value={"watches_ended": ["wall"]})
+        monkeypatch.setattr("solidedge_mcp.backends.documents._measuring.forget", forget)
+
+        assert dm.close_document(save=False)["watches_ended"] == ["wall"]
+
+        forget.assert_called_once_with(doc)
+
     def test_a_document_that_will_not_clear_dirty_is_still_discarded(self):
         """The suppressed Dirty write is exactly how this went wrong before."""
         dm, doc = self._manager(dirty=True)
