@@ -101,6 +101,9 @@ YZ
 Z
 abort_all
 accumulated_profiles
+activated
+activated_count
+activated_note
 active
 active_document
 active_sketch

@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from solidedge_mcp.backends import gaps, placement_undo
+from solidedge_mcp.backends import errors, gaps, placement_undo
 
 
 class _Box:
@@ -275,3 +275,42 @@ def test_turned_is_right_handed_about_a_line():
     now = gaps.turned(start, (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), math.pi / 2)
     assert now[12:15] == pytest.approx([1.0, 1.0, 0.0])
     assert now[:3] == pytest.approx([0.0, 1.0, 0.0])
+
+
+class _Asleep(_Assembly):
+    """MinimumDistance refuses parts whose top-level occurrence is inactive; it says "True" too."""
+
+    def MinimumDistance(self, a, b):  # noqa: N802 - COM member name
+        for shape in (a, b):
+            box = self._solid(shape)
+            if (box.parent or box).__dict__.get("Activate") is not True:
+                raise errors._ComError(-2147467259, "E_FAIL", None, None)
+        return super().MinimumDistance(a, b)
+
+
+def test_an_inactive_part_is_made_active_and_the_reply_says_so():
+    inner = _Box("plate", (0.3, 0, 0), (0.4, 1, 1))
+    other = _Box("far", (5, 0, 0), (6, 1, 1))
+    doc = _Asleep(_Box("a", (0, 0, 0), (0.1, 1, 1)), _Box("sub", parts=[inner]), other)
+    reply = gaps.placed_gap(doc, [0], [1, 0])
+    assert reply["distance"] == pytest.approx(0.2)
+    assert reply["activated"] == ["a", "sub"]
+    assert reply["activated_count"] == 2
+    assert not hasattr(other, "Activate")  # only what the measuring needs
+    assert "activated" not in gaps.placed_gap(doc, [0], [1, 0])
+
+
+def test_a_move_until_a_hit_does_not_go_through_an_inactive_part():
+    doc = _Asleep(_pin(), _block("wall", 0.05))
+    reply = gaps.move_until_hit(doc, 0, (0.0, 0.0, 0.2))
+    assert reply["status"] == "hit" and reply["distance"] == pytest.approx(0.03, abs=1e-4)
+    assert "could_not_be_checked" not in reply
+
+
+def test_another_failure_is_passed_on_and_wakes_nothing():
+    parts = [_Box(name, (at, 0, 0), (at + 0.5, 1, 1)) for at, name in enumerate("ab")]
+    doc = _Assembly(*parts)
+    doc.MinimumDistance = MagicMock(side_effect=ValueError("no solid"))
+    with pytest.raises(ValueError, match="no solid"):
+        gaps.placed_gap(doc, [0], [1])
+    assert not any(hasattr(part, "Activate") for part in parts)

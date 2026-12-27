@@ -6,6 +6,18 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### Measuring inactive parts
+
+- `measure`, types `gap` and `watch`, and `transform_component`, method `move_until_hit` (and turning until a hit), make
+  the parts active that Solid Edge has to measure, and name them in `activated`. Only the top-level parts or subassemblies
+  that are measured, never the whole machine. They stay active: of a subassembly it can not be read what it was.
+
+Why: big assemblies are often saved with their parts inactive, and `MinimumDistance` answers E_FAIL for those. The gap was
+an error, and a part that was moved until it hits went 1,500 mm through its neighbours with `no_hit` (Solid Edge 2026,
+a subassembly of a press brake with 182 parts). The clash check, the face list and the search by name work without this.
+
+Files: `backends/gaps.py`.
+
 ### A part inside a subassembly
 
 - `query_component`, property `find` with `name`: looks for the user's words at every level and gives per file its
