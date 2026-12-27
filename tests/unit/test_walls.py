@@ -164,4 +164,6 @@ def test_a_hole_grows_together_with_its_mirror_image(part, monkeypatch):
     ask = walls.before_resize(**grown, only_this_face=False)
     assert ask["wall_left"] == pytest.approx(0.6 * MM, abs=1e-5)
     assert walls.before_resize(**grown, only_this_face=True) is None
+    # A smaller hole makes every wall thicker, so a wall that is thin already is no question.
+    monkeypatch.setattr(walls, "THIN", 20 * MM)
     assert walls.before_resize(**{**grown, "radius": 2 * MM}, only_this_face=False) is None

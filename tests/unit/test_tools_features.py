@@ -81,6 +81,7 @@ _FEATURE_SUBMODULES = [
 @pytest.fixture
 def mock_mgr(monkeypatch):
     mgr = MagicMock()
+    mgr.before_cut.return_value = None  # no thin wall to ask about
     for mod in _FEATURE_SUBMODULES:
         monkeypatch.setattr(f"{mod}.feature_manager", mgr)
     return mgr

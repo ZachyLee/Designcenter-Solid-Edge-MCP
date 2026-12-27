@@ -170,8 +170,9 @@ def _mm(metres: float) -> str:
 def _question(left: float | None, what: str, extra: dict[str, Any]) -> dict[str, Any]:
     return {
         "error": (
-            f"Nothing was changed yet: {what} Tell the user this and ask what they want, with a "
-            "size or place that leaves more wall. allow_thin_wall=true makes the change; use it "
+            f"Nothing was changed yet: {what} Solid Edge did not refuse it: this server asks first "
+            "when a wall gets under 1 mm. Tell the user the wall and ask what they want, with a "
+            "size or place that leaves more. allow_thin_wall=true makes the change; use it "
             "only when the user said to go on although the wall gets this thin."
         ),
         **({} if left is None else {"wall_left": left}),
