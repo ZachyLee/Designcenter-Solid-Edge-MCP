@@ -13,12 +13,15 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
   has gap 0 to it, while its foot has 6.35 mm to a pad of the same plate.
 - `query_component`, property `interference`, says that it finds overlaps only, and names that measurement.
 - `transform_component` says after a move that the fit is not checked yet, and how to check it.
+- `manage_component` replace and `query_component`, property `bounding_box`, give the size of a turned part itself
+  (`old_size`, `new_size`, `own_size`), not of the box around it: a 25.4 mm shaft was told as 30.4 mm.
 
 Why: in trial chats "no new clash" was told as "it still fits" with 1.35 mm left (3 of 3), and a slide moved into a
 cylinder was told as done (2 of 5). Limits: flat faces only; it looks along the face's own direction; a part that
 the face is already in is named in `overlaps`, not measured.
 
-Files: `backends/room.py` (new), `measuring.py`, `assembly/_query.py`, `tools/assembly.py`, `tools/query.py`.
+Files: `backends/room.py` (new), `measuring.py`, `arrange.py`, `comutil.py`, `assembly/_query.py`,
+`tools/assembly.py`, `tools/query.py`, `tools/_units.py`.
 
 ### Angle, centre distance, watched limits, goal seek
 

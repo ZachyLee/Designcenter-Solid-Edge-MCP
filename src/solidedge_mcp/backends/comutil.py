@@ -56,6 +56,19 @@ def solid_models(doc: Any) -> list[tuple[int, Any]]:
     return found
 
 
+def body_size(doc: Any) -> list[float] | None:
+    """The size of a one-body part along its own axes, or None when it cannot be read.
+
+    Occurrence.GetRangeBox puts a box around the turned box of the part: a shaft of 25.4 mm
+    that is turned about its own axis reads up to 35.9 mm there (Solid Edge 2026).
+    """
+    with contextlib.suppress(Exception):
+        if doc.Models.Count == 1:
+            low, high = doc.Models.Item(1).Body.GetRange([0.0] * 3, [0.0] * 3)
+            return [float(b - a) for a, b in zip(low, high, strict=True)]
+    return None
+
+
 def late_bound(item: Any) -> Any:
     """A raw dispatch object as a proxy whose members can be read."""
     with contextlib.suppress(Exception):

@@ -192,6 +192,31 @@ def test_swap_all_reaches_the_copy_in_a_subassembly_by_its_reference():
     assert reply["was"][0]["old_file"] == FOLDER + "m6.par"
 
 
+def test_swap_tells_the_size_of_a_turned_part_itself():
+    def body(*size):
+        model = MagicMock()
+        model.Body.GetRange.return_value = ((0.0, 0.0, 0.0), size)
+        return _List([model])
+
+    shaft = _Placed("d25.par", half=(0.0152, 0.254, 0.0152))
+    shaft.Models = body(0.0254, 0.508, 0.0254)
+    doc = _Assembly(shaft)
+    replace = doc.ReplaceComponents
+
+    def swapped(shapes, file, option):
+        replace(shapes, file, option)
+        shaft.Models, shaft.half = body(0.028, 0.508, 0.028), (0.0168, 0.254, 0.0168)
+
+    doc.ReplaceComponents = swapped
+    was = arrange.swap(doc, [[0]], FOLDER + "d28.par")["was"][0]
+    assert was["old_size"] == pytest.approx([0.0254, 0.508, 0.0254])
+    assert was["new_size"] == pytest.approx([0.028, 0.508, 0.028])
+    # The new part cannot be read: both sizes are boxes then, never one of each.
+    doc.ReplaceComponents = lambda *a: (replace(*a), setattr(shaft, "Models", object()))
+    was = arrange.swap(doc, [[0]], FOLDER + "d30.par")["was"][0]
+    assert was["old_size"] == was["new_size"] == pytest.approx([0.0336, 0.508, 0.0336])
+
+
 def test_a_subassembly_placed_twice_gives_its_part_once():
     inner = _Placed("m6.par")
     doc = _Assembly(_Placed("sub.asm", inside=[inner]), _Placed("sub.asm", inside=[inner]))

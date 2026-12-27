@@ -272,7 +272,8 @@ def query_component(
     Per-component properties use 0-based component_index (default 0).
     'bounding_box' also takes path instead: 0-based indexes down the tree
     (as in 'tree' and select_set) for a part inside a subassembly, e.g.
-    [2, 0]; the box is in the top assembly's coordinates.
+    [2, 0]; the box is in the top assembly's coordinates. For a turned part
+    it is larger than the part: own_size is then the part itself.
     'occurrence' looks up by internal_id instead.
     'face' needs path (one step for a top-level part) and face_id: what that
     face of the placed part is (geometry), and for a cylinder its base_point

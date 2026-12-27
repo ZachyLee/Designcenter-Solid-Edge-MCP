@@ -97,6 +97,33 @@ class TestGetOccurrenceBoundingBox:
         assert result["min"] == [1.0, 2.0, 3.0]
         assert result["size"] == pytest.approx([0.5, 0.5, 0.5])
 
+    def test_a_turned_part_gives_its_own_size_too(self, asm_mgr):
+        am, doc = asm_mgr
+        shaft = MagicMock()
+        shaft.GetRangeBox.return_value = ((0.0, 0.0, 0.0), (0.0304, 0.508, 0.0304))
+        shaft.OccurrenceDocument.Models.Count = 1
+        body = shaft.OccurrenceDocument.Models.Item.return_value.Body
+        body.GetRange.return_value = ((0.0, 0.0, 0.0), (0.0254, 0.508, 0.0254))
+        doc.Occurrences.Count = 1
+        doc.Occurrences.Item.return_value = shaft
+
+        shaft.GetMatrix.return_value = (0.8, 0, -0.6, 0, 0, 1, 0, 0, 0.6, 0, 0.8, 0, 5, 5, 5, 1)
+        result = am.get_occurrence_bounding_box(0)
+        assert result["size"] == pytest.approx([0.0304, 0.508, 0.0304])
+        assert result["own_size"] == pytest.approx([0.0254, 0.508, 0.0254])
+        assert "turned" in result["note"]
+
+        shaft.OccurrenceDocument.Models.Count = 2  # which body is the part? then only the note
+        result = am.get_occurrence_bounding_box(0)
+        assert "own_size" not in result and "turned" in result["note"]
+
+        # Turned by a quarter: the box is as large as the part.
+        shaft.GetMatrix.return_value = (0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 5, 5, 5, 1)
+        assert "note" not in am.get_occurrence_bounding_box(0)
+
+        shaft.GetMatrix.side_effect = RuntimeError("no matrix")
+        assert "error" not in am.get_occurrence_bounding_box(0)
+
     def test_path_past_the_end_of_a_level(self, asm_mgr):
         am, doc = asm_mgr
         sub = MagicMock()
