@@ -175,6 +175,7 @@ circle
 circles
 clashes
 closed
+closest
 closure_type
 cm
 code
@@ -441,6 +442,7 @@ made
 made_synchronous
 manifest
 mass
+match_count
 matches
 mated
 material
@@ -563,6 +565,7 @@ part_filename
 part_key
 partial_failures
 parts
+parts_inside
 path
 path_a
 path_b
@@ -658,6 +661,7 @@ screen_updating_error
 screen_x
 screen_y
 seam
+searched
 seconds
 section_cuts
 section_type

@@ -1100,7 +1100,8 @@ class TestTransformUnits:
         doc.Occurrences.Item.side_effect = lambda index: parts[index - 1]
         reply = am.list_components()
         assert next(iter(reply)) == "note"
-        assert "Top level only. Slide.asm hold parts" in reply["note"]
+        assert "Top level only" in reply["note"] and "find" in reply["note"]
+        assert list(reply["parts_inside"]) == ["Slide.asm"]
 
         doc.Occurrences.Count = 1
         assert "note" not in am.list_components()

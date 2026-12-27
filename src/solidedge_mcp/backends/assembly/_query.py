@@ -9,7 +9,7 @@ import tempfile
 import time
 from typing import Any
 
-from solidedge_mcp.backends import arrange
+from solidedge_mcp.backends import arrange, find_parts
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import body_size, describe_document_type
@@ -259,22 +259,37 @@ class QueryMixin:
 
                 components.append(comp)
 
-            files = dict.fromkeys(str(c["file_path"]).replace("/", "\\") for c in components)
-            inside = [f.rsplit("\\", 1)[-1] for f in files if f.lower().endswith(".asm")]
             # First, because a client can cut a long reply: a part one level down was then
             # reported as "not in the assembly" (26 Dec 2026).
-            note = {
-                "note": (
-                    f"Top level only. {', '.join(inside[:12])} hold parts of their own: "
-                    "property tree lists them. Look there before you say that a part is not here."
-                )
-            }
             return {
-                **(note if inside else {}),
+                **self._inside(doc),
                 "components": components,
                 "count": len(components),
                 **arrange.suppressed_names(doc),
             }
+        except Exception as e:
+            return error_result(e)
+
+    @staticmethod
+    def _inside(doc: Any) -> dict[str, Any]:
+        """What the list leaves out. The list itself never fails over it."""
+        try:
+            return find_parts.inside(doc)
+        except Exception:
+            return {"note": "Top level only: property find looks at every level."}
+
+    def find_component(self, name: str) -> dict[str, Any]:
+        """Find parts and subassemblies by name at every level of the active assembly.
+
+        Args:
+            name: The name, or some words of it. A file matches when it has them all.
+
+        Returns:
+            Dict with ``matches`` (file, how often it is placed and the paths), or ``closest``
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            return self._require_assembly(doc) or find_parts.find(doc, name)
         except Exception as e:
             return error_result(e)
 

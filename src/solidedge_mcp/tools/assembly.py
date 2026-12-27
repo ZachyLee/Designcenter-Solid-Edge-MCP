@@ -236,6 +236,7 @@ def manage_component(
 def query_component(
     property: Literal[
         "list",
+        "find",
         "info",
         "bounding_box",
         "bom",
@@ -262,9 +263,13 @@ def query_component(
     internal_id: int = 0,
     path: list[int] | None = None,
     face_id: int = -1,
+    name: str = "",
 ) -> dict[str, Any]:
     """Read assembly component data (read-only).
 
+    'find': where is the part the user names? name takes the user's words; it looks
+    at every level, also inside subassemblies, and gives per file its file_path,
+    how often it is placed and the paths. 'list' is the top level only.
     list/bom/structured_bom/tree/count/missing_files ignore component_index.
     'missing_files': files the assembly cannot find, also inside subassemblies,
     and files it takes from outside its own folder (they would be missing on
@@ -289,6 +294,8 @@ def query_component(
     match property:
         case "list":
             return assembly_manager.list_components()
+        case "find":
+            return assembly_manager.find_component(name=name)
         case "info":
             return assembly_manager.get_component_info(component_index=idx)
         case "bounding_box":
