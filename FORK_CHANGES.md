@@ -6,6 +6,21 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### A part inside a subassembly
+
+- `query_component`, property `find` with `name`: looks for the user's words at every level and gives per file its
+  `file_path`, how often it is placed and the `paths` (as measure, select_set and bounding_box take them). Nothing found:
+  it says so for all levels, with the `closest` names. Out of time (60 s): it says that it did not see everything.
+- Property `list` names the parts that the subassemblies hold (`parts_inside`), or counts them when they are more than 40
+  names. It may take 3 s for that; after that it only points to `find`.
+- A member of a family of assemblies (`track.asm!2200mm track`) is walked too; its parts were left out before.
+
+Why: asked for "the overender shaft", which sits in a subassembly, the agent answered 3 of 3 times that there is no such
+part, because the list names the top level only and a part there had a similar name. Measured on Solid Edge 2026: 96 placed
+parts and subassemblies 1.3 s, 6,067 of them 40 s.
+
+Files: `backends/find_parts.py` (new), `arrange.py`, `assembly/_query.py`, `tools/assembly.py`.
+
 ### Which end of a turned part
 
 - `query_body`, property `faces`, says when the part sits turned in the open assembly (`turned_in`), what its axes are

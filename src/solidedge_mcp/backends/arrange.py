@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import time
 from collections.abc import Iterator
 from typing import Any, NamedTuple
@@ -80,26 +81,47 @@ def _matrix(occurrence: Any) -> list[float]:
     return [float(value) for value in occurrence.GetMatrix([0.0] * 16)]
 
 
+def is_assembly(file: str) -> bool:
+    """Also a member of a family of assemblies: "track.asm!2200mm track"."""
+    return re.search(r"\.asm(!|$)", file, re.IGNORECASE) is not None
+
+
+class _Until(NamedTuple):
+    time: float
+    seconds: float
+
+
+def stop_at(seconds: float) -> _Until:
+    return _Until(time.monotonic() + seconds, seconds)
+
+
 def _every(doc: Any, seconds: float = WALK_SECONDS) -> Iterator[tuple[tuple[int, ...], str]]:
     """Path and file of each placed part and subassembly. Raises when it takes too long."""
-    until = time.monotonic() + seconds
+    return _walk(doc.Occurrences, (), stop_at(seconds))
 
-    def walk(collection: Any, above: tuple[int, ...]) -> Iterator[tuple[tuple[int, ...], str]]:
-        for at in range(int(collection.Count)):
-            if time.monotonic() > until:
-                raise ValueError(
-                    f"The assembly is too big to read all its parts in {seconds:g} s. "
-                    "Open the subassembly on its own, or name the parts by path."
-                )
-            item, path = collection.Item(at + 1), (*above, at)
-            file = _file(item, len(path))
-            yield path, file
-            if file.lower().endswith(".asm"):
-                inside = com_get(item, "SubOccurrences")
-                if inside is not None:
-                    yield from walk(inside, path)
 
-    return walk(doc.Occurrences, ())
+def _below(
+    item: Any, path: tuple[int, ...], until: _Until
+) -> Iterator[tuple[tuple[int, ...], str]]:
+    """The same for what one placed subassembly holds."""
+    inside = com_get(item, "SubOccurrences")
+    return iter(()) if inside is None else _walk(inside, path, until)
+
+
+def _walk(
+    collection: Any, above: tuple[int, ...], until: _Until
+) -> Iterator[tuple[tuple[int, ...], str]]:
+    for at in range(int(collection.Count)):
+        if time.monotonic() > until.time:
+            raise ValueError(
+                f"The assembly is too big to read all its parts in {until.seconds:g} s. "
+                "Open the subassembly on its own, or name the parts by path."
+            )
+        item, path = collection.Item(at + 1), (*above, at)
+        file = _file(item, len(path))
+        yield path, file
+        if is_assembly(file):
+            yield from _below(item, path, until)
 
 
 # ---------------------------------------------------------------------------
