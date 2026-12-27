@@ -319,7 +319,7 @@ def face_operation(
             direction = given if any(given) else None
             if not allow_thin_wall and (
                 ask := feature_manager.before_cut(
-                    walls.before_move, face_index, face_id, distance, direction
+                    walls.before_move, face_index, face_id, distance, direction, only_this_face
                 )
             ):
                 return ask

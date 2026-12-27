@@ -224,11 +224,9 @@ def test_a_cylinder_is_checked_from_its_start_height(part):
     assert "error" in features.create_primitive_cutout(**round_cut, z1=6 * MM, height=3.5 * MM)
 
 
-def test_a_minus_height_cuts_down_from_the_start(part):
-    given = {"x1": 20 * MM, "y1": 15 * MM, "radius": 3 * MM, "z1": 0.01, "height": -0.004}
-    assert features.create_primitive_cutout("cylinder", **given) == {}
-    ((_, cut),) = part.made
-    assert (cut["center_z"], cut["height"]) == (pytest.approx(0.006), pytest.approx(0.004))
+def test_a_minus_height_is_refused(part):
+    reply = features.create_primitive_cutout("cylinder", radius=0.003, z1=0.01, height=-0.004)
+    assert "positive" in reply["error"] and part.made == []
 
 
 @pytest.mark.parametrize(
@@ -274,3 +272,11 @@ def test_a_hole_that_moves(part, monkeypatch):
     assert move(-6.5)["wall_left"] == pytest.approx(0.5 * MM, abs=1e-5)
     assert move(-5) is None and move(6.5) is None
     assert move(0.0, 3) is None  # along its own axis no wall changes
+
+
+def test_a_face_whose_mirror_image_moves_too(part, monkeypatch):
+    """The live rules move both sides of a plate that lies in the middle of a base plane."""
+    monkeypatch.setattr(walls, "_solids", lambda _: [_box(_mm(0, 0, -5), _mm(40, 30, 5))])
+    given = {"type": "move", "face_id": 2, "distance": -4.7 * MM}
+    assert features.face_operation(**given)["wall_left"] == pytest.approx(0.6 * MM)
+    assert features.face_operation(**given, only_this_face=True) == {}
