@@ -142,5 +142,6 @@ def test_measure_gap_asks_for_the_room_when_path_b_is_left_out(monkeypatch):
 
 def test_parts_that_only_share_an_edge_are_not_in_front_of_each_other():
     face = [[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]]
-    beside = [(1.0, 0.0, 0.5), (1.0, 1.0, 0.5), (0.0, 1.0, 0.5)]
+    less = 1.0 - 1e-11  # rounding: a sliver of 0.00001 mm2 in common
+    beside = [(less, 0.0, 0.5), (1.0, 1.0, 0.5), (0.0, less, 0.5)]
     assert room._ahead(face, [beside]) is None
