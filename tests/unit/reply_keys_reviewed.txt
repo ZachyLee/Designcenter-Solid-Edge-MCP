@@ -569,6 +569,7 @@ path_b
 path_directions
 path_indices
 path_profile_index
+paths
 pattern
 pattern_type
 periodic
@@ -577,6 +578,7 @@ physical
 pivot_plane_index
 placed
 placed_names
+places
 planar
 plane
 plane1_index
@@ -775,6 +777,7 @@ triangle_count
 tries
 truncated
 turned_along
+turned_in
 type
 type_code
 type_name

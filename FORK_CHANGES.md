@@ -6,6 +6,18 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### Which end of a turned part
+
+- `query_body`, property `faces`, says when the part sits turned in the open assembly (`turned_in`), what its axes are
+  there ("+Z of the part is BOTTOM (-Z)"), and for each flat face the `side` where it looks in the assembly.
+
+Why: "longer at the bottom" moved the wrong end first in 14 of 15 trial chats, because the bracket is upside down in the
+machine and the faces are listed in the axes of the part. Limits: only when the assembly is open beside the part; a part
+that is placed more than once and turned in different ways gets the axes of each place and no `side`; when the walk
+through the assembly takes more than 5 s the reply says that it was not found out.
+
+Files: `backends/turned.py` (new), `arrange.py`, `query/_brep.py`, `tools/query.py`.
+
 ### The fit after a change
 
 - `measure`, type `gap`, with `path_a` and `face_id_a` of a flat face and no `path_b`: the room straight in front of

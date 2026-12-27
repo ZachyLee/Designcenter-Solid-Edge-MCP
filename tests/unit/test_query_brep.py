@@ -9,6 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 from win32com.client import VARIANT
 
+from solidedge_mcp.backends.query import _brep
+
 # --- COM argument assertions -------------------------------------------------
 # Verified against Solid Edge 2026: an [in,out] SAFEARRAY parameter (e.g.
 # Body.GetRange) takes a PLAIN PYTHON LIST and returns the filled values in the
@@ -186,6 +188,26 @@ class TestGetBodyFaces:
         items = qm.get_body_faces()["items"]
         assert items[0]["radius"] == 0.0127
         assert "radius" not in items[1]
+
+    def test_a_turned_part_says_so_and_where_each_flat_face_looks(self, query_mgr, monkeypatch):
+        qm, doc = query_mgr
+        model = MagicMock()
+        doc.Models.Count = 1
+        doc.Models.Item.return_value = model
+        face = MagicMock()
+        face.Geometry.Type = -1909484335  # GNTTypePropertyConstants.igPlane
+        faces = MagicMock()
+        faces.Count = 1
+        faces.Item.return_value = face
+        model.Body.Faces.return_value = faces
+        turn = MagicMock(reply={"turned_in": "top.asm"})
+        turn.side.side_effect = lambda normal: {"side": f"seen from {normal}"}
+        monkeypatch.setattr(_brep, "Turn", lambda part: turn if part is doc else None)
+        monkeypatch.setattr(_brep.sync_edits, "face_normal", lambda _: (0.0, 0.0, 1.0))
+
+        reply = qm.get_body_faces()
+        assert reply["turned_in"] == "top.asm" and reply["total"] == 1
+        assert reply["items"][0]["side"] == "seen from [0.0, 0.0, 1.0]"
 
     def test_geometry_form_is_the_fallback(self, query_mgr):
         # When Geometry.Type is unreadable, GeometryForm is still consulted.
