@@ -51,6 +51,10 @@ _TURNED = (
 #: Solid Edge 2026 94 parts took 3 s; with 5,598 parts Solid Edge was still busy,
 #: and answered nothing else, after several minutes.
 MAX_PARTS_EVERY_PAIR = 1000
+#: In an assembly above that size, one component is checked only up to this many parts in it. On
+#: the machine with 5,598 parts one part took 11 s, a subassembly of 182 parts 189 s, and one of
+#: 261 parts was not done after 240 s.
+MAX_PARTS_OF_ONE = 200
 
 #: Range boxes are read for the top level and the level under it only: one
 #: more COM call per node would double the walk on a big assembly.
@@ -145,10 +149,14 @@ def _parts_up_to(collection: Any, limit: int) -> int:
     for at in range(collection.Count):
         if found >= limit:
             break
-        item = collection.Item(at + 1)
-        inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
-        found += _parts_up_to(inside, limit - found) if inside is not None else 1
+        found += _parts_in(collection.Item(at + 1), limit - found)
     return found
+
+
+def _parts_in(item: Any, limit: int) -> int:
+    """The same for one placed component: 1 for a part."""
+    inside = None if _PART_NAME.search(str(item.Name)) else com_get(item, "SubOccurrences")
+    return _parts_up_to(inside, limit) if inside is not None else 1
 
 
 def _add_paths(doc: Any, clashes: list[dict[str, Any]], sides: list[tuple[Any, Any]]) -> None:
@@ -1022,6 +1030,16 @@ class QueryMixin:
                 # Edge's own list on a machine with 5,598 parts, where this found the contact.
                 parts = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
                 set1 = [parts.pop(component_index)]
+                if (
+                    _parts_in(set1[0], MAX_PARTS_OF_ONE + 1) > MAX_PARTS_OF_ONE
+                    and _parts_up_to(occurrences, MAX_PARTS_EVERY_PAIR + 1) > MAX_PARTS_EVERY_PAIR
+                ):
+                    return {
+                        "error": f"Not checked: this subassembly holds more than {MAX_PARTS_OF_ONE}"
+                        f" parts and the assembly more than {MAX_PARTS_EVERY_PAIR}, so this would "
+                        "block Solid Edge for many minutes. Check a part or a smaller subassembly "
+                        "instead, or open this subassembly and check its parts there."
+                    }
                 set2 = parts
                 method = _SET1_VS_SET2
 

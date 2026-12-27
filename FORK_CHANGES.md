@@ -91,7 +91,8 @@ Files: `backends/turned.py` (new), `arrange.py`, `query/_brep.py`, `tools/query.
   has gap 0 to it, while its foot has 6.35 mm to a pad of the same plate.
 - `query_component`, property `interference`, says that it finds overlaps only, and names that measurement.
 - The check of one component names all other components instead of "against all other": on a machine with 5,598 parts
-  Solid Edge 2026 answered that with a status outside its own list.
+  Solid Edge 2026 answered that with a status outside its own list. In an assembly above 1,000 parts a
+  subassembly with more than 200 parts is not checked: it would block Solid Edge for many minutes.
 - `transform_component` says after a move that the fit is not checked yet, and how to check it.
 - `manage_component` replace and `query_component`, property `bounding_box`, give the size of a turned part itself
   (`old_size`, `new_size`, `own_size`), not of the box around it: a 25.4 mm shaft was told as 30.4 mm.

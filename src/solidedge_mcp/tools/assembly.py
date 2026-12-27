@@ -287,7 +287,8 @@ def query_component(
     face of the placed part is (geometry), and for a cylinder its base_point
     (mm), axis and radius, in the part's own coordinates.
     'interference' checks component_index against all others, or every
-    pair when component_index is omitted (up to 1,000 parts): count, and
+    pair when component_index is omitted (up to 1,000 parts; above that one part
+    or a subassembly of up to 200 parts at a time, which can take minutes): count, and
     per clash the two components, volume_mm3 when Solid Edge reports it, and
     path_a/path_b: where each sits, also inside a subassembly (null when
     unclear). Give such a path to select_set (add, object_type 'occurrence')

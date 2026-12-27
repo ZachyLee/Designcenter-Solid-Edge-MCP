@@ -762,6 +762,20 @@ class TestCheckInterference:
         monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 5)
         assert am.check_interference()["count"] == 1
 
+    def test_a_big_subassembly_of_a_very_big_assembly_is_not_checked(self, asm_mgr, monkeypatch):
+        from solidedge_mcp.backends.assembly import _query
+
+        am, doc = asm_mgr
+        self._nested(doc, slides=2, clash_in=2)  # a shaft and two slides of two parts: 5 parts
+        monkeypatch.setattr(_query, "MAX_PARTS_OF_ONE", 1)
+        assert am.check_interference(component_index=1)["count"] == 1  # the assembly is small
+        monkeypatch.setattr(_query, "MAX_PARTS_EVERY_PAIR", 4)
+        doc._oleobj_.InvokeTypes.reset_mock()
+        assert "smaller subassembly" in am.check_interference(component_index=1)["error"]
+        doc._oleobj_.InvokeTypes.assert_not_called()
+        monkeypatch.setattr(_query, "MAX_PARTS_OF_ONE", 2)
+        assert am.check_interference(component_index=1)["count"] == 1
+
     def test_a_nonsense_status_is_not_reported_as_no_clashes(self, asm_mgr):
         am, doc = asm_mgr
         _clashing_doc(doc, (14663344, 0, (), ()))
