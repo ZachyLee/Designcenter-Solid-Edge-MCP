@@ -403,6 +403,19 @@ class MiscFeaturesMixin:
         """Bring faces onto the surface of another face."""
         return self._shape_edit(shape_edits.replace_face, face_ids, target_face_id)
 
+    def before_cut(
+        self, check: Callable[..., dict[str, Any] | None], *given: Any
+    ) -> dict[str, Any] | None:
+        """The question a check of ``walls`` has about the cut to come, or None to go on.
+
+        A wall that cannot be measured never stops a cut: Solid Edge has the last word on it.
+        """
+        try:
+            return check(self.doc_manager.get_active_document(), *given)
+        except Exception as e:
+            _logger.warning("The wall this cut would leave could not be measured: %s", e)
+            return None
+
     def hollow(self, thickness: float, open_face_ids: list[int]) -> dict[str, Any]:
         """Hollow the part (thin wall) with the given faces open."""
         return self._shape_edit(shape_edits.hollow, thickness, open_face_ids)

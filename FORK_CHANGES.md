@@ -6,6 +6,31 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### The wall a cut would leave
+
+- `create_hole`, `create_primitive_cutout` (cylinder) and `face_operation`, type `resize_cylinder`, first work out the
+  wall between the hole and every other face of the part, and the floor under a blind hole. Under 1 mm, or when the hole
+  would break into another face, nothing is cut: the reply is a question for the user, with `wall_left` and what the wall
+  is next to. `face_operation`, type `hollow`, asks the same for a wall under 1 mm.
+- `allow_thin_wall`: go on; for when the user said so.
+
+Why: Solid Edge makes such a cut without a word, and an assistant told its user about the thin wall only after the cut
+(5 of 6 chats). Not checked: a cut from a sketch, and a hole that comes out through the same face it is close to.
+
+Files: `backends/walls.py` (new), `tools/features/_holes.py`, `_primitives.py`, `_misc.py`.
+
+### Measuring inactive parts
+
+- `measure`, types `gap` and `watch`, and `transform_component`, method `move_until_hit` (and turning until a hit), make
+  the parts active that Solid Edge has to measure, and name them in `activated`. Only the top-level parts or subassemblies
+  that are measured, never the whole machine. They stay active: of a subassembly it can not be read what it was.
+
+Why: big assemblies are often saved with their parts inactive, and `MinimumDistance` answers E_FAIL for those. The gap was
+an error, and a part that was moved until it hits went 1,500 mm through its neighbours with `no_hit` (Solid Edge 2026,
+a subassembly of a press brake with 182 parts). The clash check, the face list and the search by name work without this.
+
+Files: `backends/gaps.py`.
+
 ### A part inside a subassembly
 
 - `query_component`, property `find` with `name`: looks for the user's words at every level and gives per file its

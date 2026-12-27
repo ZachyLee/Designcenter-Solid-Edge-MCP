@@ -9,6 +9,11 @@ Facts behind it, all measured on Solid Edge 2026 (25 Dec 2026):
 * ``AssemblyDocument.DragComponentTranslation`` is not used. With collision
   detection on it looks only at the end position (a pin went through a 20 mm
   block with no hit), and on a hit it moved the part twice the distance.
+* ``MinimumDistance`` also answers E_FAIL when one of the parts is inactive, as big assemblies
+  are often saved; the clash check does not mind (27 Dec 2026). ``Occurrence.Activate`` at the
+  top level wakes the part, or all that a subassembly holds (60 parts in 0.8 s). Of a
+  subassembly it reads True also when the parts inside are inactive, so the state before
+  cannot be read, nor put back.
 * Two parts that touch have gap 0 and no interference, so the gap alone cannot
   tell a part that slides along its neighbour from one that is pushed into it.
 
@@ -24,6 +29,7 @@ from typing import Any, NamedTuple
 
 from . import placement_undo
 from .comutil import com_get
+from .errors import com_hresult
 from .invoke import IN, OUT, VT_ARRAY, VT_BYREF, VT_DISPATCH, VT_I4, VT_VARIANT, invoke_method
 
 Vector = tuple[float, float, float]
@@ -50,6 +56,9 @@ _CLASH_TYPES = (
     *((VT_VARIANT, IN),) * 3,
     (VT_BYREF | VT_VARIANT, OUT),
 )
+#: What MinimumDistance answers for an inactive part.
+_E_FAIL = 0x80004005
+_MOST_NAMED = 10
 #: InterferenceComparisonConstants.seInterferenceComparisonSet1vsSet2.
 _SET1_VS_SET2 = 1
 #: InterferenceStatusConstants: no, confirmed, probable, confirmed and probable interference.
@@ -116,6 +125,36 @@ def _measure(doc: Any, a: Any, b: Any) -> tuple[float, list[float], list[float]]
     return float(distance), [float(v) for v in point1], [float(v) for v in point2]
 
 
+def _measure_parts(
+    doc: Any, a: tuple[Any, Part], b: tuple[Any, Part], woken: dict[int, str]
+) -> tuple[float, list[float], list[float]]:
+    """``_measure`` for placed parts; wakes the inactive ones. ``woken`` names them, once each."""
+    try:
+        return _measure(doc, a[0], b[0])
+    except Exception as e:
+        asleep = {part.path[0] for _, part in (a, b)} - woken.keys()
+        if com_hresult(e) != _E_FAIL or not asleep:
+            raise
+    for at in sorted(asleep):
+        occurrence = doc.Occurrences.Item(at + 1)
+        woken[at] = str(occurrence.Name)
+        occurrence.Activate = True
+    return _measure(doc, a[0], b[0])
+
+
+def _told(woken: dict[int, str]) -> dict[str, Any]:
+    if not woken:
+        return {}
+    return {
+        "activated": list(woken.values())[:_MOST_NAMED],
+        "activated_count": len(woken),
+        "activated_note": (
+            "Solid Edge measures active parts only, so these were made active. "
+            "No shape or place changed."
+        ),
+    }
+
+
 def _placed_face(doc: Any, path: list[int], face_id: int) -> Any:
     """A face of a placed part as a reference the assembly can measure to."""
     chain = _chain(doc, path)
@@ -175,13 +214,15 @@ def placed_gap(
     pairs = sorted(((_box_gap(a, b), a, b) for a in parts_a for b in parts_b), key=lambda p: p[0])
     best: tuple[float, list[float], list[float]] | None = None
     ends = pairs[0][1:]
+    woken: dict[int, str] = {}
     for apart, a, b in pairs:
         if best is not None and apart >= best[0]:
             break
-        now = _measure(
+        now = _measure_parts(
             doc,
-            a.shape if face_a is None else face_a,
-            b.shape if face_b is None else face_b,
+            (a.shape if face_a is None else face_a, a),
+            (b.shape if face_b is None else face_b, b),
+            woken,
         )
         if best is None or now[0] < best[0]:
             best, ends = now, (a, b)
@@ -192,6 +233,7 @@ def placed_gap(
         "point2": best[2],
         "part_a": ends[0].said(),
         "part_b": ends[1].said(),
+        **_told(woken),
     }
 
 
@@ -347,8 +389,12 @@ def _until_hit(
     def place(distance: float) -> None:
         occurrence.PutMatrix(placed(start, distance), True)
 
+    woken: dict[int, str] = {}
+
     def gap(part: Part) -> float:
-        return min(_measure(doc, each.shape, part.shape)[0] for each in moving)
+        return min(
+            _measure_parts(doc, (each.shape, each), (part.shape, part), woken)[0] for each in moving
+        )
 
     moved = 0.0
     early = False
@@ -424,6 +470,7 @@ def _until_hit(
         "component_index": component_index,
         "distance": moved,
         "touched": [part.said() for part in hit],
+        **_told(woken),
     }
     if sliding:
         reply["touching_at_start"] = [part.said() for part in sliding]

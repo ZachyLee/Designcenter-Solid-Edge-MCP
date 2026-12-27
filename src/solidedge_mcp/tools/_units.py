@@ -425,6 +425,7 @@ REPLY_KEYS: dict[str, str] = {
             "tolerance",
             "top",
             "vertex",
+            "wall_left",
             "wall_thickness",
             "width",
             "x",
