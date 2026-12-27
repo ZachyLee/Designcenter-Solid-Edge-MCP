@@ -62,6 +62,43 @@ def feature_mgr(managers):
     return FeatureManager(doc_mgr, sketch_mgr)
 
 
+def _planes(doc, index=1):
+    """The base planes as Solid Edge 2026 gives them: Top, Right, Front (its normal is -Y)."""
+    normal, along = [((0, 0, 1), (1, 0, 0)), ((1, 0, 0), (0, 1, 0)), ((0, -1, 0), (1, 0, 0))][
+        index - 1
+    ]
+    plane = doc.RefPlanes.Item.return_value
+    plane.GetNormal.return_value = normal
+    plane.GetReferenceDirection.return_value = along
+    plane.GetRootPoint.return_value = (0.0, 0.0, 0.0)
+    return doc.RefPlanes
+
+
+# ============================================================================
+# ADDED SHAPES
+# ============================================================================
+
+
+@pytest.mark.parametrize(
+    ("make", "given", "call"),
+    [
+        ("create_cylinder", (0, 0, 0.007, 0.005, 0.004), "AddCylinderByCenterAndRadius"),
+        ("create_sphere", (0, 0, 0.007, 0.005), "AddSphereByCenterAndRadius"),
+        ("create_box_by_two_points", (0, 0, 0.011, 1, 1, 0.007), "AddBoxByTwoPoints"),
+    ],
+)
+def test_an_added_shape_starts_at_its_height(feature_mgr, managers, make, given, call):
+    _, _, doc, models, _, _ = managers
+    planes = _planes(doc)
+    moved = planes.AddParallelByDistance.return_value
+    assert getattr(feature_mgr, make)(*given)["status"] == "created"
+    planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, 0.007, 2)
+    args = getattr(models, call).call_args.args
+    assert args[: len(given)] == given or args[7] == pytest.approx(0.004)
+    assert moved in args
+    moved.Delete.assert_called_once_with()
+
+
 # ============================================================================
 # BOX CUTOUT
 # ============================================================================
@@ -70,8 +107,7 @@ def feature_mgr(managers):
 class TestBoxCutout:
     def test_success(self, feature_mgr, managers):
         _, _, doc, models, _, _ = managers
-        ref_planes = MagicMock()
-        doc.RefPlanes = ref_planes
+        ref_planes = _planes(doc)
         box_features = MagicMock()
         models.Item(1).BoxFeatures = box_features
 
@@ -99,6 +135,23 @@ class TestBoxCutout:
             None,
             0,
         )
+
+    def test_the_cut_starts_at_the_lower_corner(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        planes = _planes(doc)
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_box_cutout_by_two_points(0.01, 0.02, 0.005, 0.03, 0.04, 0.002)
+        planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, 0.002, 2)
+        given = models.Item(1).BoxFeatures.AddCutoutByTwoPoints.call_args.args
+        assert given[:7] == (0.01, 0.02, 0.005, 0.03, 0.04, 0.002, 0)
+        assert given[7] == pytest.approx(0.003) and given[8:] == (moved, 4, 2, False, None, 0)
+        moved.Delete.assert_called_once_with()
+
+    def test_two_corners_at_one_height_are_refused(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        _planes(doc)
+        assert "no depth" in feature_mgr.create_box_cutout_by_two_points(0, 0, 1, 1, 1, 1)["error"]
+        models.Item(1).BoxFeatures.AddCutoutByTwoPoints.assert_not_called()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
@@ -208,8 +261,7 @@ class TestBoxCutoutByThreePoints:
 class TestCylinderCutout:
     def test_success(self, feature_mgr, managers):
         _, _, doc, models, _, _ = managers
-        ref_planes = MagicMock()
-        doc.RefPlanes = ref_planes
+        ref_planes = _planes(doc)
         cyl_features = MagicMock()
         models.Item(1).CylinderFeatures = cyl_features
 
@@ -218,7 +270,40 @@ class TestCylinderCutout:
         assert result["type"] == "cylinder_cutout"
         assert result["radius"] == 0.01
         assert result["height"] == 0.05
-        cyl_features.AddCutoutByCenterAndRadius.assert_called_once()
+        # x, y, z, dRadius, dDepth, pPlane, ProfileSide igLeft, ExtentSide igRight, ...
+        cyl_features.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0, 0, 0, 0.01, 0.05, ref_planes.Item.return_value, 1, 2, False, None, 0
+        )
+        ref_planes.AddParallelByDistance.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("point", "plane", "apart", "side"),
+        [
+            ((0.01, 0.02, 0.002), 1, 0.002, 2),
+            ((0.01, 0.02, -0.004), 1, 0.004, 1),
+            ((0.01, 0.02, 0.002), 2, 0.01, 2),
+            ((0.01, 0.02, 0.002), 3, 0.02, 1),
+        ],
+    )
+    def test_the_cut_starts_at_its_point(self, feature_mgr, managers, point, plane, apart, side):
+        """Solid Edge drops the point onto the plane, so the plane is put at the start."""
+        _, _, doc, models, _, _ = managers
+        planes = _planes(doc, plane)
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_cylinder_cutout(*point, 0.005, 0.003, plane_index=plane)
+        planes.Item.assert_called_once_with(plane)
+        planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, apart, side)
+        cut = models.Item(1).CylinderFeatures.AddCutoutByCenterAndRadius
+        cut.assert_called_once_with(*point, 0.005, 0.003, moved, 1, 2, False, None, 0)
+        moved.Delete.assert_called_once_with()
+
+    def test_the_plane_goes_when_the_cut_fails(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        _planes(doc)
+        cut = models.Item(1).CylinderFeatures.AddCutoutByCenterAndRadius
+        cut.side_effect = RuntimeError("refused")
+        assert "error" in feature_mgr.create_cylinder_cutout(0, 0, 0.002, 0.005, 0.003)
+        doc.RefPlanes.AddParallelByDistance.return_value.Delete.assert_called_once_with()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
@@ -236,8 +321,7 @@ class TestCylinderCutout:
 class TestSphereCutout:
     def test_success(self, feature_mgr, managers):
         _, _, doc, models, _, _ = managers
-        ref_planes = MagicMock()
-        doc.RefPlanes = ref_planes
+        ref_planes = _planes(doc)
         sph_features = MagicMock()
         models.Item(1).SphereFeatures = sph_features
 
@@ -245,7 +329,20 @@ class TestSphereCutout:
         assert result["status"] == "created"
         assert result["type"] == "sphere_cutout"
         assert result["radius"] == 0.02
-        sph_features.AddCutoutByCenterAndRadius.assert_called_once()
+        sph_features.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0, 0, 0, 0.02, ref_planes.Item.return_value, 1, 2, False, False, None, 0
+        )
+
+    def test_the_plane_goes_through_the_center(self, feature_mgr, managers):
+        _, _, doc, models, _, _ = managers
+        planes = _planes(doc)
+        moved = planes.AddParallelByDistance.return_value
+        feature_mgr.create_sphere_cutout(0.01, 0.02, -0.003, 0.02)
+        planes.AddParallelByDistance.assert_called_once_with(planes.Item.return_value, 0.003, 1)
+        models.Item(1).SphereFeatures.AddCutoutByCenterAndRadius.assert_called_once_with(
+            0.01, 0.02, -0.003, 0.02, moved, 1, 2, False, False, None, 0
+        )
+        moved.Delete.assert_called_once_with()
 
     def test_no_base_feature(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers

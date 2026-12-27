@@ -1,5 +1,7 @@
 """Primitive solid feature operations (box, cylinder, sphere)."""
 
+import contextlib
+from collections.abc import Iterator
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
@@ -10,6 +12,7 @@ from ..constants import (
     ThicknessSideConstants,
 )
 from ..logging import get_logger
+from ..walls import plane_frame
 from ._base import verify_geometry_on_creators
 
 _logger = get_logger(__name__)
@@ -18,6 +21,32 @@ _logger = get_logger(__name__)
 @verify_geometry_on_creators
 class PrimitiveMixin:
     """Mixin providing primitive solid creation methods."""
+
+    @contextlib.contextmanager
+    def _plane_at(
+        self, doc: Any, plane_index: int, *points: tuple[float, float, float]
+    ) -> Iterator[tuple[Any, float]]:
+        """The plane moved to the lowest of these points of the part, and how far apart they lie.
+
+        Both along the plane's normal. The primitives drop the x, y, z they get onto the plane
+        and start there: asked for Z 2 to 5 mm, Solid Edge 2026 made Z 0 to 3 mm (27 Dec 2026,
+        measured on all three base planes). So the plane has to be at the right height.
+        """
+        plane = self._get_ref_plane(doc, plane_index)
+        frame = plane_frame(plane)
+        heights = [frame.see(point)[2] for point in points]
+        height, apart = min(heights), max(heights) - min(heights)
+        if abs(height) < 1e-9:
+            yield plane, apart
+            return
+        side = DirectionConstants.igRight if height > 0 else DirectionConstants.igLeft
+        moved = doc.RefPlanes.AddParallelByDistance(plane, abs(height), side)
+        try:
+            yield moved, apart
+        finally:
+            # A plane that stays behind does no harm, and the shape is made: no error for it.
+            with contextlib.suppress(Exception):
+                moved.Delete()
 
     def create_box_by_center(
         self,
@@ -97,28 +126,25 @@ class PrimitiveMixin:
             if err:
                 return err
             models = doc.Models
-            top_plane = self._get_ref_plane(doc, plane_index)
-
-            # Compute depth from z difference
-            depth = abs(z2 - z1) if abs(z2 - z1) > 0 else abs(y2 - y1)
 
             # AddBoxByTwoPoints: x1, y1, z1, x2, y2, z2, dAngle, dDepth, pPlane,
             #                     ExtentSide, vbKeyPointExtent, pKeyPointObj, pKeyPointFlags
-            models.AddBoxByTwoPoints(
-                x1,
-                y1,
-                z1,
-                x2,
-                y2,
-                z2,
-                0,  # dAngle
-                depth,  # dDepth
-                top_plane,  # pPlane
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, (x1, y1, z1), (x2, y2, z2)) as (plane, apart):
+                models.AddBoxByTwoPoints(
+                    x1,
+                    y1,
+                    z1,
+                    x2,
+                    y2,
+                    z2,
+                    0,  # dAngle
+                    apart or abs(y2 - y1),  # dDepth
+                    plane,  # pPlane
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -238,23 +264,24 @@ class PrimitiveMixin:
                     )
                 }
             models = doc.Models
-            top_plane = self._get_ref_plane(doc, plane_index)
 
             # AddCylinderByCenterAndRadius: x, y, z, dRadius,
             # dDepth, pPlane, ExtentSide, vbKeyPointExtent,
             # pKeyPointObj, pKeyPointFlags
-            models.AddCylinderByCenterAndRadius(
-                base_center_x,
-                base_center_y,
-                base_center_z,
-                radius,
-                height,  # dDepth
-                top_plane,  # pPlane
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            point = (base_center_x, base_center_y, base_center_z)
+            with self._plane_at(doc, plane_index, point) as (plane, _):
+                models.AddCylinderByCenterAndRadius(
+                    base_center_x,
+                    base_center_y,
+                    base_center_z,
+                    radius,
+                    height,  # dDepth
+                    plane,  # pPlane
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -286,23 +313,24 @@ class PrimitiveMixin:
             if err:
                 return err
             models = doc.Models
-            top_plane = self._get_ref_plane(doc, plane_index)
 
             # AddSphereByCenterAndRadius: x, y, z, dRadius,
             # pPlane, ExtentSide, vbKeyPointExtent,
             # vbCreateLiveSection, pKeyPointObj, pKeyPointFlags
-            models.AddSphereByCenterAndRadius(
-                center_x,
-                center_y,
-                center_z,
-                radius,
-                top_plane,  # pPlane
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                False,  # vbCreateLiveSection
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            point = (center_x, center_y, center_z)
+            with self._plane_at(doc, plane_index, point) as (plane, _):
+                models.AddSphereByCenterAndRadius(
+                    center_x,
+                    center_y,
+                    center_z,
+                    radius,
+                    plane,  # pPlane
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    False,  # vbCreateLiveSection
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -343,9 +371,6 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-            depth = abs(z2 - z1) if abs(z2 - z1) > 0 else abs(y2 - y1)
-
             # BoxFeatures belongs to Model, not to the Models collection, so
             # the probe that used to come first here could never succeed.
             box_features = com_get(models.Item(1), "BoxFeatures")
@@ -353,22 +378,28 @@ class PrimitiveMixin:
             if box_features is None:
                 return {"error": "BoxFeatures collection not accessible"}
 
-            box_features.AddCutoutByTwoPoints(
-                x1,
-                y1,
-                z1,
-                x2,
-                y2,
-                z2,
-                0,  # dAngle
-                depth,  # dDepth
-                top_plane,  # pPlane
-                ThicknessSideConstants.igInside,  # ProfileSide
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, (x1, y1, z1), (x2, y2, z2)) as (plane, depth):
+                if depth == 0:
+                    return {
+                        "error": "Both corners are at the same height above the plane, so the "
+                        "cut has no depth."
+                    }
+                box_features.AddCutoutByTwoPoints(
+                    x1,
+                    y1,
+                    z1,
+                    x2,
+                    y2,
+                    z2,
+                    0,  # dAngle
+                    depth,  # dDepth
+                    plane,  # pPlane
+                    ThicknessSideConstants.igInside,  # ProfileSide
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -553,9 +584,9 @@ class PrimitiveMixin:
         ProfileSide, ExtentSide, vbKeyPointExtent, pKeyPointObj, pKeyPointFlags).
 
         Args:
-            center_x, center_y, center_z: Center coordinates (meters)
+            center_x, center_y, center_z: Center of the round end where the cut starts (meters)
             radius: Cylinder radius (meters)
-            height: Cylinder/cut depth (meters)
+            height: Cylinder/cut depth (meters), from there along the plane's normal
             plane_index: Reference plane (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
 
         Returns:
@@ -571,27 +602,26 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-
             # CylinderFeatures belongs to Model, not to the Models collection.
             cyl_features = com_get(models.Item(1), "CylinderFeatures")
 
             if cyl_features is None:
                 return {"error": "CylinderFeatures collection not accessible"}
 
-            cyl_features.AddCutoutByCenterAndRadius(
-                center_x,
-                center_y,
-                center_z,
-                radius,
-                height,  # dDepth
-                top_plane,  # pPlane
-                DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, (center_x, center_y, center_z)) as (plane, _):
+                cyl_features.AddCutoutByCenterAndRadius(
+                    center_x,
+                    center_y,
+                    center_z,
+                    radius,
+                    height,  # dDepth
+                    plane,  # pPlane
+                    DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",
@@ -633,27 +663,26 @@ class PrimitiveMixin:
             if models.Count == 0:
                 return {"error": "No base feature exists. Create a base feature first."}
 
-            top_plane = self._get_ref_plane(doc, plane_index)
-
             # SphereFeatures belongs to Model, not to the Models collection.
             sph_features = com_get(models.Item(1), "SphereFeatures")
 
             if sph_features is None:
                 return {"error": "SphereFeatures collection not accessible"}
 
-            sph_features.AddCutoutByCenterAndRadius(
-                center_x,
-                center_y,
-                center_z,
-                radius,
-                top_plane,  # pPlane
-                DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
-                DirectionConstants.igRight,  # ExtentSide
-                False,  # vbKeyPointExtent
-                False,  # vbCreateLiveSection
-                None,  # pKeyPointObj
-                0,  # pKeyPointFlags
-            )
+            with self._plane_at(doc, plane_index, (center_x, center_y, center_z)) as (plane, _):
+                sph_features.AddCutoutByCenterAndRadius(
+                    center_x,
+                    center_y,
+                    center_z,
+                    radius,
+                    plane,  # pPlane
+                    DirectionConstants.igLeft,  # ProfileSide (igLeft = inside profile = hole)
+                    DirectionConstants.igRight,  # ExtentSide
+                    False,  # vbKeyPointExtent
+                    False,  # vbCreateLiveSection
+                    None,  # pKeyPointObj
+                    0,  # pKeyPointFlags
+                )
 
             return {
                 "status": "created",

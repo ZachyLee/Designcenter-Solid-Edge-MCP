@@ -117,6 +117,9 @@ after
 all_attributes
 all_sheets
 already_filled_by
+also_moved
+also_moved_count
+also_moved_note
 also_on_sheet
 also_removed
 analysis
@@ -722,6 +725,7 @@ style
 style_name
 style_note
 sub_occurrences
+subassembly
 subfix
 subtract
 suffix

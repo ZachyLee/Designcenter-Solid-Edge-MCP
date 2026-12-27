@@ -979,3 +979,10 @@ class BendCalculationMethodConstants:
     BendCalculationMethodNeutralFactor = 0
     BendCalculationMethodBendDeduction = 1
     BendCalculationMethodBendAllowance = 2
+
+
+class Geom2dOrientationConstants:
+    """fwksupp.tlb > Geom2dOrientationConstants: which way round an Arc2d goes."""
+
+    igGeom2dOrientClockwise = 0
+    igGeom2dOrientCounterClockwise = 1

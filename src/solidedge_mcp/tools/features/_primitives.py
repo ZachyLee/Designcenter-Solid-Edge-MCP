@@ -31,9 +31,10 @@ def create_primitive(
 
     All coordinates/dimensions in mm. box_two_points: (x1,y1,z1)-(x2,y2,z2)
     corners. box_center: center (x1,y1,z1) + length/width/height.
-    box_three_points: three corner points. cylinder: center (x1,y1,z1),
-    radius, depth. sphere: center (x1,y1,z1), radius.
-    plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
+    box_three_points: three corner points. cylinder: starts at (x1,y1,z1) and goes
+    height along the plane's normal, radius. sphere: center (x1,y1,z1), radius.
+    box_center and box_three_points start on the plane, whatever z1 is.
+    plane_index is 1-based: 1=Top/XY (normal +Z), 2=Right/YZ (+X), 3=Front/XZ (-Y).
     """
     err = validate_numerics(
         x1=x1,
@@ -115,11 +116,13 @@ def create_primitive_cutout(
 ) -> dict[str, Any]:
     """Create a primitive cutout (removes material; no sketch needed).
 
-    All coordinates/dimensions in mm. box: (x1,y1,z1)-(x2,y2,z2) corners.
-    cylinder: center (x1,y1,z1), radius, height. sphere: center, radius.
-    plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ).
-    A cylinder that would leave a wall under 1 mm, or break into another face, is not
-    cut and the reply is a question for the user (wall_left, what it is next to).
+    All coordinates/dimensions in mm, x,y,z in the axes of the part whatever the plane.
+    box: (x1,y1,z1)-(x2,y2,z2) corners. cylinder: starts at (x1,y1,z1) and goes height along
+    the plane's normal, radius. sphere: center, radius.
+    plane_index is 1-based: 1=Top/XY (normal +Z), 2=Right/YZ (+X), 3=Front/XZ (-Y).
+    A cut that would leave a wall under 1 mm, or a cylinder that would break into another
+    face, is not made and the reply is a question for the user (wall_left, what it is next
+    to). A box or ball that runs out at a side is cut without a question.
     allow_thin_wall=true goes on: only when the user said so, knowing how thin it gets.
     """
     err = validate_numerics(
@@ -136,14 +139,20 @@ def create_primitive_cutout(
         return err
     match shape:
         case "box":
+            corners = (x1, y1, z1, x2, y2, z2)
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(walls.before_box, plane_index, *corners)
+            ):
+                return ask
             return feature_manager.create_box_cutout_by_two_points(
                 x1=x1, y1=y1, z1=z1, x2=x2, y2=y2, z2=z2, plane_index=plane_index
             )
         case "cylinder":
-            # Solid Edge starts this cut on the plane, whatever z1 is (27 Dec 2026).
+            if height < 0:
+                return {"error": "height goes along the plane's normal and must be positive."}
             if not allow_thin_wall and (
                 ask := feature_manager.before_cut(
-                    walls.before_hole, plane_index, x1, y1, radius, "Normal", height
+                    walls.before_cylinder, plane_index, (x1, y1, z1), radius, height
                 )
             ):
                 return ask
@@ -156,6 +165,10 @@ def create_primitive_cutout(
                 plane_index=plane_index,
             )
         case "sphere":
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(walls.before_ball, (x1, y1, z1), radius)
+            ):
+                return ask
             return feature_manager.create_sphere_cutout(
                 center_x=x1, center_y=y1, center_z=z1, radius=radius, plane_index=plane_index
             )

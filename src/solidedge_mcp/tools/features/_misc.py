@@ -246,10 +246,10 @@ def face_operation(
     how many round faces got the new radius, equal_faces_not_changed which of
     the old size did not. A hole can be made of two half-round faces, so use
     only_this_face only when asked.
-    resize_cylinder (a hole made bigger) and hollow: when a wall under 1 mm would be left, or
-    the hole would break into another face, nothing changes and the reply is a question for
-    the user (wall_left, what it is next to). allow_thin_wall=true goes on: only when the
-    user said so, knowing how thin it gets.
+    resize_cylinder (a hole made bigger), move (a flat face moved in, or a hole) and hollow:
+    when a wall under 1 mm would be left, or it would break into another face, nothing
+    changes and the reply is a question for the user (wall_left, what it is next to).
+    allow_thin_wall=true goes on: only when the user said so, knowing how thin it gets.
     make_synchronous: moves the ordered features of the part to synchronous;
     the four above do this themselves when needed (made_synchronous: true).
     find_holes: finds the holes of an imported part and which of them form a
@@ -315,11 +315,18 @@ def face_operation(
         return err
     match type:
         case "move":
-            direction = (direction_x, direction_y, direction_z)
+            given = (direction_x, direction_y, direction_z)
+            direction = given if any(given) else None
+            if not allow_thin_wall and (
+                ask := feature_manager.before_cut(
+                    walls.before_move, face_index, face_id, distance, direction, only_this_face
+                )
+            ):
+                return ask
             return feature_manager.move_face(
                 face_index=face_index,
                 distance=distance,
-                direction=direction if any(direction) else None,
+                direction=direction,
                 only_this_face=only_this_face,
                 face_id=face_id,
             )

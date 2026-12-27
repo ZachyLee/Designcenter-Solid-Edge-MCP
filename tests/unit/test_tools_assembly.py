@@ -356,6 +356,7 @@ class TestRotateComponent:
             angle=90,
             until_hit=False,
             ignore=None,
+            path=None,
         )
         assert result == {"status": "ok"}
 
