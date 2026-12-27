@@ -136,6 +136,7 @@ balloon_note
 balloons
 balloons_added
 base
+before
 bend
 bend_angle
 bend_count
@@ -160,11 +161,14 @@ caption
 center_lines
 center_marks
 centered_on_origin
+centres
 chain_result
 chamfer
 chamfer_count
+changed
 changed_components
 changes_unknown
+checked
 child_count
 children
 circle
@@ -349,10 +353,12 @@ format
 formula
 frame
 frames
+from
 from_plane_index
 ft
 full_name
 full_path
+gap
 gaps
 geometry
 geometry_2d
@@ -489,6 +495,7 @@ not_made
 not_rebuilt
 not_supported_by_this_view
 note
+now
 num_conductors
 num_cross_sections
 num_elements
@@ -510,6 +517,7 @@ occurrence1_name
 occurrence2
 occurrence2_index
 occurrence2_name
+of
 off_sheet
 offset_side
 old_file
@@ -693,6 +701,7 @@ splits
 spot
 start_angle
 started
+state
 status
 status_code
 status_ex
@@ -736,6 +745,7 @@ through_all
 timed_out
 tiny_faces
 title
+to
 to_face_offset_side
 to_plane_index
 top_level_count
@@ -761,6 +771,7 @@ treatment_type
 tree
 tree_position
 triangle_count
+tries
 truncated
 turned_along
 type
@@ -800,10 +811,16 @@ volume_warning
 walk_seconds
 wall_type
 want_end_caps
+wanted
 warning
 warnings
 was
 was_faulty
+watch
+watch_note
+watch_warnings
+watches
+watches_ended
 weld_symbols
 weld_type
 weldment

@@ -19,7 +19,7 @@ from solidedge_mcp.tools._registry import register_tool
 
 
 def measure(
-    type: Literal["distance", "angle", "gap"] = "distance",
+    type: Literal["distance", "angle", "gap", "watch", "watches", "unwatch"] = "distance",
     x1: float = 0.0,
     y1: float = 0.0,
     z1: float = 0.0,
@@ -33,8 +33,13 @@ def measure(
     path_b: list[int] | None = None,
     face_id_a: int = -1,
     face_id_b: int = -1,
+    of: Literal["gap", "centres", "angle", "volume", "mass", "size"] = "gap",
+    at_least: float | None = None,
+    at_most: float | None = None,
+    name: str = "",
+    size: str = "",
 ) -> dict[str, Any]:
-    """Measure between 3D points (mm), or the closest gap between parts or faces. Read-only.
+    """Measure between points, parts or faces, and watch a limit. Never changes the model.
 
     distance: point1 to point2. angle: degrees at vertex point2 between
     point1 and point3.
@@ -44,6 +49,16 @@ def measure(
     face_id_a/face_id_b (from query_body) to measure from one face of that
     part. In a part: face_id_a and face_id_b, no paths. 0 means that they
     touch or overlap: query_component, property interference, tells which.
+    Two faces also give angle_degrees (the smallest, 0 to 90); corner_degrees when
+    they meet (the real corner, 0 to 180); plane_distance of two parallel flat faces;
+    centre_distance (hole to hole, or hole centre to a parallel face), centre_delta.
+
+    watch: keep an eye on a limit, name + at_least and/or at_most. of: gap or
+    centres (mm) or angle (degrees), with paths and faces as in gap; volume (mm3) or
+    mass (kg) of the open part; size (mm, degrees), + size, a name from
+    manage_variable. Every later change measures it again and answers with
+    watch_warnings when it breaks. Ends when that file is closed.
+    watches: list them, measured now. unwatch: name.
     """
     match type:
         case "distance":
@@ -55,6 +70,19 @@ def measure(
         case "gap":
             return query_manager.measure_gap(
                 path_a=path_a, path_b=path_b, face_id_a=face_id_a, face_id_b=face_id_b
+            )
+        case "watch" | "watches" | "unwatch":
+            return query_manager.watch(
+                action=type,
+                name=name,
+                of=of,
+                at_least=at_least,
+                at_most=at_most,
+                path_a=path_a,
+                path_b=path_b,
+                face_id_a=face_id_a,
+                face_id_b=face_id_b,
+                size=size,
             )
         case _:
             return {"error": f"Unknown type: {type}"}
@@ -80,6 +108,7 @@ def manage_variable(
         "variant_files",
         "variant_sizes",
         "solidworks_variants",
+        "goal_seek",
     ] = "set",
     name: str = "",
     value: float | None = None,
@@ -91,6 +120,9 @@ def manage_variable(
     values: dict[str, float] | None = None,
     without: list[int] | None = None,
     face_id: int = -1,
+    of: Literal["volume", "mass", "gap", "centres", "angle"] = "volume",
+    face_id_a: int = -1,
+    face_id_b: int = -1,
 ) -> dict[str, Any]:
     """Manage the named sizes (Variable Table) and the variants of the active document.
 
@@ -106,6 +138,11 @@ def manage_variable(
     "Width * 2" survive as formulas.
     rename: name + new_name. query: wildcard pattern [+ case_insensitive].
     translate/copy_clipboard/add_from_clipboard: name [+ units_type].
+    goal_seek: change one thing in the open part until a measured value is right,
+    "how thick for 2 kg". value: the target; of: volume (mm3), mass (kg; the part
+    needs a material), or gap, centres (mm), angle (degrees) between face_id_a and
+    face_id_b. What may change: name, a size of the part, or for an imported part
+    face_id, a flat face that is moved in or out. Not reached = all put back.
 
     Variants (SolidWorks configurations, family of parts, family of assemblies):
     variants: list them, and what the SolidWorks file beside this one holds. An
@@ -122,6 +159,17 @@ def manage_variable(
     Assembly variants are saved in the file at once.
     """
     match action:
+        case "goal_seek":
+            if value is None:
+                return {"error": "value is required for 'goal_seek': the target"}
+            return query_manager.goal_seek(
+                of=of,
+                target=value,
+                name=name,
+                face_id=face_id,
+                face_id_a=face_id_a,
+                face_id_b=face_id_b,
+            )
         case (
             "variants"
             | "variant_add"

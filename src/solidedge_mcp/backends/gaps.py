@@ -135,9 +135,13 @@ def _placed_face(doc: Any, path: list[int], face_id: int) -> Any:
 def _part_face(part: Any, face_id: int) -> Any:
     if com_get(com_get(part, "Models"), "Count", 0) == 0:
         raise ValueError("That part has no solid in it.")
-    face = part.Models.Item(1).Body.GetFaceByFaceID(face_id)
+    body = part.Models.Item(1).Body
+    try:
+        face = body.GetFaceByFaceID(face_id)
+    except Exception:  # E_INVALIDARG for an id the body does not have
+        face = None
     if face is None:
-        raise ValueError(f"The part has no face with id {face_id}.")
+        raise ValueError(f"The part has no face with id {face_id}: query_body gives the ids.")
     return face
 
 

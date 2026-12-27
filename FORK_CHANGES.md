@@ -6,6 +6,29 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-27
 
+### Angle, centre distance, watched limits, goal seek
+
+New types and an action on existing tools (the tool count stays 122):
+
+- `measure`, type `gap`, between two faces also gives the angle, the real corner where they meet, the distance of
+  two parallel faces, and the distance between hole centres or from a hole centre to a wall. In parts and
+  assemblies, also for parts inside subassemblies.
+- `measure`, types `watch`, `watches`, `unwatch`: a limit on a gap, centre distance, angle, volume, weight or named
+  size. Each later change measures it again, and its reply says when a limit breaks. Watches last until the file
+  closes and are not saved in it.
+- `manage_variable`, action `goal_seek`: changes one named size, or moves one flat face of an imported part, until a
+  volume, weight, gap, centre distance or angle is the target. When it cannot be reached, everything is put back.
+
+Solid Edge's own sensors and `GoalSeek` are not used; `backends/measuring.py` says why, with the measurements.
+Limits: angles and centres need flat faces or cylinders, by face id (no edges); goal seek works in one open part.
+
+Fixed: when Solid Edge refused a face move, it could take earlier unsaved face moves back too, without a word. They
+are made again now, or the error says that they are lost.
+
+Fixed: `query_body`, property `user_physical_properties`, gave the weight in steel whatever the part's material was.
+
+Files: `backends/measuring.py` (new), `sync_edits.py`, `gaps.py`, `documents.py`, `tools/_registry.py`.
+
 ### Variants: SolidWorks configurations, family of parts, family of assemblies
 
 New actions on `manage_variable` (the tool count stays 122):

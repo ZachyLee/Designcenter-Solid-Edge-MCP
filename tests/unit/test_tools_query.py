@@ -127,6 +127,33 @@ class TestMeasure:
             path_a=[2, 0], path_b=[3], face_id_a=-1, face_id_b=7
         )
 
+    @pytest.mark.parametrize("action", ["watch", "watches", "unwatch"])
+    def test_watches_get_everything_they_need(self, mock_mgr, action):
+        measure(
+            type=action,
+            name="rod",
+            of="size",
+            at_least=5.0,
+            at_most=9.0,
+            path_a=[1],
+            path_b=[2],
+            face_id_a=3,
+            face_id_b=4,
+            size="Long",
+        )
+        mock_mgr.watch.assert_called_once_with(
+            action=action,
+            name="rod",
+            of="size",
+            at_least=5.0,
+            at_most=9.0,
+            path_a=[1],
+            path_b=[2],
+            face_id_a=3,
+            face_id_b=4,
+            size="Long",
+        )
+
     def test_unknown(self, mock_mgr):
         result = measure(type="bogus")
         assert "error" in result
@@ -177,6 +204,15 @@ class TestManageVariable:
         mock_mgr.variants.assert_called_once_with(
             action=action, name="Long", values={"a": 80.0}, face_id=7, without=[1]
         )
+
+    def test_goal_seek_passes_the_target_and_the_faces(self, mock_mgr):
+        manage_variable(
+            action="goal_seek", value=12.5, of="gap", face_id=7, face_id_a=3, face_id_b=4
+        )
+        mock_mgr.goal_seek.assert_called_once_with(
+            of="gap", target=12.5, name="", face_id=7, face_id_a=3, face_id_b=4
+        )
+        assert "value is required" in manage_variable(action="goal_seek", name="Long")["error"]
 
     def test_unknown(self, mock_mgr):
         result = manage_variable(action="bogus")

@@ -32,6 +32,10 @@ Three things the caller must know, all verified on Solid Edge 2026:
   So the body is always made synchronous first, the box is clicked away if it
   still comes, and the radius is read back.
 
+* When Solid Edge refuses a move, it can take the body back to its last save or its last
+  feature: every face move since then was gone, and the error did not say so (a plate went
+  from 100 x 52 x 15 mm to 100 x 60 x 20 mm, 27 Dec 2026). ``_keeps_earlier_edits`` makes
+  them again from the record.
 * ``Holes.RecognizeAndCreateHoleGroups`` finds the holes of an imported body and
   ``Patterns.RecognizeAndCreatePatterns`` their patterns; the shape and the face ids stay.
   Solid Edge then refuses SyncRadiate on those holes, so their size is set through
@@ -50,7 +54,7 @@ from __future__ import annotations
 import contextlib
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 from .comutil import com_get, late_bound
@@ -279,6 +283,11 @@ def _edit(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple[bool
     Returns True when the body had to be made synchronous first, and the boxes of the faces
     just before the edit: read again after the convert, which can give the faces new ids.
     """
+    with _keeps_earlier_edits(doc):
+        return _edit_once(doc, only_this_face, run)
+
+
+def _edit_once(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple[bool, _Boxes]:
     # Under an ordered scale feature a face moves by the distance times the scale (5.1 mm for
     # 5 mm, 26 Dec 2026), so that feature has to become part of the body first.
     scales = com_get(com_get(_model(doc), "ScaleBodyFeatures"), "Count", 0)
@@ -433,6 +442,55 @@ def _state(doc: Any) -> tuple[float, int] | None:
     return (volume, count) if type(volume) is float and type(count) is int else None
 
 
+def _same_state(a: tuple[float, int] | None, b: tuple[float, int] | None) -> bool:
+    if a is None or b is None:
+        return False
+    return a[1] == b[1] and abs(a[0] - b[0]) <= _SAME_VOLUME * abs(b[0])
+
+
+def _made_again(doc: Any, state: tuple[float, int]) -> bool:
+    """Make the edits again that a refusal took away. True when the body is ``state`` again."""
+    entries = [entry for entry in _undo if entry[0] == _key(doc)]
+    now = _state(doc)
+    at = [k for k, entry in enumerate(entries) if _same_state(entry[2], now)]
+    if not at:
+        return False
+    try:
+        for entry in entries[at[-1] :]:
+            _again(doc, entry[3:], 1.0, entry[2])
+    except Exception:
+        return False
+    return _same_state(_state(doc), state)
+
+
+_making_again = False
+
+
+@contextlib.contextmanager
+def _keeps_earlier_edits(doc: Any) -> Iterator[None]:
+    """After an edit that failed, the body is as it was before it, or the error says it is not."""
+    global _making_again
+    state = _state(doc)
+    try:
+        yield
+    except Exception as error:
+        now = _state(doc)
+        if _making_again or state is None or now is None or _same_state(now, state):
+            raise
+        _making_again = True
+        try:
+            kept = _made_again(doc, state)
+        finally:
+            _making_again = False
+        if kept:
+            raise
+        forget(doc)  # the record does not fit this body any more
+        raise EditRefused(
+            f"{error} The part is NOT as it was before this step: Solid Edge took earlier face "
+            "changes back as well. Say so, measure the part, and make the lost changes again."
+        ) from error
+
+
 def _as_before(old: tuple[float, int] | None, doc: Any) -> dict[str, Any]:
     """Whether an undo gave the body back, for its reply; nothing when it cannot be told.
 
@@ -442,7 +500,7 @@ def _as_before(old: tuple[float, int] | None, doc: Any) -> dict[str, Any]:
     now = _state(doc)
     if old is None or now is None:
         return {}
-    if now[1] == old[1] and abs(now[0] - old[0]) <= _SAME_VOLUME * abs(old[0]):
+    if _same_state(now, old):
         return {"as_before": True}
     return {
         "as_before": False,
@@ -722,7 +780,8 @@ def _resize(
     ``before`` is what _round_faces says now. Returns the reply and what it says afterwards.
     """
     old = before[face_id].radius
-    _change_radius(doc, _face(_model(doc), 0, face_id), change, only_this_face)
+    with _keeps_earlier_edits(doc):
+        _change_radius(doc, _face(_model(doc), 0, face_id), change, only_this_face)
     after = _round_faces(doc)
     renamed = _new_ids(before, after, change)
     now = {each: renamed.get(each, each) for each in before}
@@ -1108,6 +1167,18 @@ def has_record(doc: Any) -> bool:
     """True when ``doc`` has a move, turn or resize that this module can undo or redo."""
     key = _key(doc)
     return any(entry[0] == key for entry in (*_undo, *_redo))
+
+
+def join_moves(doc: Any, count: int) -> None:
+    """Make the last ``count`` moves of one face one entry, so that one undo takes them back."""
+    key = _key(doc)
+    at = [place for place, entry in enumerate(_undo) if entry[0] == key][-count:]
+    if len(at) < 2:
+        return
+    moves = [_undo[place] for place in at]
+    first, distance = moves[0], sum(move[6] for move in moves)
+    joined = (key, moves[-1][1], *first[2:6], distance, *first[7:])
+    _undo[:] = [entry for place, entry in enumerate(_undo) if place not in at] + [joined]
 
 
 def undo(doc: Any) -> dict[str, Any]:

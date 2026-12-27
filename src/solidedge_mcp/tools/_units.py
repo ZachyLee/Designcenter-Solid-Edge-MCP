@@ -199,7 +199,9 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "manage_material": _names("density"),  # kg/m3
     "manage_relation": _names("angle"),
     "manage_sheet": _names("views"),
-    "measure": _names("path_a", "path_b"),  # 0-based indexes down the assembly tree
+    # paths: 0-based indexes down the assembly tree; limits: mm, degrees, mm3 or kg by ``of``,
+    # read by the backend
+    "measure": _names("path_a", "path_b", "at_least", "at_most"),
     # value: by the variable's own unit type; values: mm or degrees, read by the backend;
     # without: 0-based component indexes
     "manage_variable": _names("value", "values", "without"),
@@ -338,6 +340,8 @@ REPLY_KEYS: dict[str, str] = {
             "corner1",
             "corner2",
             "crown_radius_or_offset",
+            "centre_delta",
+            "centre_distance",
             "delta",
             "depth",
             "diameter",
@@ -386,6 +390,7 @@ REPLY_KEYS: dict[str, str] = {
             "overall_width",
             "pitch",
             "point",
+            "plane_distance",
             "point1",
             "point2",
             "point3",

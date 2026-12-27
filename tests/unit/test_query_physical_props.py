@@ -293,6 +293,20 @@ class TestGetUserPhysicalProperties:
         assert result["source"] == "computed"
         assert "error" not in result
 
+    @pytest.mark.parametrize("own, used", [(2712.0, 2712.0), (0.0, 7850.0)])
+    def test_the_mass_is_that_of_the_part_s_own_material(self, query_mgr, own, used):
+        # It was steel whatever the part was made of (27 Dec 2026).
+        qm, doc = query_mgr
+        doc.GetUserPhysicalProperties.side_effect = Exception("no overrides")
+        variable = MagicMock(Value=own, DisplayName="PhysicalProperties_Density")
+        doc.Variables.Item.return_value = variable
+        qm.get_mass_properties = MagicMock(return_value={"status": "computed", "mass": 0.44})
+
+        note = qm.get_user_physical_properties()["note"]
+
+        qm.get_mass_properties.assert_called_once_with(used)
+        assert ("the part's material" in note) is bool(own)
+
     def test_fallback_error_propagates(self, query_mgr):
         qm, doc = query_mgr
         doc.GetUserPhysicalProperties.side_effect = Exception("no overrides")
