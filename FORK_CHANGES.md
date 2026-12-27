@@ -590,7 +590,7 @@ Files: `backends/profile_path.py` (geometry, no COM), `SketchManager.draw_profil
 
 ### Volume in every feature reply
 
-Feature tools that change the solid now add `volume_mm3` and `volume_change_mm3` to a
+Feature tools that change the solid now add `volume_before_mm3`, `volume_mm3` and `volume_change_mm3` to a
 successful reply, and a `volume_warning` when the change contradicts the feature:
 nothing changed, a protrusion removed material, a cutout added material, or a cutout
 removed more than half of the body (an inverted cut). `create_extrude(operation="Cut")`

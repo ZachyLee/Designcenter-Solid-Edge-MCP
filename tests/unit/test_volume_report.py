@@ -263,3 +263,9 @@ def test_face_count_and_its_change_are_added():
     assert annotate_faces({"status": "moved"}, 48, 48) == {"status": "moved", "face_count": 48}
     assert annotate_faces({"error": "no"}, 48, 46) == {"error": "no"}
     assert annotate_faces({"status": "moved"}, 48, None) == {"status": "moved"}
+
+
+def test_the_volume_before_the_change_is_told():
+    reply = volume_report.annotate_volume({"status": "created"}, 2e-6, 1.5e-6, "report")
+    assert reply["volume_before_mm3"] == 2000.0
+    assert reply["volume_before_mm3"] + reply["volume_change_mm3"] == reply["volume_mm3"]

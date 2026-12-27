@@ -194,7 +194,7 @@ def annotate_volume(
     after: float | None,
     expect: Expectation,
 ) -> Any:
-    """Add ``volume_mm3`` and ``volume_change_mm3`` to a successful tool reply.
+    """Add ``volume_before_mm3``, ``volume_mm3`` and ``volume_change_mm3`` to a good reply.
 
     Returns ``result`` untouched when it is an error, is not a dict, or either
     reading is missing. A ``volume_warning`` is added when the change
@@ -206,6 +206,7 @@ def annotate_volume(
         return result
 
     change = after - before
+    result["volume_before_mm3"] = round(before * _MM3_PER_M3, 6)
     result["volume_mm3"] = round(after * _MM3_PER_M3, 6)
     result["volume_change_mm3"] = round(change * _MM3_PER_M3, 6)
 
