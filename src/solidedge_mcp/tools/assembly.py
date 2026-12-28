@@ -1,7 +1,10 @@
 """Assembly tools for Solid Edge MCP."""
 
+import functools
+from collections.abc import Callable
 from typing import Any, Literal
 
+from solidedge_mcp.backends import placement_undo
 from solidedge_mcp.backends.validation import validate_numerics, validate_path
 from solidedge_mcp.managers import assembly_manager
 from solidedge_mcp.tools._registry import register_tool
@@ -405,6 +408,22 @@ _NESTED_NOT_UNTIL_HIT = (
 )
 
 
+def _tells_blocked_screws(move: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """Add to the reply of a tool that moved a part which screws a key can no longer reach."""
+
+    @functools.wraps(move)
+    def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        before = placement_undo.latest()
+        moved = move(*args, **kwargs)
+        entry = placement_undo.latest()
+        if entry is not None and entry is not before and "error" not in moved:
+            moved.update(assembly_manager.screw_access(entry[1], moved))
+        return moved
+
+    return wrapper
+
+
+@_tells_blocked_screws
 def transform_component(
     method: Literal["update_position", "set_origin", "put_origin", "move", "move_until_hit"],
     component_index: int = 0,
@@ -432,6 +451,7 @@ def transform_component(
     way. A part it already touches at the start (touching_at_start) is checked
     only every checked_every mm, so something thinner than that can be missed;
     parts it already overlaps are not checked. Say so when it matters.
+    screw_access in the reply: the screws that the part now blocks for a key.
     """
     err = validate_numerics(
         x=x,
@@ -487,6 +507,7 @@ def transform_component(
 # ================================================================
 
 
+@_tells_blocked_screws
 def set_component_orientation(
     method: Literal["set_transform", "put_euler"],
     component_index: int = 0,
@@ -560,6 +581,7 @@ def set_component_orientation(
 # ================================================================
 
 
+@_tells_blocked_screws
 def rotate_component(
     component_index: int = 0,
     axis_x1: float = 0,
