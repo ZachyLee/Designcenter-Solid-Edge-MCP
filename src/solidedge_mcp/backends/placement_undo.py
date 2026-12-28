@@ -101,6 +101,11 @@ def remember_places(doc: Any, places: _Places) -> None:
     _redo[:] = [entry for entry in _redo if entry[0] != key]
 
 
+def latest() -> _Entry | None:
+    """The newest record: a tool that moved something has left a new one."""
+    return _undo[-1] if _undo else None
+
+
 def _step(
     doc: Any, source: list[_Entry], target: list[_Entry], status: str, empty: str
 ) -> dict[str, Any]:

@@ -4,6 +4,28 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-29
+
+### Which screws a move blocks
+
+- `transform_component`, `rotate_component` and `set_component_orientation` look, after a move that worked, at the screws near
+  the new place, and answer `screw_access`: `newly_blocked` names each screw that a key could reach before and cannot now, the
+  part in the way and `room_mm`. A screw that was short of room before is not new; when it has less room now it is in
+  `already_blocked_now_less_room`. Also for a screw, or a subassembly with screws, that is moved itself.
+- A screw is known by its shape, not by its file name: one solid, round about an axis, with a head 1.25 to 2.7 times as wide as
+  the shank, no bore right through, and flats, a socket, a slot or lobes on or in the head.
+- The key is an assumption: as wide as the head, straight, 75 mm long. The reply says so, and what was not measured. The check
+  stops after about 3 s and never makes the move fail.
+- `invoke.Quick` reads COM members without the type library: 1 ms each, against 4 to 8 ms for a late-bound proxy.
+
+Measured on Solid Edge 2026: right on 39 moves of a 94-part machine; 0.4 to 1.8 s more per move there, 2 to 3.5 s on a machine
+of 5,598 parts, where the time can run out before the screws are measured. The reply then says so.
+
+Not covered: room to swing the key, nuts, carriage bolts, screws without a head or without a drive in the model, screws made of
+several solids, and heads wider than 80 mm.
+
+Files: `backends/screws.py` (new), `invoke.py`, `placement_undo.py`, `assembly/_transforms.py`, `tools/assembly.py`.
+
 ## 2026-12-28
 
 ### A part from a 2D drawing: read the drawing, then compare the part with it

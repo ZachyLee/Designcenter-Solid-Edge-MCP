@@ -42,13 +42,17 @@ Down
 Draft
 Ellipses2d
 EllipticalArcs2d
+Faces
 Filename
 Finite
 Front
+GetCylinderData
+GetMatrix
 HiddenEdgesVisible
 High
 Iso
 Isometric
+Item
 Keywords
 Left
 LineStrings2d
@@ -117,6 +121,7 @@ advice
 after
 all_attributes
 all_sheets
+already_blocked_now_less_room
 already_filled_by
 also_moved
 also_moved_count
@@ -153,6 +158,7 @@ bend_count
 bends
 bends_changed
 between
+blocked_by
 blue
 bodies
 body_count
@@ -475,6 +481,7 @@ material
 material_properties
 materials
 measured_from
+measured_with
 message
 method
 methods
@@ -512,6 +519,7 @@ new_mode
 new_name
 new_plane_index
 new_value
+newly_blocked
 next_step
 no_longer_grounded
 nodes
@@ -519,6 +527,7 @@ nodes_read
 none
 normal_side
 normals_aligned
+not_checked
 not_in_drawing
 not_made
 not_on_part
@@ -697,6 +706,9 @@ screen_updating
 screen_updating_error
 screen_x
 screen_y
+screw
+screw_access
+screws_checked
 seam
 searched
 seconds

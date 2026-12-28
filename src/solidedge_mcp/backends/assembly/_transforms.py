@@ -5,7 +5,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import arrange, gaps
+from .. import arrange, gaps, screws
 from .. import placement_undo as _placement_undo
 from ..logging import get_logger
 
@@ -14,6 +14,10 @@ _logger = get_logger(__name__)
 
 class TransformsMixin:
     """Mixin providing component transform/move/rotate methods."""
+
+    def screw_access(self, places: Any, moved: dict[str, Any]) -> dict[str, Any]:
+        """For the reply of a move: the screws it blocked. ``places``: its undo record."""
+        return screws.after_move(self.doc_manager.get_active_document(), places, moved)
 
     def update_component_position(
         self, component_index: int, x: float, y: float, z: float
