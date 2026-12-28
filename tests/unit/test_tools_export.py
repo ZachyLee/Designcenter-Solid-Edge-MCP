@@ -461,6 +461,7 @@ class TestQuerySheet:
         [
             ("views", "get_drawing_views"),
             ("holes", "get_view_holes"),
+            ("part_views", "get_part_views"),
             ("dimensions", "get_sheet_dimensions"),
             ("balloons", "get_sheet_balloons"),
             ("text_boxes", "get_sheet_text_boxes"),

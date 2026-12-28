@@ -4,6 +4,36 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-28
+
+### A part from a 2D drawing: read the drawing, then compare the part with it
+
+- `query_sheet`, type `part_views`: an open draft (native, or an imported DWG or DXF) as views of a part. Each view is named
+  where its place makes that safe (first or third angle from the note or the projection symbol), at true size proven by the
+  dimensions, in the axes of the part. Closed outlines are ready for `draw_profile`; circles, hidden lines, dimensions and notes
+  follow. Borders, dimension lines, centre lines and copies of a line are left out and counted. `view` gives one view.
+  What is not safe is said: a view without a name, an angle or a scale the drawing does not tell.
+- `query_body`, property `against_drawing`: compares the active part with the open drawing, line by line in every view, with
+  `tolerance` (0.2 mm). Names the lines that are missing, the edges in sight that are too many, and wrong sizes, in the axes of
+  the part. The part may stand anywhere and be turned; a mirror image is told. Read-only.
+
+Not covered: sections and details, more than 3,000 lines on a sheet, more than 3,000 edges, the outline of spheres and free
+form faces, a scan, and assemblies. A hidden edge that the drawing does not show is not counted as a fault.
+
+### Several outlines in one sketch
+
+- `create_extrude`, `create_extrude_symmetric`, `create_extruded_cutout` (finite, through all, through next, from to) take a
+  sketch with several closed outlines, side by side or one inside the other. Solid Edge 2026 builds nothing from one Profile
+  with two loops of lines or arcs, so each loop gets its own Profile just before the feature. A sketch with dimensions,
+  ellipses or free curves is left as it is.
+- When a feature that built nothing is deleted, its sketch goes too: the error now says so, and the sketch is forgotten.
+
+Found, not changed: `query_body`, property `facet_data`, answers E_INVALIDARG on Solid Edge 2026 for every part tried. The
+same call through `invoke_method` works (used here).
+
+Files: `backends/drawing_lines.py`, `drawing_check.py`, `sketch_loops.py`, `export/_read_drawing.py`,
+`query/_against_drawing.py` (all new), `sketching.py`, `invoke.py`, `features/_extrude.py`, `_cutout.py`, `_base.py`.
+
 ## 2026-12-27
 
 ### Where a cut starts, more cuts checked, and nested parts moved

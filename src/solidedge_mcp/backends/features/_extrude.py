@@ -17,6 +17,7 @@ from ..constants import (
     TreatmentTypeConstants,
 )
 from ..logging import get_logger
+from ..sketch_loops import profile_per_loop
 from ._base import verify_geometry_on_creators
 
 _logger = get_logger(__name__)
@@ -95,7 +96,8 @@ class ExtrudeMixin:
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
             # AddFiniteExtrudedProtrusion: NumProfiles, ProfileArray, ProfilePlaneSide, Distance
-            models.AddFiniteExtrudedProtrusion(1, (profile,), dir_const, distance)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            models.AddFiniteExtrudedProtrusion(len(profiles), profiles, dir_const, distance)
 
             # Clear accumulated profiles (consumed by this feature)
             self.sketch_manager.clear_accumulated_profiles()
@@ -131,8 +133,9 @@ class ExtrudeMixin:
 
             models = doc.Models
 
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
             models.AddFiniteExtrudedProtrusion(
-                1, (profile,), DirectionConstants.igSymmetric, distance
+                len(profiles), profiles, DirectionConstants.igSymmetric, distance
             )
 
             self.sketch_manager.clear_accumulated_profiles()
@@ -463,7 +466,8 @@ class ExtrudeMixin:
             side = direction_map.get(direction, DirectionConstants.igRight)
 
             protrusions = model.ExtrudedProtrusions
-            protrusions.AddThroughNextMulti(1, (profile,), side)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            protrusions.AddThroughNextMulti(len(profiles), profiles, side)
 
             self.sketch_manager.clear_accumulated_profiles()
 
@@ -516,7 +520,8 @@ class ExtrudeMixin:
             to_plane = ref_planes.Item(to_plane_index)
 
             protrusions = model.ExtrudedProtrusions
-            protrusions.AddFromToMulti(1, (profile,), from_plane, to_plane)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            protrusions.AddFromToMulti(len(profiles), profiles, from_plane, to_plane)
 
             self.sketch_manager.clear_accumulated_profiles()
 

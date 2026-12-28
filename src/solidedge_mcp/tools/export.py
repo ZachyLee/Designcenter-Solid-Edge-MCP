@@ -815,8 +815,10 @@ def query_sheet(
         "section_cuts",
         "views",
         "holes",
+        "part_views",
     ] = "views",
     view_index: int = 0,
+    view: str = "",
 ) -> dict[str, Any]:
     """List a collection on the active draft sheet (read-only).
 
@@ -826,6 +828,10 @@ def query_sheet(
     view_index (a drawing of one part): middle and radius_on_sheet as drawn, and
     the true diameter.
     section_cuts: the cuts on the view at view_index. The rest ignore view_index.
+    part_views: START HERE to build a 3D part from a drawing (also an imported
+    DWG or DXF). The front, right and top view each at true size in the axes of
+    the part, with closed outlines ready for draw_profile, circles, hidden
+    lines, dimensions and notes. view: only that one ("front"), in full.
     """
     match type:
         case "dimensions":
@@ -848,6 +854,8 @@ def query_sheet(
             return export_manager.get_section_cuts(view_index=view_index)
         case "views":
             return export_manager.get_drawing_views()
+        case "part_views":
+            return export_manager.get_part_views(view=view)
         case "holes":
             return export_manager.get_view_holes(view_index=view_index)
         case _:

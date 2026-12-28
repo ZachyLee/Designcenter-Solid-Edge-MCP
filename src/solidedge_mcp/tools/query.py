@@ -620,6 +620,7 @@ def query_body(
         "edges",
         "spatial_context",
         "check",
+        "against_drawing",
     ],
     direction_x: float = 0.0,
     direction_y: float = 0.0,
@@ -648,6 +649,11 @@ def query_body(
     the user that, not the ids.
     thin_faces, tiny_faces and short_edges (smaller than tolerance, 0 = 0.1)
     are no faults: sound parts have them too.
+    against_drawing: does the part match its drawing? Run it on every part
+    built from a drawing, before you say it is done. The drawing stays open
+    and the part is active. Names each line that is missing, too many or the
+    wrong size, in the axes of the part (tolerance 0 = 0.2). The part may
+    stand anywhere.
     spatial_context: body count, bounding box with center, whether the body
     sits on the origin, the open sketch's plane, and the plane-to-axis map.
 
@@ -689,6 +695,8 @@ def query_body(
             return query_manager.get_spatial_context()
         case "check":
             return query_manager.check_body(tolerance=tolerance)
+        case "against_drawing":
+            return query_manager.check_against_drawing(tolerance=tolerance)
         case "shell_info":
             return query_manager.get_shell_info(shell_index=shell_index)
         case "point_inside":

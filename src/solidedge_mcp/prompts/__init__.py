@@ -30,6 +30,9 @@ Draw an outline of lines and arcs with ONE draw_profile call rather than one
 draw call per element. Feature replies carry volume_mm3, volume_change_mm3 and
 bbox_mm: read them, and treat a volume_warning as a failed step.
 
+A part from a 2D drawing: query_sheet(type="part_views") reads the drawing,
+query_body(property="against_drawing") compares the finished part with it.
+
 Send calls one at a time. A reply with timed_out or busy means Solid Edge is
 not answering, usually because a dialog waits for a click: manage_dialog lists
 its dialogs and can press a button. The stuck call is not cancelled and may
@@ -83,7 +86,18 @@ All lengths in mm, angles in degrees. Plane indices 1-based
    Normal / Reverse cut ONE side of the sketch plane. For a sketch on a
    mid-plane use direction="Symmetric": it cuts both ways (through_all), or
    a total depth centred on the plane (method="finite").
-   One closed profile per cutout sketch; SE rejects disjoint profiles.
+   One sketch may hold several closed outlines, side by side or one inside
+   the other (an outline with windows).
+
+## A 3D part from a 2D drawing (DWG, DXF or a draft)
+1. import_file(file_path="C:/temp/part.dwg")
+2. query_sheet(type="part_views")
+   Every view at true size in the axes of the part, outlines ready to draw.
+   Read all views before drawing: one view alone does not tell the depth.
+3. create_document(type="part"), then build it. Leave the drawing open.
+4. query_body(property="against_drawing")
+   Repair what it lists and compare again until it MATCHES, or tell the user
+   what is left.
 
 ## Assembly
 1. manage_document(action="create", doc_type="assembly")
@@ -162,7 +176,8 @@ CONVENTIONS_GUIDE = """\
 ## Known COM limits (Solid Edge 2025/2026)
 - AssemblyFeaturesPatterns.Add and AssemblyFeaturesMirrors.Add return
   E_ACCESSDENIED: assembly_feature pattern/mirror report unsupported.
-- One closed profile per extruded-cutout sketch.
+- Revolve, normal cutout and the other features take one closed outline per
+  sketch; extrude and extruded cutout take several.
 - Shell (thin-wall) requires interactive face selection; not exposed.
 """
 

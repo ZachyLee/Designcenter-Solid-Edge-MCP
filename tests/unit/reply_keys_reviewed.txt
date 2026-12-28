@@ -100,6 +100,7 @@ Y
 YZ
 Z
 abort_all
+above
 accumulated_profiles
 activated
 activated_count
@@ -127,6 +128,7 @@ angle
 applied
 arc
 arcs
+areas_inside
 as_before
 assembly
 attached_to
@@ -137,12 +139,14 @@ available_collections
 available_features
 axes
 axis_face_index
+back
 background
 balloon_note
 balloons
 balloons_added
 base
 before
+below
 bend
 bend_angle
 bend_count
@@ -157,6 +161,7 @@ body_indices
 body_name
 body_type
 bom
+border and title block
 busy
 busy_seconds
 busy_with
@@ -167,6 +172,7 @@ caption
 center_lines
 center_marks
 centered_on_origin
+centre lines
 centres
 chain_result
 chamfer
@@ -179,6 +185,7 @@ child_count
 children
 circle
 circles
+circles_x_y_diameter
 clashes
 closed
 closest
@@ -204,6 +211,7 @@ component_type
 components
 components_removed
 compute_status
+cone
 configuration
 configurations
 connected
@@ -214,6 +222,7 @@ construction_index
 coord_system_name
 coordinates
 copies
+copies of a line
 copy
 copy_before
 copy_before_repair
@@ -234,6 +243,7 @@ curve_result
 cut
 cutout
 cutout_related_methods
+cylinder
 datum_frames
 degrees
 delay_compute
@@ -246,6 +256,7 @@ dialog
 dialog_dismissed
 dialogs
 differs
+dimension lines and notes
 dimension_type
 dimension_type_name
 dimension_values
@@ -263,11 +274,14 @@ document_name
 document_type
 documents
 documents_count
+dots
 down
 draft
 draft_angle
 draft_name
 draft_side
+drawing
+drawing_lines
 drawing_objects
 drawing_views
 dx
@@ -352,16 +366,19 @@ fill_region_face_index
 fillet
 fillet_count
 finite
+first
 flat_plate
 fold_direction
 folder
 force_update
 format
 formula
+found_on_part
 frame
 frames
 from
 from_plane_index
+front
 ft
 full_name
 full_path
@@ -381,7 +398,10 @@ has_revolution_axis
 hem_type
 hex
 hidden
+hidden lines outside every view
 hidden_components
+hidden_edges_not_drawn
+hidden_lines
 hole_count
 hole_positions
 hole_type
@@ -499,10 +519,14 @@ nodes_read
 none
 normal_side
 normals_aligned
+not_in_drawing
 not_made
+not_on_part
+not_part_of_the_part
 not_rebuilt
 not_supported_by_this_view
 note
+notes
 now
 num_conductors
 num_cross_sections
@@ -533,6 +557,7 @@ old_formula
 old_mode
 old_name
 old_value
+only_ends_on_part
 opacity
 openWorldHint
 open_faces
@@ -547,9 +572,12 @@ origin_moved
 original_name
 origins_after
 origins_before
+other marks
 other_holes
+other_lines
 other_part_sizes
 out_of_date
+outline
 output
 outside
 outside_note
@@ -607,6 +635,8 @@ profile
 profile_count
 profiles
 projected_geometry
+projection
+projection symbol
 properties
 property
 property_count
@@ -627,6 +657,7 @@ raw_result
 raw_type
 readOnlyHint
 read_only
+read_this
 readable
 reads_back
 reason
@@ -674,6 +705,7 @@ section_type
 section_view_name
 sections
 seed_feature
+segments
 selectable
 selection_count
 settings
@@ -695,6 +727,8 @@ show_tangent_edges
 side
 sides
 size_bytes
+size_drawn
+size_part
 sizes
 sizes_changed
 sketch_id
@@ -755,6 +789,8 @@ thicken
 thickness_side
 thin_faces
 thin_wall
+third
+through
 through_all
 timed_out
 tiny_faces
@@ -807,6 +843,7 @@ value
 variables
 variants
 vc_name
+verdict
 version
 vertex1_index
 vertex2_index

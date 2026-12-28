@@ -106,6 +106,9 @@ def verifies_geometry(fn: _Creator[_P]) -> _Creator[_P]:
                 if removed
                 else ""
             )
+            sketches = getattr(self, "sketch_manager", None)
+            if removed and sketches is not None and sketches.drop_dead_sketch() is True:
+                cleanup += " Its sketch went with it: draw it again before the next feature."
             return {
                 "error": (
                     f"{fn.__name__} reported success but created no geometry: the "

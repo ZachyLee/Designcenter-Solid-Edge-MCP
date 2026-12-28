@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from solidedge_mcp.backends.features._base import FeatureManagerBase, verifies_geometry
+from solidedge_mcp.backends.sketching import SketchManager
 
 
 class _Feature:
@@ -109,6 +110,21 @@ class TestVerifiesGeometry:
         assert "ExtrudedCutout_2" in result["error"]
         assert result["removed_features"] == ["ExtrudedCutout_2"]
         assert subject.cleanup_called_with == ["Plate"]
+
+    def test_the_sketch_that_went_with_the_feature_is_forgotten(self):
+        class Gone:
+            @property
+            def Lines2d(self):
+                raise OSError("Object is not connected to server")
+
+        same = (1, 16, 4.0e-6)
+        for profile, words in ((Gone(), True), (MagicMock(), False)):
+            subject = _Verified([same, same], removed=["ExtrudedCutout_2"])
+            subject.sketch_manager = SketchManager(MagicMock())
+            subject.sketch_manager.active_profile = profile
+            error = subject.create_extruded_cutout_through_all()["error"]
+            assert ("draw it again" in error) is words
+            assert (subject.sketch_manager.active_profile is None) is words
 
     def test_a_real_feature_is_left_alone(self):
         subject = _Verified([(1, 16, 4.0e-6), (1, 20, 3.9e-6)], removed=["never"])

@@ -18,6 +18,7 @@ from ..constants import (
     NormalCutoutMethodConstants,
 )
 from ..logging import get_logger
+from ..sketch_loops import profile_per_loop
 from ._base import verify_geometry_on_creators
 
 _logger = get_logger(__name__)
@@ -72,7 +73,8 @@ class CutoutMixin:
             to_plane = ref_planes.Item(to_plane_index)
 
             cutouts = model.ExtrudedCutouts
-            cutouts.AddFromToMulti(1, (profile,), from_plane, to_plane)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            cutouts.AddFromToMulti(len(profiles), profiles, from_plane, to_plane)
 
             self.sketch_manager.clear_accumulated_profiles()
 
@@ -125,7 +127,8 @@ class CutoutMixin:
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
             cutouts = model.ExtrudedCutouts
-            cutouts.AddFiniteMulti(1, (profile,), dir_const, distance)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            cutouts.AddFiniteMulti(len(profiles), profiles, dir_const, distance)
 
             self.sketch_manager.clear_accumulated_profiles()
 
@@ -177,7 +180,8 @@ class CutoutMixin:
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
             cutouts = model.ExtrudedCutouts
-            cutouts.AddThroughAllMulti(1, (profile,), dir_const)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            cutouts.AddThroughAllMulti(len(profiles), profiles, dir_const)
 
             self.sketch_manager.clear_accumulated_profiles()
 
@@ -593,7 +597,8 @@ class CutoutMixin:
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
             cutouts = model.ExtrudedCutouts
-            cutouts.AddThroughNextMulti(1, (profile,), dir_const)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            cutouts.AddThroughNextMulti(len(profiles), profiles, dir_const)
 
             self.sketch_manager.clear_accumulated_profiles()
 
@@ -696,7 +701,8 @@ class CutoutMixin:
             to_plane = ref_planes.Item(to_plane_index)
 
             cutouts = model.ExtrudedCutouts
-            cutouts.AddFromToMulti(1, (profile,), from_plane, to_plane)
+            profiles = profile_per_loop(self.sketch_manager.active_sketch, profile)
+            cutouts.AddFromToMulti(len(profiles), profiles, from_plane, to_plane)
 
             self.sketch_manager.clear_accumulated_profiles()
 
