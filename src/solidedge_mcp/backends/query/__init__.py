@@ -4,6 +4,7 @@ Solid Edge Query and Inspection Operations
 Handles querying model data, measurements, and properties.
 """
 
+from ._against_drawing import AgainstDrawingMixin
 from ._base import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, QueryManagerBase
 from ._brep import BRepMixin
 from ._document import DocumentQueryMixin
@@ -24,6 +25,7 @@ class QueryManager(
     FeatureQueryMixin,
     MaterialsMixin,
     SpatialContextMixin,
+    AgainstDrawingMixin,
     QueryManagerBase,
 ):
     """Manages query and inspection operations"""

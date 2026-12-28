@@ -1330,6 +1330,18 @@ class SketchManager:
         """Get the active sketch object"""
         return self.active_profile
 
+    def drop_dead_sketch(self) -> bool:
+        """Forget the active sketch when Solid Edge deleted it with a failed feature."""
+        if self.active_profile is None:
+            return False
+        try:
+            _ = self.active_profile.Lines2d.Count
+            return False
+        except Exception:
+            self.active_profile = self.active_sketch = self.active_refaxis = None
+            self.accumulated_profiles.clear()
+            return True
+
     def get_active_refaxis(self) -> Any | None:
         """Get the active reference axis for revolve operations"""
         return self.active_refaxis

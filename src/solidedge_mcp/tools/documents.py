@@ -176,6 +176,7 @@ def import_file(
     convert; opened with sheet_metal it cannot be converted.
     The reply says what came in: document type, solid or not, faces, size_mm,
     volume_mm3. STL (and some JT) is a mesh: no holes or edges to edit.
+    A 2D drawing to build a part from: read it with query_sheet part_views.
     Keep it with save_document and a file_path (.par, .psm, .asm, .dft); an
     assembly's part files are written beside the imported file.
     """
