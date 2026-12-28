@@ -693,10 +693,11 @@ class FeatureManagerBase:
         if has_features and not allow_switch:
             return {
                 "error": (
-                    "This feature is synchronous-only and the part is in ordered mode "
-                    "with existing features. Switching changes how they rebuild, so it "
-                    "is not done for you: pass allow_mode_switch=true, set the document "
-                    "to synchronous in Solid Edge, or build the shape from a sketch."
+                    "Nothing was changed: this command only works on synchronous geometry, and "
+                    "this part keeps its history. Build the shape as a new step instead: "
+                    "manage_sketch and draw (sketch_modify, action mirror, for a mirrored sketch), "
+                    "then create_extrude or create_extruded_cutout. Do not move the part to "
+                    "synchronous for it: its history and sizes would be lost."
                 ),
                 "modeling_mode": "ordered",
                 "unsupported": True,

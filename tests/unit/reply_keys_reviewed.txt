@@ -471,6 +471,7 @@ loop_count
 loops
 m
 made
+made_as
 made_synchronous
 manifest
 mass

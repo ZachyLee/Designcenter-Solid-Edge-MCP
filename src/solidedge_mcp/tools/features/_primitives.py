@@ -27,7 +27,7 @@ def create_primitive(
     depth: float = 0.0,
     plane_index: int = 1,
 ) -> dict[str, Any]:
-    """Create a primitive solid (no sketch needed).
+    """Create a primitive solid (no sketch needed), on every part, as create_primitive_cutout does.
 
     All coordinates/dimensions in mm. box_two_points: (x1,y1,z1)-(x2,y2,z2)
     corners. box_center: center (x1,y1,z1) + length/width/height.
@@ -114,8 +114,10 @@ def create_primitive_cutout(
     plane_index: int = 1,
     allow_thin_wall: bool = False,
 ) -> dict[str, Any]:
-    """Create a primitive cutout (removes material; no sketch needed).
+    """Create a primitive cutout (removes material; no sketch needed), on every part.
 
+    A part with feature history gets it as a new step and keeps its history and sizes; an
+    imported or synchronous part is changed directly. made_as in the reply says which.
     All coordinates/dimensions in mm, x,y,z in the axes of the part whatever the plane.
     box: (x1,y1,z1)-(x2,y2,z2) corners. cylinder: starts at (x1,y1,z1) and goes height along
     the plane's normal, radius. sphere: center, radius.
