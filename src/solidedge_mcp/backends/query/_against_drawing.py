@@ -15,7 +15,7 @@ from ..constants import (
     GNTTypePropertyConstants,
 )
 from ..drawing_check import TOLERANCE, RoundFace, Vector
-from ..export._read_drawing import read_drawing
+from ..export._read_drawing import measured_sizes, read_drawing
 from ..invoke import IN, IN_OUT, OUT, VT_ARRAY, VT_BYREF, VT_I4, VT_R8, Member, invoke_method
 from ._base import QueryManagerBase, body_of
 
@@ -257,5 +257,6 @@ class AgainstDrawingMixin(QueryManagerBase):
         if warnings:
             reply["warnings"] = warnings
         reply["read_this"] = "Places are in mm, in the axes of the part itself."
+        reply |= measured_sizes(drawing)
         reply["views_mm"] = views
         return reply

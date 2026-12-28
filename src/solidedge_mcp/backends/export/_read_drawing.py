@@ -293,6 +293,21 @@ def _texts(sheet: Any) -> tuple[list[str], list[dl.Point]]:
     return texts, places
 
 
+def measured_sizes(drawing: Drawing) -> dict[str, Any]:
+    """The reply's part on sizes that no dimension of the drawing gives."""
+    if drawing.angle == "known":
+        return {}  # the views of a model: every size is the model's own
+    sizes = dl.not_given(drawing.views, drawing.dimensions, drawing.factor, drawing.texts)
+    if not sizes:
+        return {"not_dimensioned_mm": "None: every size has a dimension on the drawing."}
+    return {
+        "not_dimensioned_mm": sizes,
+        "tell_the_user": "The drawing gives no dimension for the sizes in not_dimensioned_mm: they "
+        "are measured from its lines. Name them in your answer (group many) and ask the user to "
+        "check them.",
+    }
+
+
 def _said_of(drawing: Drawing) -> list[dict[str, Any]]:
     """Every view described, with the dimensions that stand at it."""
     said = [dl.describe(view) for view, _ in drawing.views]
@@ -341,6 +356,7 @@ class ReadDrawingMixin(ExportManagerBase):
             if drawing.warning:
                 reply["warning"] = drawing.warning
             if not view:
+                reply |= measured_sizes(drawing)
                 reply["notes"] = dl.notes_of(drawing.texts)
                 if drawing.left_out:
                     reply["not_part_of_the_part"] = drawing.left_out
