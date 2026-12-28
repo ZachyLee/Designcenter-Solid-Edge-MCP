@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -280,3 +281,88 @@ def test_a_face_whose_mirror_image_moves_too(part, monkeypatch):
     given = {"type": "move", "face_id": 2, "distance": -4.7 * MM}
     assert features.face_operation(**given)["wall_left"] == pytest.approx(0.6 * MM)
     assert features.face_operation(**given, only_this_face=True) == {}
+
+
+@pytest.fixture
+def tried(part, monkeypatch):
+    """The move is made on a copy: ``tried.after`` is what Solid Edge makes of it there."""
+    seen = SimpleNamespace(after=None, moved=[], closed=0)
+
+    @contextmanager
+    def copy_of(_):
+        try:
+            yield "copy"
+        finally:
+            seen.closed += 1
+
+    def move(doc, face, way, distance):
+        assert doc == "copy"  # never the user's part
+        seen.moved.append((face.ID, way, distance))
+
+    monkeypatch.setattr(walls.wall_trial, "copy_of", copy_of)
+    monkeypatch.setattr(
+        walls, "_solids", lambda doc: [seen.after if doc == "copy" and seen.moved else _box()]
+    )
+    monkeypatch.setattr(sync_edits, "ensure_synchronous", lambda doc: False)
+    monkeypatch.setattr(sync_edits, "_edit_once", lambda doc, only, run: (run(), {}))
+    monkeypatch.setattr(sync_edits, "_move", move)
+    return seen
+
+
+def _in(distance, **more):
+    return features.face_operation(type="move", face_id=2, distance=-distance * MM, **more)
+
+
+def test_a_wall_that_moves_along_is_no_question(part, tried):
+    """A tube: its inner side goes with the outer one, so the wall stays 10 mm."""
+    tried.after = _box(_mm(0, 0, -20), _mm(40, 30, -10))
+    assert _in(20) == {}
+    assert [name for name, _ in part.made] == ["move_face"]
+    assert tried.moved == [(2, (0.0, 0.0, 1.0), -20 * MM)] and tried.closed == 1
+
+
+def test_a_real_thin_wall_is_told_as_it_was_measured(part, tried):
+    tried.after = _box(_mm(0, 0, -0.1), _mm(40, 30, 0.6))
+    reply = _in(9.4)
+    assert reply["wall_left"] == pytest.approx(0.7 * MM) and reply["wall_face_id"] == 1
+    assert "0.7 mm" in reply["error"] and part.made == [] and tried.closed == 1
+
+
+def test_a_wall_that_is_really_broken_through_still_asks(part, tried):
+    tried.after = [each for each in _box(_mm(0, 0, -3), _mm(40, 30, 0)) if each[0] != 1]
+    assert "break through" in _in(12)["error"]
+
+
+def test_no_copy_is_made_for_a_safe_move_or_one_face(part, tried):
+    assert _in(5) == {}
+    assert "0.6 mm" in _in(9.4, only_this_face=True)["error"]
+    assert tried.closed == 0
+
+
+def test_a_copy_that_fails_leaves_the_question(part, tried):
+    tried.after = []
+    assert _in(9.4)["wall_left"] == pytest.approx(0.6 * MM)
+
+
+def test_the_copy_is_closed_and_deleted_and_the_part_is_in_front(tmp_path, monkeypatch):
+    folder = tmp_path / "trial"
+    folder.mkdir()
+    monkeypatch.setattr(walls.wall_trial.tempfile, "mkdtemp", lambda prefix: str(folder))
+    calls = []
+    copy = SimpleNamespace(
+        Activate=lambda: calls.append("copy in front"),
+        Close=lambda save: calls.append(("close", save)),
+    )
+    app = SimpleNamespace(
+        DisplayAlerts=True, Documents=SimpleNamespace(Open=lambda path, flag: copy)
+    )
+    doc = SimpleNamespace(
+        Type=1,
+        Application=app,
+        SaveCopyAs=lambda path: open(path, "w").close(),
+        Activate=lambda: calls.append("in front"),
+    )
+    with pytest.raises(ValueError), walls.wall_trial.copy_of(doc) as opened:
+        assert opened is copy and (folder / "trial.par").exists()
+        raise ValueError
+    assert calls == ["copy in front", ("close", False), "in front"] and not folder.exists()
