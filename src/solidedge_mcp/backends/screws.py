@@ -324,6 +324,8 @@ class _Assembly:
                 for body in bodies:
                     corners, faces = body_facets(body, _TOLERANCE)
                     points += corners
+                if not points:
+                    raise ValueError("no solid in it")
                 if len(bodies) == 1:
                     head = _head_of_body(bodies[0], points, faces)
             except Exception as e:
@@ -411,7 +413,11 @@ def newly_blocked(doc: Any, moves: list[Move]) -> dict[str, Any]:
         if mine is not None:  # the screw moved too: what stood around it where it was
             key = look.key(screw, before=True)
             there = Part((), "", None, *_way(key))
-            still = _near(doc.Occurrences, (), [there], look.ends_at)
+            try:
+                still = _near(doc.Occurrences, (), [there], look.ends_at)
+            except TimeoutError:
+                checked, late = checked - 1, len(small) - number
+                break
             around = moving + [part for part in still if look.group(part) is None]
         was = look.first(key, (p for p in around if p.path != screw.path), before=True)
         said = {
@@ -482,6 +488,11 @@ def after_move(
             ):
                 moves.append(Move((at,), was, _matrix(part)))
         found = newly_blocked(doc, moves)
+        if len(moved.get("also_moved", ())) != moved.get("also_moved_count", 0) or (
+            "also_moved_note" in moved and "also_moved" not in moved
+        ):
+            missed = "not every other copy of the part was looked at"
+            found["not_checked"] = "; ".join(filter(None, (found.get("not_checked"), missed)))
     except Exception as e:
         _logger.warning(f"Screw check after a move: {e}")
         found = {"not_checked": f"The screws nearby were NOT checked: {e}"}

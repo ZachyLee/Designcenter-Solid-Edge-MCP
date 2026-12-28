@@ -300,6 +300,32 @@ def test_a_nested_part_is_checked_in_every_copy(machine):
     was = [*SAME[:12], 0.1, 0.0, 0.03, 1.0]
     found = screws.after_move(machine, [(own, was)], reply)["screw_access"]["newly_blocked"]
     assert [each["screw"] for each in found] == ["4711-A.par:1", "4711-A.par:3"]
+    big = {"path": [0, 0], "also_moved_note": "It may be placed more than once."}
+    assert (
+        "other copy" in screws.after_move(machine, [(own, was)], big)["screw_access"]["not_checked"]
+    )
+
+
+def test_a_part_without_a_solid_is_not_taken_for_free_room(machine):
+    machine.Occurrences[1].OccurrenceDocument.Models.clear()
+    found = _move(2, dx=-0.1)
+    assert (
+        found["screws_checked"] == 0 and "could not be read: 4711-A.par:1" in found["not_checked"]
+    )
+
+
+def test_what_was_found_before_the_time_ran_out_is_kept(machine, monkeypatch):
+    near, calls = screws._near, []
+
+    def once(*args):
+        calls.append(args)
+        if len(calls) > 1:
+            raise TimeoutError
+        return near(*args)
+
+    monkeypatch.setattr(screws, "_near", once)
+    found = _move(1, dx=0.1)
+    assert found["screws_checked"] == 0 and "time ran out" in found["not_checked"]
 
 
 def test_quick_reads_members_without_the_type_library():
