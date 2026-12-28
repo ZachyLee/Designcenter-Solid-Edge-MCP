@@ -37,6 +37,15 @@ _ANNOTATION = re.compile(
 )
 _ANGLE = re.compile(r"\b(third|3rd|first|1st)[\s-]*angle", re.I)
 
+#: A round size in a note: R5, 2X Ø30, 12 DIA.
+_ROUND_NOTE = re.compile(
+    r"\bR\s?(?P<r>\d*\.?\d+)|(?:[Ø⌀ø]|%%c|\bDIA\.?)\s?(?P<a>\d*\.?\d+)|(?P<b>\d*\.?\d+)\s?DIA\b",
+    re.I,
+)
+_ROUND = ("radius", "diameter")
+#: Most sizes named along one axis in a reply.
+_MOST_SIZES = 15
+
 #: View name -> the part's axes to the right and up on paper, and which way each runs.
 AXES: dict[str, tuple[str, str, int, int]] = {
     "front": ("x", "z", 1, 1),
@@ -831,6 +840,113 @@ def say_dimension(d: Dimension, view: View, to: Any, scale: float) -> str:
         )
         return f"{d.kind} {_n(d.value)}{where}{more}"
     return f"{d.kind} {_n(d.value)}{more}"
+
+
+def not_given(
+    views: Sequence[tuple[View, Any]],
+    dimensions: Sequence[Dimension],
+    scale: float,
+    texts: Iterable[str] = (),
+) -> list[str]:
+    """The sizes of the drawn part that no dimension gives, so that were measured from a line.
+
+    Along each axis a linear dimension ties two places together, and what two dimensions share is
+    tied to both. So are two places that mirror each other about the middle of the part. A place
+    that is not tied to the corner of the part this way has no written size.
+    """
+    slack = max(0.05, 2 * SNAP * scale)
+    places: dict[str, list[float]] = defaultdict(list)
+    tied: dict[str, dict[int, int]] = defaultdict(dict)
+    drawn: dict[str, set[int]] = defaultdict(set)
+    slanted: dict[str, set[int]] = defaultdict(set)
+
+    def node(axis: str, value: float) -> int:
+        own = places[axis]
+        k = next((i for i, v in enumerate(own) if abs(v - value) <= slack), len(own))
+        if k == len(own):
+            own.append(value)
+            tied[axis][k] = k
+        return k
+
+    def root(axis: str, k: int) -> int:
+        while tied[axis][k] != k:
+            k = tied[axis][k]
+        return k
+
+    def tie(axis: str, *values: float) -> None:
+        first, *rest = (root(axis, node(axis, v)) for v in values)
+        for other in rest:
+            tied[axis][root(axis, other)] = root(axis, first)
+
+    given = [d.value / (2 if d.kind == "diameter" else 1) for d in dimensions if d.kind in _ROUND]
+    for m in (m for text in texts for m in _ROUND_NOTE.finditer(text)):
+        given.append(float(m["r"]) if m["r"] else float(m["a"] or m["b"]) / 2)
+    rounds: dict[float, str] = {}
+    for number, (view, to) in enumerate(views, 1):
+        name = view.name or f"view {number}"
+        axes = AXES[view.name][:2] if view.name else (f"{name} right", f"{name} up")
+        for k, axis in enumerate(axes):
+            node(axis, 0.0)
+            drawn[axis].add(node(axis, view.box[k + 2]))
+        for c in view.curves:
+            if c.centre:
+                for k, axis in enumerate(axes):
+                    tie(axis, c.centre[k], c.centre[k] - c.radius, c.centre[k] + c.radius)
+                    if c.round and not c.hidden:
+                        drawn[axis].add(node(axis, c.centre[k]))
+                if not c.hidden and c.radius >= DOT:
+                    what = "diameter" if c.round else "radius"
+                    size = _n(c.radius * (2 if c.round else 1))
+                    at_ = f"{axes[0]} {_n(c.centre[0]):g}, {axes[1]} {_n(c.centre[1]):g}"
+                    rounds.setdefault(_n(c.radius), f"{what} {size:g} at {at_}")
+            elif not c.hidden:
+                for k, axis in enumerate(axes):
+                    # An edge across the axis has one place on it, a slanted one has two.
+                    if abs(c.p[k] - c.q[k]) <= slack:
+                        drawn[axis].add(node(axis, c.p[k]))
+                    elif abs(c.p[1 - k] - c.q[1 - k]) > slack:
+                        slanted[axis] |= {node(axis, c.p[k]), node(axis, c.q[k])}
+        for d in dimensions:
+            if d.kind != "linear" or not (paper := drawn_length(d)):
+                continue
+            if sum(on_view(to(p), view.box) for p in d.points) < 2:
+                continue
+            p, q = to(d.points[1]), to(d.points[3])
+            for k, axis in enumerate(axes):
+                if abs(abs(p[k] - q[k]) - paper * scale) <= 0.01 * paper * scale + SNAP:
+                    # Two dimensions round one middle, as on a turned part, belong together.
+                    tie(axis, p[k], q[k], (p[k] + q[k]) / 2)
+                    given.append(d.value / 2)
+    said: list[str] = []
+    ends: list[str] = []
+    for axis, own in places.items():
+        far = max(own[k] for k in drawn[axis])
+        for k in [*drawn[axis], *slanted[axis]]:
+            if min(own[k], far - own[k]) <= slack:
+                continue  # the outer size itself needs a dimension
+            other = next((i for i, v in enumerate(own) if abs(v - (far - own[k])) <= slack), k)
+            tied[axis][root(axis, other)] = root(axis, k)
+        for found, kind, before in ((said, drawn, set()), (ends, slanted, drawn[axis])):
+            seen = {root(axis, node(axis, 0.0)), *(root(axis, k) for k in before)}
+            loose: dict[int, float] = {}
+            for k in kind[axis]:
+                if (group := root(axis, k)) not in seen:
+                    loose[group] = min(own[k], loose.get(group, own[k]))
+            if loose:
+                found.append(f"{axis} from 0 to: {_listed(f'{_n(v):g}' for v in loose.values())}")
+    said += [
+        text
+        for radius, text in sorted(rounds.items())
+        if not any(abs(radius - g) <= 0.005 * g + 0.05 for g in given)
+    ]
+    return [*said, *(f"ends of slanted edges, {text}" for text in ends)]
+
+
+def _listed(sizes: Iterable[str]) -> str:
+    """The sizes in order, cut at a fixed number."""
+    all_ = sorted(sizes, key=float)
+    more = len(all_) - _MOST_SIZES
+    return ", ".join(all_[:_MOST_SIZES]) + (f" and {more} more" if more > 0 else "")
 
 
 def describe(view: View) -> dict[str, Any]:

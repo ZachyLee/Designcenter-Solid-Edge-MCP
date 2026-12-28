@@ -890,3 +890,4 @@ x_count
 y_count
 part_files
 parts_placed
+tell_the_user

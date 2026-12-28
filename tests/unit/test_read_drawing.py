@@ -72,6 +72,58 @@ def test_a_dimension_that_was_typed_over_makes_it_not_to_scale():
     assert read(draft(sheet(), dimensions))["scale"].startswith("NOT TO SCALE")
 
 
+def along(axis, low, high, place):
+    """A linear dimension from ``low`` to ``high`` along x or y of a view whose corner is there."""
+    (x, y), k = place, 0 if axis == "right" else 1
+    if k == 0:
+        points = ((x + low, y - 1), (x + low, y - 12), (x + high, y - 1), (x + high, y - 12))
+        return dl.Dimension("linear", high - low, (*points, (x + low + 1, y - 10)))
+    points = ((x - 1, y + low), (x - 12, y + low), (x - 1, y + high), (x - 12, y + high))
+    return dl.Dimension("linear", high - low, (*points, (x - 10, y + low + 1)))
+
+
+def test_sizes_without_a_dimension_are_listed():
+    reply = read(draft(sheet(), [width_dimension()]))
+    assert reply["not_dimensioned_mm"] == [
+        "x from 0 to: 30",
+        "z from 0 to: 10, 40",
+        "y from 0 to: 10, 35, 60",
+        "diameter 12 at x 30, y 35",
+    ]
+    assert "measured from its lines" in reply["tell_the_user"]
+
+
+def test_a_chain_of_dimensions_and_a_note_give_every_size():
+    front, right, top = THIRD["front"], THIRD["right"], THIRD["top"]
+    chain = [
+        along("right", 0, 100, front),
+        along("up", 0, 10, front),
+        along("up", 10, 40, front),
+        along("right", 0, 60, right),
+        along("right", 0, 10, right),
+        along("right", 30, 100, top),
+        along("up", 35, 60, top),
+    ]
+    reply = read(draft(sheet(), chain, ["1x Ø12 THRU"]))
+    assert reply["not_dimensioned_mm"].startswith("None") and "tell_the_user" not in reply
+    # One link less, and what hung on it is named.
+    assert read(draft(sheet(), chain[:-1], ["12 DIA"]))["not_dimensioned_mm"] == ["y from 0 to: 35"]
+
+
+def test_a_mirrored_place_is_given_and_slanted_ends_stand_apart():
+    x, y = THIRD["front"]
+    ramp = loop((0, 0), (100, 0), (100, 20), (80, 40), (20, 40), (0, 20))
+    curves = [dl.move(c, lambda p: (x + p[0], y + p[1])) for c in ramp]
+    for foot in (5, 95):
+        curves.append(dl.Curve((x + foot, y), (x + foot, y + 10)))
+    reply = read(draft(curves, [width_dimension(), along("right", 0, 5, (x, y))]))
+    assert reply["not_dimensioned_mm"] == [
+        "z from 0 to: 40",
+        "ends of slanted edges, x from 0 to: 20",
+        "ends of slanted edges, z from 0 to: 20",
+    ]
+
+
 def test_a_border_centre_lines_and_copies_are_left_out_and_counted():
     border = loop((0, 0), (420, 0), (420, 297), (0, 297), layer="B", look=(1, 1))
     axis = dl.Curve((80.0, 100.0), (80.0, 200.0), layer="0", line_type="CENTER")

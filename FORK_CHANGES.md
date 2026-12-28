@@ -20,6 +20,13 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 Not covered: sections and details, more than 3,000 lines on a sheet, more than 3,000 edges, the outline of spheres and free
 form faces, a scan, and assemblies. A hidden edge that the drawing does not show is not counted as a fault.
 
+### Sizes the drawing does not give
+
+- `part_views` and `against_drawing` answer `not_dimensioned_mm`: the places along x, y and z and the diameters and radii that
+  no dimension or round note (R5, Ø12) gives, so that were measured from a line. A linear dimension ties two places
+  together; what is not tied to the corner of the part is listed. Mirrored places count as given. `tell_the_user` asks to name
+  them. Not for a native draft whose views Solid Edge made from a model.
+
 ### Several outlines in one sketch
 
 - `create_extrude`, `create_extrude_symmetric`, `create_extruded_cutout` (finite, through all, through next, from to) take a
