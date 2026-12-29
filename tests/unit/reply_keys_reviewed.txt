@@ -186,6 +186,7 @@ chamfer
 chamfer_count
 changed
 changed_components
+changed_dimensions
 changes_unknown
 checked
 child_count

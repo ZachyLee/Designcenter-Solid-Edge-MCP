@@ -96,6 +96,8 @@ class FakeArc(FakeCircle):
 class FakeDimensions:
     """Records what was called, and returns the Dimension's value like COM."""
 
+    Count = 0
+
     def __init__(self):
         self.calls = []
 

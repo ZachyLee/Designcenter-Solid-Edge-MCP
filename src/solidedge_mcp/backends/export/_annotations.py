@@ -641,6 +641,7 @@ class AnnotationsMixin:
             one = items.Item(index + 1)
             if action == "delete":
                 before = items.Count
+                values = places.values(items) if item == "dimension" else []
                 one.Delete()
                 if items.Count >= before:
                     return {"error": f"Solid Edge kept {item} {index}."}
@@ -650,6 +651,7 @@ class AnnotationsMixin:
                     "index": index,
                     "remaining": items.Count,
                     "note": "The ones after it have moved up: their index is one lower now.",
+                    **places.changed(values[:index] + values[index + 1 :], items),
                 }
             to = _spot(x, y)
             if to is None:
@@ -835,6 +837,7 @@ class AnnotationsMixin:
                 origin[1] + aside[1],
                 0.0,
             )
+            zero = places.shared_zero(sheet, zero)
             value = dims.AddCoordinateEx(
                 zero,
                 point_hit.target,

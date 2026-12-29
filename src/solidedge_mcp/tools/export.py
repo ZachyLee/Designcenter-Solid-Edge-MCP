@@ -943,7 +943,8 @@ def manage_annotation_data(
     sheet: the middle of the text of a dimension (its line goes with it), the
     upper left corner of a text_box (a note too), the text of a balloon (its
     arrow stays where it points). An ordinate can not be moved.
-    delete: item + index. The ones after it then have an index one lower.
+    delete: item + index. The ones after it then have an index one lower. Keep
+    the 0 of ordinates: the others are measured from it.
     add_symbol: symbol file_path placed at x,y (mm) with insertion_type
     (raw SymbolInsertTypeConstants int).
     set_pmi_visibility: show (all PMI) + show_dimensions + show_annotations.

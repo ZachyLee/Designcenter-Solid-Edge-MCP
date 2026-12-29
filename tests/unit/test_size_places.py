@@ -245,6 +245,34 @@ def test_move_and_delete_one_size(manager):
     assert "x and y" in em.edit_annotation("move", "dimension", 0)["error"]
 
 
+def test_ordinates_with_one_origin_share_its_mark():
+    mark, double, other = (Linear(x, x, 0.1, words="0") for x in (0.1, 0.1, 0.3))
+    mark.Value = double.Value = other.Value = 0.0
+    sheet = Sheet(mark, double)
+    double.home = sheet.Dimensions
+    assert places.shared_zero(sheet, double) is mark
+    assert sheet.Dimensions.items == [mark]
+    sheet.Dimensions.items.append(other)
+    assert places.shared_zero(sheet, other) is other
+
+
+def test_deleting_the_mark_names_the_sizes_that_changed(manager):
+    mark, near, far, apart = (Linear(0.1, 0.2, 0.1) for _ in range(4))
+    mark.Value, near.Value, far.Value, apart.Value = 0.0, 0.0418, 0.1593, 0.2
+    sheet = Sheet(mark, near, far, apart)
+    gone = mark.Delete
+
+    def delete():
+        gone()
+        near.Value, far.Value = 0.0, 0.1175
+
+    mark.Delete = delete
+    em = manager(sheet)
+    reply = em.edit_annotation("delete", "dimension", 0)
+    assert reply["changed_dimensions"] == [0, 1]
+    assert "changed_dimensions" not in em.edit_annotation("delete", "dimension", 2)
+
+
 def test_move_a_note_and_a_balloon(manager):
     class Note:
         def SetOrigin(self, *at):

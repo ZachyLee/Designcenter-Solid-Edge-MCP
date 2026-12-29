@@ -438,3 +438,43 @@ def clear_of_all(size: Any, sheet: Any, spots: list[Point]) -> None:
             return
     if best:
         put(size, best[1])
+
+
+def values(sizes: Any) -> list[float]:
+    """The value of every size on the sheet, in order."""
+    return [float(getattr(sizes.Item(i + 1), "Value", 0) or 0) for i in range(sizes.Count)]
+
+
+def changed(before: list[float], sizes: Any) -> dict[str, Any]:
+    """The sizes that read something else since another one was deleted.
+
+    Without its zero mark the first ordinate size becomes the new zero, and the others are
+    measured from there.
+    """
+    now = values(sizes)
+    other = [i for i, (a, b) in enumerate(zip(before, now, strict=False)) if abs(a - b) > 1e-9]
+    if not other:
+        return {}
+    return {
+        "changed_dimensions": other,
+        "warning": "You deleted the zero mark these sizes were measured from. They now read "
+        "something else, the first one 0. Delete them and make them again.",
+    }
+
+
+def shared_zero(sheet: Any, new: Any) -> Any:
+    """The zero mark to measure from: the one that stands on the same spot already, if any.
+
+    Two marks on one spot look like one doubled, and deleting the double turned sizes into 0.
+    """
+    spot = read(new)[0]
+    sizes = sheet.Dimensions
+    for i in range(sizes.Count - 1):
+        old = sizes.Item(i + 1)
+        if float(getattr(old, "Value", 1) or 0):
+            continue
+        there = read(old)[0]
+        if spot and there and math.dist(spot.middle, there.middle) < 0.0001:
+            new.Delete()
+            return old
+    return new

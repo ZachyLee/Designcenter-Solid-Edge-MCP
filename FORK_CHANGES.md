@@ -17,6 +17,8 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
   Diameters are made with `AddRadialDiameter`, whose text can stand outside.
 - `manage_annotation_data` has `move` and `delete` for one dimension, text box or balloon.
 - The reply to a new or moved size, and every row of `query_sheet` dimensions, has `text_at`, `on_part` and `touches`.
+- Ordinates with the same origin share one zero mark; there was one for each, on top of each other. Deleting such a mark makes
+  Solid Edge measure the others from the next one (159.3 became 0 or 117.48): the reply to `delete` now names the sizes that changed.
 - An angle is the one between the two picked sides (Solid Edge gave 213 for 33). Deleting a section view takes its cut line
   along. The arrow of a balloon points at `leader_x`/`leader_y`, as the text always said; it was the other way round.
 - Not repaired: a weld symbol is drawn at the corner of the sheet, whatever place is given.
