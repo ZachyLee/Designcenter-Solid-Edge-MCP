@@ -602,6 +602,7 @@ class TestCheckInterference:
         result = am.check_interference()
 
         assert "overlaps only" in result.pop("note")
+        assert result.pop("checked").startswith("every pair of parts in ")
         assert result == {
             "status": "no_interference",
             "analysis": "no interference",
@@ -653,6 +654,9 @@ class TestCheckInterference:
         result = am.check_interference(component_index=1)
 
         assert result["status"] == "no_interference"
+        # A count of 0 for one component was told as the count of the whole machine.
+        assert result["checked"].startswith("only ")
+        assert "not the number for the whole assembly" in result["checked"]
         args = doc._oleobj_.InvokeTypes.call_args.args[5:]
         # Set 1 against set 2, with all others named (seInterferenceComparisonSet1vsSet2).
         assert args[:6] == (1, [parts[1]], 0, 1, 2, [parts[0], parts[2]])
