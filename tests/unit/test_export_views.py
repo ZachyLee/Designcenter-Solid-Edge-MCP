@@ -7,7 +7,7 @@ alignment, activation, section cuts, and more.
 Uses unittest.mock to simulate COM objects.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 
@@ -70,6 +70,30 @@ class TestDeleteDrawingView:
 
         result = em.delete_drawing_view(5)
         assert "error" in result
+
+    def test_a_section_takes_its_cut_line_along(self, export_mgr):
+        em, doc = export_mgr
+        section, parent, other = MagicMock(), MagicMock(), MagicMock()
+        section.Name = "DrawingView 947"
+        mine, old = MagicMock(SectionView=section), MagicMock(SectionView=None)
+        for view, planes in ((section, []), (parent, [mine]), (other, [old])):
+            view.CuttingPlanes.Count = len(planes)
+            view.CuttingPlanes.Item.side_effect = lambda i, planes=planes: planes[i - 1]
+        views = [parent, section, other]
+        dvs = doc.ActiveSheet.DrawingViews
+        del dvs._oleobj_
+        type(dvs).Count = PropertyMock(side_effect=lambda: len(views))
+        dvs.Item.side_effect = lambda i: views[i - 1]
+
+        def gone():
+            views.remove(section)
+            mine.SectionView = None
+
+        section.Delete.side_effect = gone
+        assert em.delete_drawing_view(1)["status"] == "deleted"
+        # A plane that had no view before is not this view's business.
+        doc.SelectSet.Add.assert_called_once_with(mine)
+        doc.SelectSet.Delete.assert_called_once()
 
 
 # ============================================================================

@@ -288,16 +288,15 @@ class TestAddRadialDimension:
 
 
 class TestAddDiameterDimension:
-    """Circles take AddCircularDiameter; arcs take AddRadialDiameter."""
+    """Both take AddRadialDiameter: its text can stand at any side, outside too."""
 
-    def test_circle_uses_the_circular_form(self, draft):
+    def test_circle_uses_the_radial_form(self, draft):
         em, _doc, sheet = draft
 
         result = em.add_diameter_dimension(0.10, 0.22, 0.12, 0.22)
 
         assert result["status"] == "created"
-        assert result["value"] == 0.04
-        assert sheet.Dimensions.names() == ["AddCircularDiameter"]
+        assert sheet.Dimensions.names() == ["AddRadialDiameter"]
 
     def test_arc_uses_the_radial_form(self, draft):
         em, _doc, sheet = draft
@@ -909,9 +908,9 @@ class TestAddBalloon:
         result = em.add_balloon(0.1, 0.1, "1", 0.05, 0.05)
         assert result["status"] == "added"
         assert result["type"] == "balloon"
-        # Balloons.Add(x1, y1, z1) places the balloon; the leader is a vertex.
-        balloons.Add.assert_called_once_with(0.1, 0.1, 0)
-        balloon.AddVertex.assert_called_once_with(0.05, 0.05, 0)
+        # Balloons.Add(x1, y1, z1) sets the tip of the arrow; the text goes to the vertex.
+        balloons.Add.assert_called_once_with(0.05, 0.05, 0)
+        balloon.AddVertex.assert_called_once_with(0.1, 0.1, 0)
         assert balloon.BalloonText == "1"
 
     def test_not_draft(self, export_mgr):

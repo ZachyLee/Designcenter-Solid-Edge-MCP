@@ -415,6 +415,7 @@ REPLY_KEYS: dict[str, str] = {
             "start_x",
             "start_y",
             "target",
+            "text_at",
             "text_height",
             "thickness",
             "thickness1",

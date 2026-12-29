@@ -1225,7 +1225,9 @@ class TestCreateMirror:
         from solidedge_mcp.backends.features import _misc
 
         _, _, doc, _, model, _ = managers
-        monkeypatch.setattr("win32com.client.gencache.EnsureDispatch", lambda each: each)
+        monkeypatch.setattr(
+            _misc, "invoke_method", lambda obj, name, types, *args: getattr(obj, name)(*args)
+        )
 
         def make(part_mode, feature_mode, kind="extruded cutout"):
             feature = _setup_feature_lookup(doc, "Pocket")

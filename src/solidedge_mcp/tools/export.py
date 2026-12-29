@@ -278,7 +278,8 @@ def manage_drawing_view(
     horizontal ones (height), leaving out break_from to break_to on the sheet
     (default the middle half); dimensions keep the true length. unbreak: undo.
     update_all: force_update (ignores view_index); replies with the rows of the
-    parts lists and hole tables as they are now. delete removes the view.
+    parts lists and hole tables as they are now. delete removes the view, its
+    sizes, and the cut line a section has on its parent.
     """
     match action:
         case "get_model_link":
@@ -350,7 +351,9 @@ def add_annotation(
     Solid Edge clamps upward to fit the text (the result reports what it
     actually holds, not what you asked for).
     leader: line (x1,y1)-(x2,y2) + text.
-    balloon: x,y + text, optional leader tip at leader_x/leader_y.
+    balloon: x,y + text, optional leader tip at leader_x/leader_y: a note that
+    points at an edge, say "R6 (4x)".
+    To move or delete one: manage_annotation_data.
     """
     match type:
         case "text_box":
@@ -417,8 +420,19 @@ def add_dimension_annotation(
         (x2,y2) is the vertex, recorded but derived by Solid Edge.
     radial_dimension/diameter_dimension: center_x/y + point_x/y on the curve.
     ordinate_dimension: origin_x/y + point_x/y, horizontal unless direction is
-        vertical.
-    dim_x/dim_y are ignored; Solid Edge places the dimension text itself.
+        vertical. Its text stands outside the part, and more of them with the
+        same origin and direction stand in one clean row: the tidy way to size
+        many places from one corner.
+    dim_x/dim_y: where the middle of the text goes, on the sheet; the size line
+        goes with it. Without them a horizontal, vertical or straight dimension
+        goes outside its view in the first free row, and a radius or diameter to
+        a free place near its curve. An angle is the one between the two picked
+        sides of the lines.
+    The reply says where the size stands (text_at), on_part when that is inside
+    the view, and touches: what the text or the size line covers. A size that
+    touches something is hard to read: move it or delete it with
+    manage_annotation_data (item dimension, index dimension_index), and check
+    all sizes at the end with query_sheet (dimensions).
     """
     match type:
         case "dimension":
@@ -826,7 +840,8 @@ def query_sheet(
 
     views: every view with its box on the sheet, scale, any overlap, and
     out_of_date when the model changed since (manage_drawing_view update_all);
-    start here. holes: the holes seen from the front in the view at 0-based
+    start here. dimensions: every size with where it stands and what it
+    touches; none should touch anything. holes: the holes seen from the front in the view at 0-based
     view_index (a drawing of one part): middle and radius_on_sheet as drawn, and
     the true diameter.
     section_cuts: the cuts on the view at view_index. The rest ignore view_index.
@@ -911,17 +926,24 @@ def draw_sheet_geometry(
 
 
 def manage_annotation_data(
-    action: Literal["add_symbol", "get_symbols", "get_pmi", "set_pmi_visibility"],
+    action: Literal["move", "delete", "add_symbol", "get_symbols", "get_pmi", "set_pmi_visibility"],
+    item: Literal["dimension", "text_box", "balloon"] = "dimension",
+    index: int = -1,
     file_path: str = "",
-    x: float = 0.0,
-    y: float = 0.0,
+    x: float | None = None,
+    y: float | None = None,
     insertion_type: int = 0,
     show: bool = True,
     show_dimensions: bool = True,
     show_annotations: bool = True,
 ) -> dict[str, Any]:
-    """Manage sheet symbols and PMI annotation data.
+    """Move or delete one size, note or balloon; sheet symbols and PMI data.
 
+    move: item + its 0-based index (query_sheet lists them) to x,y in mm on the
+    sheet: the middle of the text of a dimension (its line goes with it), the
+    upper left corner of a text_box (a note too), the text of a balloon (its
+    arrow stays where it points). An ordinate can not be moved.
+    delete: item + index. The ones after it then have an index one lower.
     add_symbol: symbol file_path placed at x,y (mm) with insertion_type
     (raw SymbolInsertTypeConstants int).
     set_pmi_visibility: show (all PMI) + show_dimensions + show_annotations.
@@ -931,9 +953,11 @@ def manage_annotation_data(
         if err:
             return err
     match action:
+        case "move" | "delete":
+            return export_manager.edit_annotation(action=action, item=item, index=index, x=x, y=y)
         case "add_symbol":
             return export_manager.add_symbol(
-                file_path=file_path, x=x, y=y, insertion_type=insertion_type
+                file_path=file_path, x=x or 0.0, y=y or 0.0, insertion_type=insertion_type
             )
         case "get_symbols":
             return export_manager.get_symbols()

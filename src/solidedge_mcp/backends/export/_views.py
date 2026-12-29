@@ -118,6 +118,21 @@ def _origin_of(view: Any) -> list[float] | None:
         return None
 
 
+def _cuts_of(section: Any, views: Any) -> list[Any]:
+    """The cutting planes on a sheet that this section view was made from."""
+    name = com_get(section, "Name")
+    planes = [
+        com_get(views.Item(i), "CuttingPlanes")
+        for i in range(1, int(com_get(views, "Count", 0) or 0) + 1)
+    ]
+    return [
+        each.Item(i)
+        for each in planes
+        for i in range(1, int(com_get(each, "Count", 0) or 0) + 1)
+        if name and com_get(com_get(each.Item(i), "SectionView"), "Name") == name
+    ]
+
+
 class ViewsMixin:
     """Mixin providing drawing view manipulation methods."""
 
@@ -180,7 +195,16 @@ class ViewsMixin:
                 return {"error": f"Invalid view index: {view_index}. Count: {dvs.Count}"}
 
             view = dvs.Item(view_index + 1)
+            cuts = _cuts_of(view, dvs)
             view.Delete()
+            # The line of a section stays behind on its parent, and its letters with it. A
+            # CuttingPlane has no Delete; the select set takes it away (Solid Edge 2026).
+            doc = self.doc_manager.get_active_document()
+            for plane in cuts:
+                with contextlib.suppress(Exception):
+                    doc.SelectSet.RemoveAll()
+                    doc.SelectSet.Add(plane)
+                    doc.SelectSet.Delete()
 
             return {"status": "deleted", "view_index": view_index, "remaining_views": dvs.Count}
         except Exception as e:

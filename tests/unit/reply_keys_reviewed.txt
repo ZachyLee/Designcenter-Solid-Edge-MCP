@@ -146,6 +146,7 @@ axes
 axis_face_index
 back
 background
+balloon
 balloon_note
 balloons
 balloons_added
@@ -262,7 +263,9 @@ dialog
 dialog_dismissed
 dialogs
 differs
+dimension
 dimension lines and notes
+dimension_index
 dimension_type
 dimension_type_name
 dimension_values
@@ -443,6 +446,7 @@ is_suppressed
 is_tube
 is_tube_note
 is_void
+item
 items
 items_copied
 items_cut
@@ -567,6 +571,7 @@ old_formula
 old_mode
 old_name
 old_value
+on_part
 only_ends_on_part
 opacity
 openWorldHint
@@ -606,10 +611,12 @@ part_a
 part_b
 part_count
 part_filename
+part_files
 part_key
 partial_failures
 parts
 parts_inside
+parts_placed
 path
 path_a
 path_b
@@ -678,6 +685,7 @@ relation_type
 relations
 relative_accuracy_achieved
 relief_type
+remaining
 remaining_sheets
 remaining_views
 remove_inside_material
@@ -793,10 +801,12 @@ tables
 tag
 target_index
 target_type
+tell_the_user
 template
 template_name
 template_path
 text
+text_box
 text_boxes
 texture_name
 thicken
@@ -829,6 +839,7 @@ total_sheets
 total_vertex_references
 total_views
 touched
+touches
 touching_at_start
 traceback
 treatment_type
@@ -902,6 +913,3 @@ work_seconds
 working_views
 x_count
 y_count
-part_files
-parts_placed
-tell_the_user

@@ -22,6 +22,7 @@ from ..variants import path_to_draw
 from . import _sheet_layout as layout
 from ._base import NOT_A_DRAFT, com_get
 from ._sheet_layout import GAP, SCALES, Box
+from ._size_places import Sheet
 
 _logger = get_logger(__name__)
 
@@ -680,6 +681,7 @@ class DrawingMixin:
             sheet = doc.ActiveSheet
             dims = sheet.Dimensions
             items = []
+            stands = Sheet(sheet)
             for i in range(1, dims.Count + 1):
                 dim = dims.Item(i)
                 info: dict[str, Any] = {"index": i - 1}
@@ -690,6 +692,8 @@ class DrawingMixin:
                     info.update(dimension_units(dim))
                 with contextlib.suppress(Exception):
                     info["name"] = dim.Name
+                with contextlib.suppress(Exception):
+                    info.update(stands.about(i - 1))
                 items.append(info)
             return {"count": len(items), "dimensions": items}
         except Exception as e:
