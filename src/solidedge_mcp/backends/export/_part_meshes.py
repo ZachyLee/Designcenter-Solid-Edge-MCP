@@ -13,7 +13,8 @@ assembly's STL has them).
 
 The manifest (``parts.json`` in the folder) lists every placed part by its
 key, the 0-based index path the parts tree uses ("2/0"), with the translation
-of its matrix in millimetres and the STL holding its shape. STLs are
+of its matrix in millimetres, the STL holding its shape and the exact size of
+the shape along the part file's own x, y and z (``size_mm``). STLs are
 converted to millimetres like ``export_file(format="stl")``.
 """
 
@@ -124,6 +125,22 @@ def _body_box(document: Any) -> Any:
         return None
 
 
+def _exact_size(document: Any) -> list[float] | None:
+    """The part's size along its own x, y and z in mm, over all its solids, or None. Never raises.
+
+    From the shape itself: over a curve the triangles of an STL read up to 2 mm too small
+    (a wheel of 542 mm, laptop, 29 Dec 2026).
+    """
+    with contextlib.suppress(Exception):
+        bodies = [document.Models.Item(n).Body for n in range(1, document.Models.Count + 1)]
+        boxes = [body.GetExactRange([0.0] * 3, [0.0] * 3)[-2:] for body in bodies]
+        return [
+            round((max(high[k] for _, high in boxes) - min(low[k] for low, _ in boxes)) * 1000, 4)
+            for k in range(3)
+        ]
+    return None
+
+
 def _part_facets(document: Any) -> tuple[list[float], list[int]]:
     """The triangles of a part's solids and the face id of each; 0 on any solid but the first.
 
@@ -215,6 +232,7 @@ class PartMeshesMixin:
             walk_deadline = deadline - PARTS_SECONDS / 2  # leave time for the shapes
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
+            sizes: dict[str, list[float] | None] = {}  # part file -> its exact size
             body_colours: dict[str, list[float] | None] = {}  # part file -> its body style's
             uncoloured: dict[str, Any] = {}  # part file -> its document, for the colour pass
             first_copy: dict[str, tuple[Any, bool]] = {}  # part file -> a placed copy, at the top?
@@ -335,6 +353,7 @@ class PartMeshesMixin:
                         occurrence.OccurrenceDocument if top else occurrence.SubOccurrenceDocument
                     )
                     if save(document, file_name):
+                        sizes[file_name] = _exact_size(document)
                         body_colours[file_name] = _body_colour(document)
                         if body_colours[file_name] is None:
                             uncoloured[file_name] = document
@@ -345,6 +364,7 @@ class PartMeshesMixin:
             save_shapes()
             for entry in parts:
                 entry["stl"] = files.get(entry["file"])
+                entry["size_mm"] = sizes.get(entry["file"])
                 entry["colour"] = entry["colour"] or body_colours.get(entry["file"])
             shapes_done = time.monotonic()
             if not wanted:

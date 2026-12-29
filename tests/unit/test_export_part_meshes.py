@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from solidedge_mcp.backends.constants import DocumentTypeConstants
-from solidedge_mcp.backends.export import _stl_units
+from solidedge_mcp.backends.export import _part_meshes, _stl_units
 
 
 def _write_stl(path: str, size: float) -> None:
@@ -38,6 +38,10 @@ def _part_document(saves, name, metres, inch=True):
     document.SaveCopyAs.side_effect = save_copy_as
     document.Models.Count = 1
     document.Models.Item.return_value.Body.GetRange.return_value = ((0, 0, 0), (metres,) * 3)
+    document.Models.Item.return_value.Body.GetExactRange.return_value = (
+        (0, 0, 0),
+        (metres, metres / 2, 0.0127),
+    )
     document.Models.Item.return_value.Body.Style.GetDiffuse.return_value = (0.5, 0.25, 1.0)
     return document
 
@@ -117,10 +121,10 @@ class TestExportPartMeshes:
         assert result["status"] == "exported"
         assert (result["part_count"], result["file_count"], result["failed"]) == (3, 2, [])
         assert [name for name, _ in saves] == ["a", "b"]  # b.par saved once for two copies
-        # Its body is read once per file too (the box, then the style), not once per copy:
+        # Its body is read once per file too (box, exact size, style), not once per copy:
         # per copy, that reading took longer than saving the Straight Brake's shapes.
         b = doc.Occurrences.Item(2).SubOccurrences.Item(1).SubOccurrenceDocument
-        assert b.Models.Item.call_count == 2
+        assert b.Models.Item.call_count == 3
         manifest = json.loads((tmp_path / "parts.json").read_text())
         parts = manifest["parts"]
         assert [part["key"] for part in parts] == ["0", "1/0", "1/1"]
@@ -128,6 +132,7 @@ class TestExportPartMeshes:
         assert parts[0]["matrix"][12] == 250.0  # metres to mm in the file
         assert parts[2]["override"] is True and "override" not in parts[1]
         assert parts[0]["colour"] == [0.5, 0.25, 1.0]
+        assert parts[0]["size_mm"] == [100.0, 50.0, 12.7]  # exact, from the body
         low, high = _stl_units.stl_extents(str(tmp_path / parts[0]["stl"]))
         assert high[0] == pytest.approx(100.0, rel=1e-4)  # inches rescaled to mm
 
@@ -212,7 +217,19 @@ class TestExportPartMeshes:
         assert facets == [(b.Models.Item.return_value.Body, 0.0001)]
         assert [part["key"] for part in result["parts"]] == ["1/1"]
         assert result["parts"][0]["matrix"][12] == 0.5  # the tool layer converts the reply
+        assert result["parts"][0]["size_mm"][2] == 12.7  # already mm: the tool layer leaves it
         assert len(_triangles(tmp_path / result["parts"][0]["stl"])) == 3
+
+    def test_the_size_covers_every_solid_and_one_that_cannot_be_read_is_none(self):
+        document = MagicMock()
+        document.Models.Count = 2
+        bodies = [MagicMock(), MagicMock()]
+        bodies[0].GetExactRange.return_value = ((0, 0, 0), (0.01, 0.01, 0.01))
+        bodies[1].GetExactRange.return_value = ((-0.005, 0, 0), (0.002, 0.03, 0.01))
+        document.Models.Item.side_effect = lambda n: SimpleNamespace(Body=bodies[n - 1])
+        assert _part_meshes._exact_size(document) == [15.0, 30.0, 10.0]
+        bodies[1].GetExactRange.side_effect = RuntimeError("no body")
+        assert _part_meshes._exact_size(document) is None
 
     def test_part_keys_a_shape_that_cannot_be_read_is_said(self, assembly, monkeypatch, tmp_path):
         from solidedge_mcp.backends.export import _part_meshes
