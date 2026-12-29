@@ -56,6 +56,12 @@ def _why_nothing(method_name: str) -> str:
             "closed region first. It can also mean the feature missed the body "
             "entirely, or removed nothing."
         )
+    if "mirror" in method_name:
+        return (
+            "The mirrored shape falls where the part already has it, or a mirrored cut meets no "
+            "material there. A round or a chamfer is not mirrored alone: mirror the shape, then "
+            "round its edges."
+        )
     return (
         "This feature works on existing edges or faces rather than a sketch, so "
         "Solid Edge most likely found nothing it could apply to: the radius or "
@@ -670,27 +676,24 @@ class FeatureManagerBase:
 
         return target, None
 
-    def _require_synchronous(self, doc: Any, allow_switch: bool = False) -> dict[str, Any] | None:
+    def _require_synchronous(self, doc: Any) -> dict[str, Any] | None:
         """Ensure the document is in synchronous mode, or explain why not.
 
-        Several feature APIs are synchronous-only: the Models.Add*ByCenter
-        primitives and MirrorCopies.AddSync among them. In an ordered document
-        they raise a bare 0x80070057 E_INVALIDARG or 0x80004005 E_FAIL with no
-        clue why, which made all five primitives and mirror look broken.
-        Verified against Solid Edge 2026: the identical calls succeed once
-        ModelingMode is switched.
+        Some feature APIs are synchronous-only: the Models.Add*ByCenter
+        primitives among them. In an ordered document they raise a bare
+        0x80070057 E_INVALIDARG or 0x80004005 E_FAIL with no clue why, which
+        made all five primitives look broken. Verified against Solid Edge 2026:
+        the identical calls succeed once ModelingMode is switched.
 
         An empty part is switched automatically, since nothing can be lost.
-        A part that already has features is only switched when the caller asks
-        for it, because ordered and synchronous rebuild differently and that
-        choice belongs to the caller.
+        A part that already has features is never switched.
         """
         mode = com_get(doc, "ModelingMode")
         if mode is None or mode == ModelingModeConstants.seModelingModeSynchronous:
             return None
 
         has_features = bool(com_get(com_get(doc, "Models"), "Count", 0))
-        if has_features and not allow_switch:
+        if has_features:
             return {
                 "error": (
                     "Nothing was changed: this command only works on synchronous geometry, and "

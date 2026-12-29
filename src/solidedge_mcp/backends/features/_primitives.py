@@ -46,7 +46,7 @@ def _nothing_there(cut: bool, doc: Any) -> str:
     )
 
 
-def _says_how(make: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+def says_how(make: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
     """Add to the reply which of the two ways the shape was made, and how to take it back."""
 
     @functools.wraps(make)
@@ -66,7 +66,12 @@ def _says_how(make: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, An
         new = [each for each in self._feature_names() or [] if each not in (before or [])]
         if before is not None and len(new) == 1:
             result["feature_name"] = new[0]
-            result["undo"] = f"manage_feature, action delete, feature_name {new[0]}, takes it back."
+            # Deleting a direct mirror also takes the shape it has grown together with.
+            result["undo"] = (
+                "undo_redo, action undo, takes it back."
+                if "mirror" in make.__name__ and not step
+                else f"manage_feature, action delete, feature_name {new[0]}, takes it back."
+            )
         return result
 
     return wrapper
@@ -210,7 +215,7 @@ class PrimitiveMixin:
         x, y, height = plane_frame(self._get_ref_plane(doc, plane_index)).see(point)
         return self._step(doc, plane_index, cut, height, depth, middle=(x, y), radius=radius)
 
-    @_says_how
+    @says_how
     def create_box_by_center(
         self,
         center_x: float,
@@ -277,7 +282,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_box_by_two_points(
         self, x1: float, y1: float, z1: float, x2: float, y2: float, z2: float, plane_index: int = 1
     ) -> dict[str, Any]:
@@ -332,7 +337,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_box_by_three_points(
         self,
         x1: float,
@@ -416,7 +421,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_cylinder(
         self,
         base_center_x: float,
@@ -484,7 +489,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_sphere(
         self, center_x: float, center_y: float, center_z: float, radius: float, plane_index: int = 1
     ) -> dict[str, Any]:
@@ -536,7 +541,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_box_cutout_by_two_points(
         self, x1: float, y1: float, z1: float, x2: float, y2: float, z2: float, plane_index: int = 1
     ) -> dict[str, Any]:
@@ -764,7 +769,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_cylinder_cutout(
         self,
         center_x: float,
@@ -836,7 +841,7 @@ class PrimitiveMixin:
         except Exception as e:
             return error_result(e)
 
-    @_says_how
+    @says_how
     def create_sphere_cutout(
         self, center_x: float, center_y: float, center_z: float, radius: float, plane_index: int = 1
     ) -> dict[str, Any]:

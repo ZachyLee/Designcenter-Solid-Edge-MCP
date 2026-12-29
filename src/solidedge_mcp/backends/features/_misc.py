@@ -1,6 +1,7 @@
 """Miscellaneous feature operations (mirror, patterns, face ops, body ops, simplify, etc.)."""
 
 import contextlib
+import itertools
 import math
 from collections.abc import Callable
 from typing import Any
@@ -8,17 +9,20 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from .. import shape_edits, sync_edits
-from ..comutil import com_get
+from ..comutil import com_get, solid_models
 from ..constants import (
     DirectionConstants,
     FaceQueryConstants,
     FaceRotateConstants,
+    ModelingModeConstants,
     PatternOffsetTypeConstants,
     PatternTypeConstants,
 )
 from ..logging import get_logger
 from ..validation import guard_overwrite, validate_path
-from ._base import verifies_collection_growth, verifies_geometry
+from ..walls import plane_frame
+from ._base import enumerate_features, verifies_collection_growth, verifies_geometry
+from ._primitives import says_how
 
 _logger = get_logger(__name__)
 
@@ -31,6 +35,50 @@ _ADD_BODY_TYPES = {
     "SheetMetal": 2,  # igSheetMetalType
     "Construction": 5,  # igConstructionPartType
 }
+
+_MAKE_IT_THERE = (
+    "Make the mirrored shape itself at the mirrored place: create_primitive_cutout or "
+    "create_hole for a hole or pocket, create_primitive for a block or boss."
+)
+
+
+def _mirrors_into_air(doc: Any, feature: Any, plane: Any) -> bool:
+    """Whether this cut, mirrored, meets no material at all.
+
+    Asked before the call: there MirrorCopies.Add throws inside Solid Edge 2026 (29 Dec 2026).
+    Points spread through the cut that are empty now are looked up again at the mirrored place.
+    shortcut: a cut that meets the part with less than a fiftieth of its size counts as air.
+    """
+    faces = feature.Faces(FaceQueryConstants.igQueryAll)
+    if not faces.Count:
+        return False
+    ranges = [faces.Item(i).GetRange() for i in range(1, faces.Count + 1)]
+    low = [min(each[0][k] for each in ranges) for k in range(3)]
+    high = [max(each[1][k] for each in ranges) for k in range(3)]
+    shells = [
+        model.Body.Shells.Item(i)
+        for _, model in solid_models(doc)
+        for i in range(1, model.Body.Shells.Count + 1)
+    ]
+
+    def solid(point: list[float]) -> bool:
+        return any(shell.IsPointInside(point) for shell in shells)
+
+    steps = (0.02, 0.26, 0.5, 0.74, 0.98)
+    points = [
+        [low[k] + at[k] * (high[k] - low[k]) for k in range(3)]
+        for at in itertools.product(steps, repeat=3)
+    ]
+    empty = [point for point in points if not solid(point)]
+    if len(empty) * 2 < len(points):
+        return False  # a boss: the mirror of one has the same type as the mirror of a cut
+    root, _, _, way = plane_frame(plane)
+    for point in empty:
+        away = 2 * sum((point[k] - root[k]) * way[k] for k in range(3))
+        if solid([point[k] - away * way[k] for k in range(3)]):
+            return False
+    return True
+
 
 #: Drafts.Add takes a DraftSide from FeaturePropertyConstants. It is inside or
 #: outside; igLeft and igRight are not sides a draft has, and passing one
@@ -285,16 +333,15 @@ class MiscFeaturesMixin:
         }
 
     @verifies_geometry
-    def create_mirror(
-        self, feature_name: str, mirror_plane_index: int, allow_mode_switch: bool = False
-    ) -> dict[str, Any]:
+    @says_how
+    def create_mirror(self, feature_name: str, mirror_plane_index: int) -> dict[str, Any]:
         """
-        Create a mirror copy of a feature across a reference plane.
+        Mirror one feature across a reference plane.
 
-        Note: MirrorCopies via COM has known limitations. The ordered-mode
-        Add() method creates a feature object but doesn't persist geometry.
-        AddSync() persists the feature tree entry but may not compute geometry.
-        This is a known Solid Edge COM API limitation.
+        The feature decides the way. A step of the part's history is mirrored by a new step
+        (MirrorCopies.Add), a directly made shape by a direct change (AddSync). The wrong one of
+        the two either fails or, for a direct shape in a part in ordered mode, answers OK, builds
+        nothing and leaves a dead node (Solid Edge 2026, 29 Dec 2026).
 
         Args:
             feature_name: Name of the feature to mirror (from list_features)
@@ -305,79 +352,71 @@ class MiscFeaturesMixin:
             Dict with status and mirror info
         """
         try:
-            import win32com.client as win32
-
             doc = self.doc_manager.get_active_document()
-            models = doc.Models
-
-            if models.Count == 0:
+            if doc.Models.Count == 0:
                 return {"error": "No base feature exists."}
-
-            model = models.Item(1)
-
-            # Find the feature by name in DesignEdgebarFeatures
-            features = doc.DesignEdgebarFeatures
-            target_feature = None
-            for i in range(1, features.Count + 1):
-                f = features.Item(i)
-                if f.Name == feature_name:
-                    target_feature = f
-                    break
-
-            if target_feature is None:
-                names = []
-                for i in range(1, features.Count + 1):
-                    names.append(features.Item(i).Name)
+            kinds = {each["name"]: each["type"] for each in enumerate_features(doc)}
+            if feature_name not in kinds:
                 return {
                     "error": f"Feature '{feature_name}' not found.",
-                    "available_features": names,
+                    "available_features": list(kinds),
                 }
-
-            # Get the mirror plane
+            if kinds[feature_name] == "body":
+                return {
+                    "error": (
+                        f"Nothing was changed: '{feature_name}' is the whole imported body, and it "
+                        f"has no steps to mirror. {_MAKE_IT_THERE}"
+                    )
+                }
             ref_planes = doc.RefPlanes
             if mirror_plane_index < 1 or mirror_plane_index > ref_planes.Count:
                 return {
                     "error": f"Invalid plane index: {mirror_plane_index}. Count: {ref_planes.Count}"
                 }
-
-            mirror_plane = ref_planes.Item(mirror_plane_index)
-
-            # MirrorCopies.AddSync is synchronous-only: in an ordered part it
-            # raises a bare E_FAIL. Verified against Solid Edge 2026, where the
-            # same call doubles the face count once the mode is switched.
-            err = self._require_synchronous(doc, allow_switch=allow_mode_switch)
+            target, err = self._find_feature_by_name(feature_name)
             if err:
                 return err
 
-            mc = win32.gencache.EnsureDispatch(model.MirrorCopies)
-            try:
-                mirror = mc.AddSync(1, [target_feature], mirror_plane, False)
-            except Exception as exc:
-                # Switching an existing ordered part to synchronous is not
-                # enough: AddSync mirrors synchronous geometry, so a feature
-                # that was built in ordered mode still fails. Verified on
-                # Solid Edge 2026, where the same mirror succeeds when the
-                # part was in synchronous mode before the feature was made.
-                return error_result(
-                    exc,
-                    context=(
-                        "MirrorCopies.AddSync could not mirror "
-                        f"'{feature_name}'. It mirrors synchronous geometry, so the "
-                        "feature must have been created while the part was in "
-                        "synchronous mode. Build the part synchronously from the "
-                        "start, or mirror the sketch and re-create the feature."
-                    ),
-                )
+            ordered = ModelingModeConstants.seModelingModeOrdered
+            is_step = com_get(target, "ModelingModeType") == ordered
+            part_is_ordered = com_get(doc, "ModelingMode") == ordered
+            if is_step and not part_is_ordered:
+                return {
+                    "error": (
+                        f"Nothing was changed: '{feature_name}' is a step of the part's history, "
+                        "and the part is in synchronous mode now. Set it back first "
+                        "(manage_feature_tree, action set_mode, mode ordered), then mirror again."
+                    )
+                }
+            if part_is_ordered and not is_step:
+                return {
+                    "error": (
+                        f"Nothing was changed: '{feature_name}' was made directly, and the part "
+                        f"is in ordered mode now. {_MAKE_IT_THERE}"
+                    )
+                }
+            copies, plane = doc.Models.Item(1).MirrorCopies, ref_planes.Item(mirror_plane_index)
+            may_cut = any(word in str(kinds[feature_name]) for word in ("cut", "hole", "mirror"))
+            if may_cut and _mirrors_into_air(doc, target, plane):
+                return {
+                    "error": (
+                        f"Nothing was changed: across plane {mirror_plane_index} the cut meets no "
+                        "material, so there is nothing to cut. The same cut may be there already, "
+                        "or another plane is meant (1 Top, 2 Right, 3 Front)."
+                    )
+                }
+            if is_step:
+                mirror = copies.Add(plane, 1, [target])
+            else:
+                import win32com.client as win32
 
+                mirror = win32.gencache.EnsureDispatch(copies).AddSync(1, [target], plane, False)
             return {
                 "status": "created",
                 "type": "mirror_copy",
                 "feature": feature_name,
                 "mirror_plane": mirror_plane_index,
                 "name": com_get(mirror, "Name", None),
-                "note": "Mirror feature created via AddSync. "
-                "Geometry may require manual verification "
-                "in Solid Edge UI.",
             }
         except Exception as e:
             return error_result(e)

@@ -142,13 +142,14 @@ def create_mirror(
     mirror_plane_index: int = 3,
     new_file_name: str = "",
     link_to_original: bool = True,
-    allow_mode_switch: bool = False,
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Mirror a feature across a reference plane, or save a mirrored part.
 
     mirror_plane_index is 1-based (1=Top/XY, 2=Right/YZ, 3=Front/XZ, 4+ = user
-    planes). feature_name (see list_features): basic/sync_ex. new_file_name
+    planes). basic mirrors the one feature feature_name (see list_features), not
+    the steps built on it: as a new step on a part with history, else as a direct
+    change; the reply says which. new_file_name
     (absolute .par path) and link_to_original: save_as_part, which needs
     overwrite=true to replace an existing file.
     'sync_ex' (unsupported: MirrorCopies.AddSyncEx needs an [in,out] SAFEARRAY
@@ -166,7 +167,6 @@ def create_mirror(
             return feature_manager.create_mirror(
                 feature_name=feature_name,
                 mirror_plane_index=mirror_plane_index,
-                allow_mode_switch=allow_mode_switch,
             )
         case "sync_ex":
             return feature_manager.create_mirror_sync_ex(
