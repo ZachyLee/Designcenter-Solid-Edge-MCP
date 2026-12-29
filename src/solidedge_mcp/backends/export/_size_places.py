@@ -3,8 +3,10 @@
 Solid Edge says nowhere what its placing properties mean. Measured on Solid Edge 2026:
 
 * ``TrackDistance`` of a linear size is how far its line stands from the measured points, and which
-  way is plus differs from size to size. Of an angle it is the radius of the arc. Of a radius, and
-  of a diameter made with ``AddRadialDiameter``, it is the angle of the line in radians.
+  way is plus differs from size to size. Of an angle it is the radius of the arc. Of the radius
+  of a circle, and of a diameter made with ``AddRadialDiameter``, it is the angle of the line in
+  radians. Of the radius of an arc it is how far along the arc the arrow stands, 0 at the one end
+  and 1 at the other, and the sign does not count.
 * ``BreakPosition`` 2 puts the text between the arrows, ``BreakDistance`` being the share of the
   way; 1 and 3 put it past one end or the other, ``BreakDistance`` being how far.
 * ``GetDisplayData`` gives the lines and the texts as drawn; a text starts at its upper left corner.
@@ -97,10 +99,12 @@ def read(size: Any) -> tuple[Text | None, list[Line]]:
         high = float(com_get(com_get(size, "Style"), "Height", 0) or _TEXT_HEIGHT)
         u, v = float(found[0][4]), float(found[0][5])
         starts = [(float(t[1]) * u + float(t[2]) * v) for t in found]
+        rows = [str(t[0]).split("\r") for t in found]
         ends = [
-            s + high * (_SYMBOL if t[0] == "O" else _LETTER * len(str(t[0])))
-            for s, t in zip(starts, found, strict=True)
+            s + high * (_SYMBOL if row == ["O"] else _LETTER * max(map(len, row)))
+            for s, row in zip(starts, rows, strict=True)
         ]
+        high *= max(map(len, rows))  # the rows of a note stand one text height apart
         wide = max(ends) - min(starts)
         x, y = float(found[0][1]), float(found[0][2])
     except Exception:
@@ -178,30 +182,66 @@ def _put_round(size: Any, at: Point, kind: int) -> None:
     start, end = max(lines, key=lambda each: math.dist(*each))
     centre = start if kind == RADIAL else layout.middle((*start, *end))
     radius = math.dist(centre, end)
-    aim, far = at, math.dist(centre, at)
+    arc = _arc_of(size, centre) if kind == RADIAL else None
     # The arrow of a radius has to stay on its arc: a text on the hollow side goes past the centre.
-    pointing = (at[0] - centre[0]) * (end[0] - centre[0]) + (at[1] - centre[1]) * (
-        end[1] - centre[1]
-    )
-    turned = math.pi if kind == RADIAL and pointing < 0 else 0.0
+    turned = 0.0
+    if arc:
+        turned = min(0.0, math.pi, key=lambda more: _share(arc, _way(centre, at) + more)[1])
+    aim = at
     for _ in range(2):  # the text stands above its line, so the second time by what was missed
-        size.TrackDistance = math.atan2(aim[1] - centre[1], aim[0] - centre[0]) + turned
+        way, off = _way(centre, aim) + turned, 0.0
+        size.TrackDistance = way
+        if arc:
+            size.TrackDistance, off = _share(arc, way)
+            way = arc[0] + size.TrackDistance * arc[1]
+        # How far out along the line, which is not where it was asked when that is beside the arc.
+        far = abs((at[0] - centre[0]) * math.cos(way) + (at[1] - centre[1]) * math.sin(way))
         text = _at(size)
 
         def still(now: Text) -> float:
             return math.dist(now.middle, at)
 
-        edge = 0.0 if turned else radius
         if kind == DIAMETER and far < radius:
             _along(size, still, (far + radius) / (2 * radius), 0.0)
         elif kind == RADIAL and far < radius and not turned:
             _along(size, still, far / radius, 0.0)
         else:
-            _along(size, still, None, max(far - edge - text.half[0], 0.001))
+            _along(size, still, None, max(far - (0.0 if turned else radius) - text.half[0], 0.001))
         got = _at(size).middle
-        if math.dist(got, at) < _NEAR:
+        if off or math.dist(got, at) < _NEAR:
             return
         aim = aim[0] + at[0] - got[0], aim[1] + at[1] - got[1]
+
+
+def _way(centre: Point, p: Point) -> float:
+    return math.atan2(p[1] - centre[1], p[0] - centre[0])
+
+
+def _arc_of(size: Any, centre: Point) -> tuple[float, float] | None:
+    """Where the arc under a radius starts and how far it turns, None under a full circle."""
+
+    def arrow(track: float) -> float:
+        size.TrackDistance = track
+        _, lines = read(size)
+        return _way(centre, max(lines, key=lambda each: math.dist(*each))[1])
+
+    start, there, back = arrow(0.0), arrow(0.25), arrow(-0.25)
+    if abs(math.remainder(there - back, math.tau)) > 0.001:
+        return None  # on a circle the sign counts
+    return start, 4 * math.remainder(there - start, math.tau)
+
+
+def _share(arc: tuple[float, float], way: float) -> tuple[float, float]:
+    """How far along the arc a direction is, and by how much it misses the arc (radians).
+
+    A miss goes to just inside the nearer end: on the end itself the next curve starts.
+    """
+    start, turn = arc
+    on = math.copysign(1, turn) * (way - start) % math.tau
+    if on <= abs(turn):
+        return on / abs(turn), 0.0
+    after, before = on - abs(turn), math.tau - on
+    return (0.95, after) if after < before else (0.05, before)
 
 
 def _put_angle(size: Any, at: Point | None, value: float | None) -> None:
@@ -278,6 +318,20 @@ def _on_one_line(a: Line, b: Line) -> float:
     return min(long, ends[1]) - max(0.0, ends[0])
 
 
+def _section_arrows(view: Any) -> Iterator[Box]:
+    """Where the letters of a section line stand, each with its arrow to the line."""
+    cuts = com_get(view, "CuttingPlanes")
+    for i in range(1, int(com_get(cuts, "Count", 0) or 0) + 1):
+        with contextlib.suppress(Exception):
+            cut = cuts.Item(i)
+            x1, y1, x2, y2 = cut.GetFoldLineWithViewDirection()[:4]
+            half = float(cut.TextHeight) / 2
+            for at_start in (True, False):
+                x, y = cut.GetCaptionPosition(at_start)
+                ex, ey = min(((x1, y1), (x2, y2)), key=lambda end: math.dist(end, (x, y)))
+                yield min(x, ex) - half, min(y, ey) - half, max(x, ex) + half, max(y, ey) + half
+
+
 def _pieces(view: Any) -> list[Line]:
     """The drawn lines of a view on the sheet, the round ones as short straight pieces."""
     from .. import drawing_lines as dl
@@ -313,6 +367,9 @@ class Sheet:
         width, height = layout.sheet_size(self.sheet)
         wide, high = layout._TITLE_BLOCK
         yield "the title block", (width - wide, 0.0, width, high)
+        for index, _, view in self.views:
+            for arrow in _section_arrows(view):
+                yield f"the section arrow of view {index}", arrow
         for label, name in (("text_box", "TextBoxes"), ("balloon", "Balloons")):
             items = com_get(self.sheet, name)
             for i in range(1, int(com_get(items, "Count", 0) or 0) + 1):

@@ -73,6 +73,34 @@ class Linear:
         self.home.items.remove(self)
 
 
+class Radius:
+    """A radius round 0.2, 0.2. Of a circle TrackDistance is the angle of the arrow; of an arc it
+    is the share of the way from its one end to the other, and the sign does not count."""
+
+    DimensionType = 2
+    BreakPosition, BreakDistance, TrackDistance = 2, 0.5, 0.5
+
+    def __init__(self, long, start=0.0, sweep=None):
+        self.long, self.start, self.sweep = long, math.radians(start), sweep
+
+    def arrow(self):
+        if self.sweep is None:
+            return self.TrackDistance
+        return self.start + abs(self.TrackDistance) * math.radians(self.sweep)
+
+    def GetDisplayData(self):
+        a, r, half = self.arrow(), self.long, 0.24 * HIGH * 4
+        past = self.BreakDistance + half
+        text = {1: r + past, 2: self.BreakDistance * r, 3: -past}[self.BreakPosition]
+        ends = {1: (0, r + past + half), 2: (0, r), 3: (-past - half, r)}[self.BreakPosition]
+        u, v = math.cos(a), math.sin(a)
+        if u < 0:  # a text is never upside down
+            u, v = -u, -v
+        x, y = 0.2 + text * math.cos(a), 0.2 + text * math.sin(a)
+        line = tuple((0.2 + d * math.cos(a), 0.2 + d * math.sin(a)) for d in ends)
+        return Shown([line], "R 24", (x - 0.0026 * v, y + 0.0026 * u), (u, v))
+
+
 class Angle:
     """Between a line to the right and one that falls 33 degrees; 213 as Solid Edge first shows."""
 
@@ -168,6 +196,58 @@ def test_the_text_of_a_size_goes_where_it_is_asked(plus, at):
     size = Linear(0.1, 0.2, 0.1, plus=plus)
     assert places.put(size, at) is None
     assert stands(size) == pytest.approx(at, abs=0.001)
+
+
+@pytest.mark.parametrize("sweep", [-60.86, 60.86])
+@pytest.mark.parametrize("way", [-25, 0, 20, 160, 200])
+@pytest.mark.parametrize("out", [0.03, 0.07])
+def test_the_arrow_of_a_radius_stays_on_its_arc(sweep, way, out):
+    size = Radius(0.048, -sweep / 2, sweep)
+    at = 0.2 + out * math.cos(math.radians(way)), 0.2 + out * math.sin(math.radians(way))
+    places.put(size, at)
+    assert abs(math.degrees(size.arrow())) <= 30.5
+    assert stands(size) == pytest.approx(at, abs=0.002)
+
+
+@pytest.mark.parametrize(("way", "end"), [(60, 1), (-60, -1), (-120, 1), (120, -1)])
+def test_a_radius_asked_beside_its_arc_goes_to_the_nearer_end(way, end):
+    size = Radius(0.048, 30.43, -60.86)
+    way = math.radians(way)
+    places.put(size, (0.2 + 0.07 * math.cos(way), 0.2 + 0.07 * math.sin(way)))
+    assert 25 < end * math.degrees(size.arrow()) < 30.43
+
+
+@pytest.mark.parametrize("way", [-150, -30, 60, 135])
+@pytest.mark.parametrize("out", [0.03, 0.07])
+def test_the_radius_of_a_circle_goes_where_it_is_asked(way, out):
+    size = Radius(0.048)
+    at = 0.2 + out * math.cos(math.radians(way)), 0.2 + out * math.sin(math.radians(way))
+    places.put(size, at)
+    assert stands(size) == pytest.approx(at, abs=0.002)
+
+
+def test_a_note_of_two_lines_is_as_wide_as_its_longest_and_two_high():
+    note = Linear(0.1, 0.2, 0.1, "FIRST LINE\r\rSECOND")
+    text, _ = places.read(note)
+    assert text.half == pytest.approx((0.24 * HIGH * 10, 1.5 * HIGH))
+
+
+def test_a_size_on_the_arrow_of_a_section_is_named():
+    class Cut:
+        TextHeight = 0.007
+
+        def GetFoldLineWithViewDirection(self):
+            return 0.16, 0.09, 0.16, 0.17, -1.0, 0.0
+
+        def GetCaptionPosition(self, at_start):
+            return 0.146, 0.09 if at_start else 0.17
+
+    size = Linear(0.1, 0.2, 0.1)
+    size.TrackDistance = -0.0126
+    sheet = Sheet(size)
+    assert places.report(sheet)["touches"] == []
+    sheet.DrawingViews.items[0].CuttingPlanes = Items(Cut())
+    assert places.report(sheet)["touches"] == ["text on the section arrow of view 0"]
 
 
 def test_an_angle_is_the_one_that_is_meant_and_the_nearer_of_the_two():

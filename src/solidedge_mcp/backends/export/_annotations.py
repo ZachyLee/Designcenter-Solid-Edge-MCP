@@ -110,7 +110,7 @@ def _spots_around(hit: Hit, pick: Point, is_radius: bool) -> list[Point]:
     cx, cy = hit.center
     radius = max(math.dist(hit.center, each) for each in hit.keypoints)
     if is_radius:  # the arrow has to touch the arc, so only along the line through the pick
-        x, y = hit.snap(*pick)
+        x, y = pick if math.dist(hit.center, pick) > radius / 2 else hit.snap(*pick)
         angles, inside = [math.atan2(y - cy, x - cx)], [-1, 1]
     else:
         angles, inside = [math.pi / 4 * k for k in (1, 3, -1, -3, 0, 4, 2, -2)], [1]
@@ -556,7 +556,9 @@ class AnnotationsMixin:
 
             if text:
                 with contextlib.suppress(Exception):
-                    balloon.BalloonText = text
+                    # Solid Edge draws a line feed as nothing, and after one carriage return
+                    # the lines touch each other (seen on Solid Edge 2026).
+                    balloon.BalloonText = "\r\r".join(text.splitlines())
 
             return {"status": "added", "type": "balloon", "position": [x, y], "text": text}
         except Exception as e:
