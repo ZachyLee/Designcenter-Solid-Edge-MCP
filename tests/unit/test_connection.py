@@ -366,3 +366,32 @@ class TestRunMacro:
         conn.application.RunMacro.side_effect = Exception("Macro not found")
         result = conn.run_macro("C:/macros/nonexistent.bas")
         assert "error" in result
+
+
+def test_classes_that_another_program_left_on_disk_are_not_used():
+    """One of them hides the views of every sheet; see the comment in connection.py."""
+    from win32com.client import CLSIDToClass, gencache
+
+    import solidedge_mcp.backends.connection  # noqa: F401
+
+    sheet_views = "{61F55454-5269-11CE-9CFE-08003637FB01}"
+    CLSIDToClass.mapCLSIDToClass[sheet_views] = object
+    try:
+        assert gencache.GetClassForCLSID(sheet_views) is None
+    finally:
+        del CLSIDToClass.mapCLSIDToClass[sheet_views]
+
+
+def test_nothing_in_the_server_writes_such_classes():
+    from pathlib import Path
+
+    import solidedge_mcp
+
+    source = Path(solidedge_mcp.__file__).parent
+    writers = ("EnsureDispatch(", "EnsureModule(", "MakeModuleForTypelib(", "makepy.")
+    found = [
+        path.name
+        for path in source.rglob("*.py")
+        if any(each in path.read_text(encoding="utf-8") for each in writers)
+    ]
+    assert found == []

@@ -9,15 +9,17 @@ from solidedge_mcp.backends.errors import error_result
 from ..comutil import com_get
 from ..logging import get_logger
 from . import _sheet_layout as layout
+from . import _size_places as places
 from ._base import NOT_A_DRAFT
-from ._locate import nearest_element, no_element_error, outermost_points
-from ._sheet_layout import Box
+from ._locate import Hit, nearest_element, no_element_error, outermost_points
+from ._sheet_layout import Box, Point
 
 _logger = get_logger(__name__)
 
 _SAME_POINT = 1e-6
 _NEAR_CENTRE = 0.003  # a centre mark asked for this close to a circle's middle is meant for it
 _LINE_CLEAR = 0.016  # from the edge of a view to its overall dimension line
+_TEXT_CLEAR = (0.012, 0.022, 0.035)  # from a circle to the middle of the text of its diameter
 
 # WeldSymbol.TopType values, from Program/constant.tlb > DimWeldTypeConstants.
 # The previous 0..4 map was invented: 0 is igDimWeldTypeNone, so every weld
@@ -91,6 +93,51 @@ def _clear_of_view(dimension: Any, view_box: Box, direction: str) -> None:
             too_far = view_box[side] - _LINE_CLEAR - at[side]
             dimension.TrackDistance = away * (far - too_far)
             return
+
+
+def _spot(x: float | None, y: float | None) -> Point | None:
+    return None if x is None or y is None else (x, y)
+
+
+def _view_of(hit: Hit) -> int | None:
+    """The view a found element is drawn in, None for geometry of the sheet itself."""
+    return int(hit.source.split()[-1]) if hit.source.startswith("view ") else None
+
+
+def _spots_around(hit: Hit, pick: Point, is_radius: bool) -> list[Point]:
+    """Places for the text of a round size: outside a circle, on both sides of an arc."""
+    assert hit.center is not None
+    cx, cy = hit.center
+    radius = max(math.dist(hit.center, each) for each in hit.keypoints)
+    if is_radius:  # the arrow has to touch the arc, so only along the line through the pick
+        x, y = hit.snap(*pick)
+        angles, inside = [math.atan2(y - cy, x - cx)], [-1, 1]
+    else:
+        angles, inside = [math.pi / 4 * k for k in (1, 3, -1, -3, 0, 4, 2, -2)], [1]
+    return [
+        (cx + way * out * math.cos(a), cy + way * out * math.sin(a))
+        for clear in _TEXT_CLEAR
+        for way in inside
+        for a in angles
+        for out in (clear + (radius if way > 0 else 0.0),)
+    ]
+
+
+def _meant_angle(first: Hit, second: Hit, p: Point, q: Point) -> float | None:
+    """The angle between two lines on the sides of the two picks, seen from where they cross."""
+    if len(first.keypoints) < 2 or len(second.keypoints) < 2:
+        return None
+    (x1, y1), (x2, y2) = first.keypoints[:2]
+    (x3, y3), (x4, y4) = second.keypoints[:2]
+    across = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+    if abs(across) < 1e-12:
+        return None
+    a, b = x1 * y2 - y1 * x2, x3 * y4 - y3 * x4
+    cross = (a * (x3 - x4) - (x1 - x2) * b) / across, (a * (y3 - y4) - (y1 - y2) * b) / across
+    turn = math.atan2(p[1] - cross[1], p[0] - cross[0]) - math.atan2(
+        q[1] - cross[1], q[0] - cross[0]
+    )
+    return abs(math.remainder(turn, 2 * math.pi))
 
 
 class AnnotationsMixin:
@@ -217,9 +264,18 @@ class AnnotationsMixin:
     # =================================================================
 
     def _distance_between_points(
-        self, x1: float, y1: float, x2: float, y2: float, direction: str = "aligned"
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        direction: str = "aligned",
+        at: Point | None = None,
     ) -> dict[str, Any]:
-        """Dimension the distance between two points, via the elements at them."""
+        """Dimension the distance between two points, via the elements at them.
+
+        ``at`` is where the text goes. Without it a size across or up a view goes outside it.
+        """
         try:
             doc = self.doc_manager.get_active_document()
             err = self._require_draft(doc)
@@ -245,6 +301,15 @@ class AnnotationsMixin:
             dimension = _linear_dimension(
                 sheet, (first.target, start), (second.target, end), direction
             )
+            upright = direction == "vertical" or abs(start[0] - end[0]) < _SAME_POINT
+            level = direction == "horizontal" or abs(start[1] - end[1]) < _SAME_POINT
+            view = _view_of(first)
+            with contextlib.suppress(Exception):  # the size is there, and the reply says where
+                if at is not None:
+                    places.put(dimension, at)
+                elif view is not None and (upright or level):
+                    room = abs(end[1] - start[1]) if upright else abs(end[0] - start[0])
+                    places.beside_the_view(dimension, sheet, view, upright, room)
             return {
                 "status": "created",
                 "type": "distance_dimension",
@@ -253,6 +318,7 @@ class AnnotationsMixin:
                 "point2": list(end),
                 "value": _dimension_value(dimension),
                 "attached_to": [first.describe(), second.describe()],
+                **places.report(sheet),
             }
         except Exception as e:
             return error_result(e)
@@ -300,12 +366,22 @@ class AnnotationsMixin:
                 dimension = _linear_dimension(sheet, first, second, direction)
                 _clear_of_view(dimension, box, direction)
                 result[key] = _dimension_value(dimension)
+                covered = places.report(sheet).get("touches")
+                if covered:
+                    result.setdefault("touches", {})[key] = covered
             return result
         except Exception as e:
             return error_result(e)
 
     def _angle_between_points(
-        self, x1: float, y1: float, x2: float, y2: float, x3: float, y3: float
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        x3: float,
+        y3: float,
+        at: Point | None = None,
     ) -> dict[str, Any]:
         """Dimension the angle between the lines at two of the three points."""
         try:
@@ -334,6 +410,9 @@ class AnnotationsMixin:
             value = sheet.Dimensions.AddAngleBetweenObjects(
                 first.target, x1, y1, 0.0, False, second.target, x3, y3, 0.0, False
             )
+            # Solid Edge picks one of the four angles itself: 213 degrees for one of 33.
+            with contextlib.suppress(Exception):
+                places.put(value, at, _meant_angle(first, second, (x1, y1), (x3, y3)))
 
             return {
                 "status": "created",
@@ -341,6 +420,7 @@ class AnnotationsMixin:
                 "vertex": [x2, y2],
                 "value_radians": _dimension_value(value),
                 "attached_to": [first.describe(), second.describe()],
+                **places.report(sheet),
             }
         except Exception as e:
             return error_result(e)
@@ -353,6 +433,7 @@ class AnnotationsMixin:
         point_y: float,
         want: str,
         result_type: str,
+        at: Point | None = None,
     ) -> dict[str, Any]:
         """Dimension the radius or diameter of the curve at the given point."""
         try:
@@ -371,13 +452,17 @@ class AnnotationsMixin:
                 return no_element_error(point_x, point_y, "circle or arc")
 
             dims = sheet.Dimensions
-            if want == "radius":
-                value = dims.AddRadius(hit.target)
-            elif hit.kind == "circle":
-                value = dims.AddCircularDiameter(hit.target)
-            else:
-                # An arc has no full circle to place a diameter across.
-                value = dims.AddRadialDiameter(hit.target)
+            # AddCircularDiameter draws three lines across the circle; this one is an arrow
+            # through the middle with its text at any side.
+            add = dims.AddRadius if want == "radius" else dims.AddRadialDiameter
+            value = add(hit.target)
+            with contextlib.suppress(Exception):
+                if at is not None:
+                    places.put(value, at)
+                elif hit.center and hit.keypoints:
+                    places.clear_of_all(
+                        value, sheet, _spots_around(hit, (point_x, point_y), want == "radius")
+                    )
 
             return {
                 "status": "created",
@@ -386,6 +471,7 @@ class AnnotationsMixin:
                 "point": [point_x, point_y],
                 "value": _dimension_value(value),
                 "attached_to": hit.describe(),
+                **places.report(sheet),
             }
         except Exception as e:
             return error_result(e)
@@ -416,16 +502,15 @@ class AnnotationsMixin:
             y1: First point Y, in meters of sheet space.
             x2: Second point X, in meters of sheet space.
             y2: Second point Y, in meters of sheet space.
-            dim_x: Ignored. Solid Edge places the dimension text itself.
-            dim_y: Ignored.
+            dim_x: Where the middle of the text goes; the line goes with it.
+            dim_y: The same. Without them a size of a view goes outside the view.
             direction: 'aligned' measures straight from point to point,
                 'horizontal' and 'vertical' only that part of it.
 
         Returns:
             Dict with status, the measured value and what each end attached to.
         """
-        del dim_x, dim_y
-        return self._distance_between_points(x1, y1, x2, y2, direction)
+        return self._distance_between_points(x1, y1, x2, y2, direction, _spot(dim_x, dim_y))
 
     def add_balloon(
         self,
@@ -444,8 +529,8 @@ class AnnotationsMixin:
             x: Balloon center X (meters)
             y: Balloon center Y (meters)
             text: Text inside the balloon
-            leader_x: Leader arrow X (meters, optional)
-            leader_y: Leader arrow Y (meters, optional)
+            leader_x: What the arrow points at, X (meters, optional)
+            leader_y: What the arrow points at, Y (meters, optional)
 
         Returns:
             Dict with status
@@ -461,14 +546,13 @@ class AnnotationsMixin:
 
             balloons = sheet.Balloons
 
-            # Balloons.Add(x1, y1, z1) places the balloon; it takes three
-            # arguments, not the six of Leaders.Add. Extra leader vertices go on
-            # afterwards via Balloon.AddVertex(x, y, z).
-            balloon = balloons.Add(x, y, 0)
-
-            if leader_x is not None and leader_y is not None:
-                with contextlib.suppress(Exception):
-                    balloon.AddVertex(leader_x, leader_y, 0)
+            # Balloons.Add(x1, y1, z1) sets the tip of the arrow, and the text goes to the
+            # vertex that is added after it (read back on Solid Edge 2026). Without a vertex
+            # there is no arrow and the text stands at the tip.
+            tip = _spot(leader_x, leader_y)
+            balloon = balloons.Add(*(tip or (x, y)), 0)
+            if tip:
+                balloon.AddVertex(x, y, 0)
 
             if text:
                 with contextlib.suppress(Exception):
@@ -521,6 +605,73 @@ class AnnotationsMixin:
         except Exception as e:
             return error_result(e)
 
+    def edit_annotation(
+        self,
+        action: str,
+        item: str,
+        index: int,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> dict[str, Any]:
+        """Move or delete one dimension, text box or balloon of the active sheet.
+
+        Args:
+            action: 'move' or 'delete'
+            item: 'dimension', 'text_box' or 'balloon'
+            index: 0-based, as query_sheet lists them
+            x: Where it goes (meters): the middle of the text of a dimension, the upper left
+                corner of a text box, the text of a balloon (its arrow stays where it points)
+            y: The same
+
+        Returns:
+            Dict with status; for a dimension where it stands now and what it covers
+        """
+        try:
+            doc = self.doc_manager.get_active_document()
+            err = self._require_draft(doc)
+            if err:
+                return err
+            sheet = doc.ActiveSheet
+            names = {"dimension": "Dimensions", "text_box": "TextBoxes", "balloon": "Balloons"}
+            if item not in names:
+                return {"error": f"Unknown item: {item}. Use dimension, text_box or balloon."}
+            items = getattr(sheet, names[item])
+            if index < 0 or index >= items.Count:
+                return {"error": f"Invalid {item} index: {index}. Count: {items.Count}"}
+            one = items.Item(index + 1)
+            if action == "delete":
+                before = items.Count
+                values = places.values(items) if item == "dimension" else []
+                one.Delete()
+                if items.Count >= before:
+                    return {"error": f"Solid Edge kept {item} {index}."}
+                return {
+                    "status": "deleted",
+                    "item": item,
+                    "index": index,
+                    "remaining": items.Count,
+                    "note": "The ones after it have moved up: their index is one lower now.",
+                    **places.changed(values[:index] + values[index + 1 :], items),
+                }
+            to = _spot(x, y)
+            if to is None:
+                return {"error": "Say where it goes with x and y, in mm on the sheet."}
+            if item == "dimension":
+                refused = places.put(one, to)
+                if refused:
+                    return {"error": refused}
+            elif item == "text_box":
+                one.SetOrigin(*to, 0.0)
+            elif one.VertexCount:
+                one.SetVertex(one.VertexCount, *to, 0.0)
+            else:
+                now = one.GetFreeSpacePoint()
+                one.Move(float(now[0]), float(now[1]), *to)
+            result = {"status": "moved", "item": item, "index": index, "position": list(to)}
+            return {**result, **(places.report(sheet, index) if item == "dimension" else {})}
+        except Exception as e:
+            return error_result(e)
+
     # =================================================================
     # DIMENSION ANNOTATIONS
     # =================================================================
@@ -557,8 +708,7 @@ class AnnotationsMixin:
         Returns:
             Dict with status, the measured angle in radians, and both picks.
         """
-        del dim_x, dim_y
-        return self._angle_between_points(x1, y1, x2, y2, x3, y3)
+        return self._angle_between_points(x1, y1, x2, y2, x3, y3, _spot(dim_x, dim_y))
 
     def add_radial_dimension(
         self,
@@ -586,9 +736,8 @@ class AnnotationsMixin:
         Returns:
             Dict with status, the radius, and the curve that was dimensioned.
         """
-        del dim_x, dim_y
         return self._circular_dimension(
-            center_x, center_y, point_x, point_y, "radius", "radial_dimension"
+            center_x, center_y, point_x, point_y, "radius", "radial_dimension", _spot(dim_x, dim_y)
         )
 
     def add_diameter_dimension(
@@ -602,9 +751,8 @@ class AnnotationsMixin:
     ) -> dict[str, Any]:
         """Add a diameter dimension to the circle or arc at the given point.
 
-        Circles get ``Dimensions.AddCircularDiameter(Object)`` and arcs get
-        ``AddRadialDiameter(Object)``. The ``AddDiameter`` this once called is
-        in no Solid Edge type library.
+        ``Dimensions.AddRadialDiameter(Object)``, for circles and arcs. The
+        ``AddDiameter`` this once called is in no Solid Edge type library.
 
         Args:
             center_x: Curve center X, in meters of sheet space.
@@ -617,9 +765,14 @@ class AnnotationsMixin:
         Returns:
             Dict with status, the diameter, and the curve that was dimensioned.
         """
-        del dim_x, dim_y
         return self._circular_dimension(
-            center_x, center_y, point_x, point_y, "diameter", "diameter_dimension"
+            center_x,
+            center_y,
+            point_x,
+            point_y,
+            "diameter",
+            "diameter_dimension",
+            _spot(dim_x, dim_y),
         )
 
     def add_ordinate_dimension(
@@ -653,7 +806,6 @@ class AnnotationsMixin:
         Returns:
             Dict with status, the measured value, and both picks.
         """
-        del dim_x, dim_y
         try:
             doc = self.doc_manager.get_active_document()
             err = self._require_draft(doc)
@@ -674,6 +826,7 @@ class AnnotationsMixin:
             # distance to the side: that is what says which one is measured.
             upright = direction == "vertical"
             aside = (-_LINE_CLEAR, 0.0) if upright else (0.0, -_LINE_CLEAR)
+            text = _spot(dim_x, dim_y) or (point[0] + aside[0], point[1] + aside[1])
             dims = sheet.Dimensions
             zero = dims.AddCoordinateOriginEx(
                 origin_hit.target,
@@ -684,14 +837,14 @@ class AnnotationsMixin:
                 origin[1] + aside[1],
                 0.0,
             )
+            zero = places.shared_zero(sheet, zero)
             value = dims.AddCoordinateEx(
                 zero,
                 point_hit.target,
                 *point,
                 0.0,
                 True,
-                point[0] + aside[0],
-                point[1] + aside[1],
+                *text,
                 0.0,
             )
 
@@ -703,6 +856,7 @@ class AnnotationsMixin:
                 "point": [point_x, point_y],
                 "value": _dimension_value(value),
                 "attached_to": [origin_hit.describe(), point_hit.describe()],
+                **places.report(sheet),
             }
         except Exception as e:
             return error_result(e)

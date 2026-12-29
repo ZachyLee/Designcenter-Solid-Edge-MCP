@@ -18,6 +18,7 @@ from ..constants import (
     PatternOffsetTypeConstants,
     PatternTypeConstants,
 )
+from ..invoke import IN, IN_OUT, VT_ARRAY, VT_BOOL, VT_BYREF, VT_DISPATCH, VT_I4, invoke_method
 from ..logging import get_logger
 from ..validation import guard_overwrite, validate_path
 from ..walls import plane_frame
@@ -35,6 +36,14 @@ _ADD_BODY_TYPES = {
     "SheetMetal": 2,  # igSheetMetalType
     "Construction": 5,  # igConstructionPartType
 }
+
+# MirrorCopies.AddSync(NumberOfFeatures, FeatureArray, MirrorPlane, MirrorOption)
+_ADD_SYNC = (
+    (VT_I4, IN),
+    (VT_BYREF | VT_ARRAY | VT_DISPATCH, IN_OUT),
+    (VT_DISPATCH, IN),
+    (VT_BYREF | VT_BOOL, IN_OUT),
+)
 
 _MAKE_IT_THERE = (
     "Make the mirrored shape itself at the mirrored place: create_primitive_cutout or "
@@ -408,9 +417,11 @@ class MiscFeaturesMixin:
             if is_step:
                 mirror = copies.Add(plane, 1, [target])
             else:
-                import win32com.client as win32
-
-                mirror = win32.gencache.EnsureDispatch(copies).AddSync(1, [target], plane, False)
+                # Late bound the array is refused. EnsureDispatch gets it through, but writes
+                # wrappers of the part library to disk for good, and with those a sheet no longer
+                # knows its views: no size could be placed any more (Solid Edge 2026).
+                invoke_method(copies, "AddSync", _ADD_SYNC, 1, [target], plane, False)
+                mirror = copies.Item(copies.Count)
             return {
                 "status": "created",
                 "type": "mirror_copy",

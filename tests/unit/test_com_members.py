@@ -41,7 +41,6 @@ UNVERIFIED: frozenset[str] = frozenset(
         "CoInitializeEx",
         "DEBUG",
         "Dispatch",
-        "EnsureDispatch",
         # --- ctypes / user32 / threading in backends/dialogs.py, not COM ---
         "EnumChildWindows",
         "EnumWindows",
@@ -55,6 +54,7 @@ UNVERIFIED: frozenset[str] = frozenset(
         "GetIDsOfNames",  # IDispatch itself, via doc._oleobj_ (export/_draft.py)
         "InvokeTypes",  # same: declared-type invoke for [in, out] parameters
         "Formatter",
+        "GetClassForCLSID",
         "GetActiveObject",
         "Logger",
         "StreamHandler",

@@ -17,6 +17,12 @@ from .logging import get_logger
 
 _logger = get_logger(__name__)
 
+# pywin32 wraps every COM object in a class it once wrote to %TEMP%\gen_py, when it finds one.
+# This server is written for late binding, and one of those classes breaks it: the DrawingViews of
+# a sheet come back as SketchDrawingViews, which has no Count, so the sheet seems to hold no views
+# and no size can be placed (Solid Edge 2026, 29 Dec 2026). What is left there is ignored.
+win32com.client.gencache.GetClassForCLSID = lambda clsid: None
+
 _DEAD_MARKERS = (
     "RPC server is unavailable",
     "object invoked has disconnected",

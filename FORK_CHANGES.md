@@ -6,6 +6,26 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-29
 
+### Sizes on a drawing: put them anywhere, move and delete them, and know what they cover
+
+- **No size could be placed any more** after one `create_mirror` of a directly made shape. That call used pywin32's
+  `EnsureDispatch`, which writes wrapper classes of the part library to `%TEMP%\gen_py` for good. From then on, in every later
+  run, a sheet's `DrawingViews` came back as `SketchDrawingViews` without a count, and the sheet seemed to hold no views. The
+  mirror no longer writes them, and the server ignores what is there already.
+- `dim_x`/`dim_y` of `add_dimension_annotation` were ignored; the middle of the text now goes there and the line with it.
+  Without them a straight size goes outside its view in the first free row, and a radius or diameter to a free place near it.
+  Diameters are made with `AddRadialDiameter`, whose text can stand outside.
+- `manage_annotation_data` has `move` and `delete` for one dimension, text box or balloon.
+- The reply to a new or moved size, and every row of `query_sheet` dimensions, has `text_at`, `on_part` and `touches`.
+- Ordinates with the same origin share one zero mark; there was one for each, on top of each other. Deleting such a mark makes
+  Solid Edge measure the others from the next one (159.3 became 0 or 117.48): the reply to `delete` now names the sizes that changed.
+- An angle is the one between the two picked sides (Solid Edge gave 213 for 33). Deleting a section view takes its cut line
+  along. The arrow of a balloon points at `leader_x`/`leader_y`, as the text always said; it was the other way round.
+- Not repaired: a weld symbol is drawn at the corner of the sheet, whatever place is given.
+
+Files: `backends/connection.py`, `backends/export/_size_places.py` (new), `_annotations.py`, `_drawing.py`, `_views.py`,
+`backends/features/_misc.py`, `tools/export.py`, `tools/_units.py`.
+
 ### The exact size of each part in `stl_parts`
 
 - Each part in `parts.json`, and in the reply to `part_keys`, has `size_mm`: the size along the part file's own x, y and z over
