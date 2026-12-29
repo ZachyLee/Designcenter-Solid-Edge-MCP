@@ -915,6 +915,9 @@ class TestAddBalloon:
         balloon.AddVertex.assert_called_once_with(0.1, 0.1, 0)
         assert balloon.BalloonText == "1"
 
+        em.add_balloon(0.1, 0.1, "G1/8, 10 DEEP\nSPOTFACE", 0.05, 0.05)
+        assert balloon.BalloonText == "G1/8, 10 DEEP\r\rSPOTFACE"
+
     def test_not_draft(self, export_mgr):
         em, doc = export_mgr
         doc.Type = IG_PART_DOCUMENT
