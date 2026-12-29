@@ -12,6 +12,19 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
   all its solids, from `Body.GetExactRange`. Null when it cannot be read. The triangles of the STL cut a curve short: a wheel of
   542 mm read 2 mm small. File: `backends/export/_part_meshes.py`.
 
+### The author of a new drawing
+
+- `SOLIDEDGE_MCP_AUTHOR` in the server's environment names the author of each new drawing. Without it Solid Edge writes the
+  Windows user name, which the title block, a PDF, a DWG and a DXF then show. The hidden `Username` and `FriendlyUserName` of
+  the drawing get it right after its first save, which writes them. "Last saved by" still holds the Windows user name: Solid Edge writes it at each save.
+
+### Every sheet of a drawing in DWG and DXF
+
+- Solid Edge writes only the sheet in front. `export_file` dwg and dxf now write one file per sheet: the first keeps the name
+  asked for, the others add " - " and the sheet's name. `files` in the reply lists them.
+
+Files: `backends/comutil.py`, `documents.py`, `export/_drawing.py`, `export/_file_export.py`.
+
 ### Which screws a move blocks
 
 - `transform_component`, `rotate_component` and `set_component_orientation` look, after a move that worked, at the screws near

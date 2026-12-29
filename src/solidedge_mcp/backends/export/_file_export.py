@@ -20,6 +20,7 @@ from ._stl_units import stl_to_millimetres
 _logger = get_logger(__name__)
 
 _ALL_SHEETS = 1  # of seApplicationGlobalDraftSaveAsPDFSheetOptions; 0 is the active sheet
+_NOT_IN_A_NAME = re.compile(r'[<>:"/\\|?*]')
 
 
 class FileExportMixin:
@@ -188,19 +189,32 @@ class FileExportMixin:
     def _export_drawing(self, file_path: str, kind: str, overwrite: bool) -> dict[str, Any]:
         try:
             doc = self.doc_manager.get_active_document()
-            err = guard_overwrite(file_path, overwrite)
-            if err:
-                return err
             sheets = None
+            targets: list[tuple[str, Any]] = [(file_path, None)]
             if com_get(doc, "Type") == DocumentTypeConstants.igDraftDocument:
                 if not com_get(doc, "Path"):
                     return {
                         "error": "Save the drawing first (save_document, a .dft file): until then "
                         "its title block prints an error where the date and file name belong."
                     }
-                sheets = len(working_sheets(doc))
+                every = working_sheets(doc)
+                sheets = len(every)
+                # Solid Edge writes only the sheet in front to a DWG or DXF and has no option
+                # for all of them (2026, 29 Dec 2026): each further sheet gets its own file.
+                if kind != "PDF" and sheets > 1:
+                    stem, ending = os.path.splitext(file_path)
+                    targets = [
+                        (f"{stem} - {_NOT_IN_A_NAME.sub('_', sheet.Name)}{ending}", sheet)
+                        if number
+                        else (file_path, sheet)
+                        for number, sheet in enumerate(every)
+                    ]
                 with contextlib.suppress(Exception):
                     doc.UpdatePropertyTextCacheAndDisplay()
+            for target, _ in targets:
+                err = guard_overwrite(target, overwrite)
+                if err:
+                    return err
             app = self.doc_manager.connection.get_application()
             if kind == "PDF" and sheets:
                 option = ApplicationGlobalConstants.seApplicationGlobalDraftSaveAsPDFSheetOptions
@@ -210,10 +224,19 @@ class FileExportMixin:
                     doc.SaveCopyAs(file_path)
                 finally:
                     app.SetGlobalParameter(option, before)
+            elif len(targets) > 1:
+                in_front = doc.ActiveSheet
+                try:
+                    for target, sheet in targets:
+                        sheet.Activate()
+                        doc.SaveCopyAs(target)
+                finally:
+                    in_front.Activate()
             else:
                 doc.SaveCopyAs(file_path)
-            if not os.path.exists(file_path):
-                return {"error": f"Solid Edge wrote no {kind} file.", "path": file_path}
+            for target, _ in targets:
+                if not os.path.exists(target):
+                    return {"error": f"Solid Edge wrote no {kind} file.", "path": target}
             result: dict[str, Any] = {
                 "status": "exported",
                 "format": kind,
@@ -222,6 +245,10 @@ class FileExportMixin:
             }
             if sheets:
                 result["sheet_count"] = sheets
+                if len(targets) > 1:
+                    result["files"] = [
+                        {"sheet": sheet.Name, "path": target} for target, sheet in targets
+                    ]
                 old = [
                     f"{sheet.Name}: view {index}"
                     for sheet in working_sheets(doc)
@@ -252,6 +279,8 @@ class FileExportMixin:
 
             if not file_path.lower().endswith(".dxf"):
                 file_path += ".dxf"
+            if com_get(doc, "Type") == DocumentTypeConstants.igDraftDocument:
+                return self._export_drawing(file_path, "DXF", overwrite)
 
             err = guard_overwrite(file_path, overwrite)
             if err:

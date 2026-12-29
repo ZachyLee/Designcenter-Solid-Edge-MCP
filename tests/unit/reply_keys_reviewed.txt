@@ -724,6 +724,7 @@ selection_count
 settings
 shaded
 shape
+sheet
 sheet_count
 sheet_index
 sheet_metal
