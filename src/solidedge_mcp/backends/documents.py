@@ -14,7 +14,7 @@ from solidedge_mcp.backends.errors import error_result
 from . import measuring as _measuring
 from . import placement_undo as _placement_undo
 from . import sync_edits as _sync_edits
-from .comutil import com_get, document_name, document_path, name_author
+from .comutil import com_get, document_name, document_path, name_author, name_author_in_file
 from .constants import DocumentTypeConstants, FaceQueryConstants, SheetSectionTypeConstants
 from .features._base import verifies_collection_growth
 from .logging import get_logger
@@ -341,11 +341,13 @@ class DocumentManager:
                     return err
                 with _placement_undo.together(doc):
                     doc.SaveAs(file_path)
+                    name_author_in_file(doc)
                 _logger.info(f"Saved document to: {file_path}")
                 return {"status": "saved", "path": file_path, "name": doc.Name}
             else:
                 with _placement_undo.together(doc):
                     doc.Save()
+                    name_author_in_file(doc)
                 _logger.info(f"Saved document: {doc.Name}")
                 return {
                     "status": "saved",

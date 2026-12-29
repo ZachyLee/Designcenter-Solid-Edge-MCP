@@ -3,19 +3,23 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from solidedge_mcp.backends.comutil import name_author
+from solidedge_mcp.backends.comutil import name_author, name_author_in_file
 from solidedge_mcp.backends.documents import DocumentManager
 
 from .test_drawing_layout import Draft, created, manager, model
 
 
 def _draft():
+    """As Solid Edge: the first save writes the Windows names into the hidden places."""
     hidden = {
         "Username": SimpleNamespace(Value="windows-user"),
         "FriendlyUserName": SimpleNamespace(Value="Full Name (Department)"),
     }
     sets = {"ExtendedSummaryInformation": SimpleNamespace(Item=hidden.__getitem__)}
     return SimpleNamespace(
+        Name="Draft1",
+        SaveAs=MagicMock(),
+        Save=MagicMock(),
         SummaryInfo=SimpleNamespace(Author="windows-user"),
         Properties=SimpleNamespace(Item=sets.__getitem__),
         hidden=hidden,
@@ -27,7 +31,26 @@ def test_named(monkeypatch):
     draft = _draft()
     name_author(draft)
     assert draft.SummaryInfo.Author == "Agent Switch"
+
+
+def test_the_hidden_places_after_the_first_save(monkeypatch):
+    monkeypatch.setenv("SOLIDEDGE_MCP_AUTHOR", "Agent Switch")
+    draft = _draft()
+    name_author(draft)
+    documents = DocumentManager(MagicMock())
+    monkeypatch.setattr(documents, "_in_front", lambda: draft)
+    assert documents.save_document("plate-of-a-test.dft")["status"] == "saved"
+    draft.SaveAs.assert_called_once_with("plate-of-a-test.dft")
+    draft.Save.assert_called_once_with()
     assert {each.Value for each in draft.hidden.values()} == {"Agent Switch"}
+
+
+def test_a_drawing_somebody_else_made_is_not_signed(monkeypatch):
+    monkeypatch.setenv("SOLIDEDGE_MCP_AUTHOR", "Agent Switch")
+    draft = _draft()
+    name_author_in_file(draft)
+    assert draft.hidden["Username"].Value == "windows-user"
+    draft.Save.assert_not_called()
 
 
 def test_left_alone_when_not_set(monkeypatch):

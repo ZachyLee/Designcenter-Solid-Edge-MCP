@@ -10,7 +10,7 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 - `SOLIDEDGE_MCP_AUTHOR` in the server's environment names the author of each new drawing. Without it Solid Edge writes the
   Windows user name, which the title block, a PDF, a DWG and a DXF then show. The hidden `Username` and `FriendlyUserName` of
-  the drawing get it too. "Last saved by" still holds the Windows user name: Solid Edge writes it at each save.
+  the drawing get it right after its first save, which writes them. "Last saved by" still holds the Windows user name: Solid Edge writes it at each save.
 
 ### Every sheet of a drawing in DWG and DXF
 
