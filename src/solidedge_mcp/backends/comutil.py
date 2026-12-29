@@ -40,6 +40,10 @@ def name_author(doc: Any) -> None:
     if author:
         try:
             doc.SummaryInfo.Author = author
+            # The file also keeps the Windows name and the person's full name and department.
+            hidden = doc.Properties.Item("ExtendedSummaryInformation")
+            for name in ("Username", "FriendlyUserName"):
+                hidden.Item(name).Value = author
         except Exception as exc:
             get_logger(__name__).warning(f"The author of the new drawing was not set: {exc}")
 

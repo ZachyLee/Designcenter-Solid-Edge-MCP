@@ -52,7 +52,8 @@ def export_file(
     plmxml: also ini_file_path. image: screenshot at width x height pixels.
     flat_dxf: the flat pattern of a sheet metal part, made or refreshed first (a solid
     part: sheet_metal_misc, action convert, before it). pdf/dwg/dxf of a drawing: save
-    the drawing as .dft first; a pdf holds all of its sheets.
+    the drawing as .dft first; a pdf holds all of its sheets, dwg/dxf writes one file per
+    sheet (files in the reply).
     stl_parts (assembly): file_path is a folder; one mm STL per part file plus
     parts.json (every placed part: key = 0-based index path "2/0", file, stl,
     4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only
