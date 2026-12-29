@@ -56,7 +56,8 @@ def export_file(
     sheet (files in the reply).
     stl_parts (assembly): file_path is a folder; one mm STL per part file plus
     parts.json (every placed part: key = 0-based index path "2/0", file, stl,
-    4x4 matrix with mm translation, visible, colour 0-1). part_keys: save only
+    4x4 matrix with mm translation, visible, colour 0-1, exact size_mm along the
+    part's own x, y, z). part_keys: save only
     those parts' files again and return their matrices, after an edit or move.
     face_mesh (assembly): one placed part (part_keys: its key) as a mm STL in the
     part's own coordinates; the 2 attribute bytes of a triangle are the index of

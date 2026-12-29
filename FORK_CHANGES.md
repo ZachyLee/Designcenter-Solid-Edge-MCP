@@ -6,6 +6,12 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-29
 
+### The exact size of each part in `stl_parts`
+
+- Each part in `parts.json`, and in the reply to `part_keys`, has `size_mm`: the size along the part file's own x, y and z over
+  all its solids, from `Body.GetExactRange`. Null when it cannot be read. The triangles of the STL cut a curve short: a wheel of
+  542 mm read 2 mm small. File: `backends/export/_part_meshes.py`.
+
 ### The author of a new drawing
 
 - `SOLIDEDGE_MCP_AUTHOR` in the server's environment names the author of each new drawing. Without it Solid Edge writes the
