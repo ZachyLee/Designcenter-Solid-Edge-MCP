@@ -12,7 +12,7 @@ from typing import Any
 from solidedge_mcp.backends import arrange, find_parts
 from solidedge_mcp.backends.errors import error_result
 
-from ..comutil import body_size, describe_document_type
+from ..comutil import body_size, describe_document_type, document_name
 from ..comutil import late_bound as _late_bound
 from ..constants import RELATION_TYPE_NAMES
 from ..invoke import (
@@ -1025,6 +1025,7 @@ class QueryMixin:
                 set1 = [occurrences.Item(i) for i in range(1, occurrences.Count + 1)]
                 set2: list[Any] = []
                 method = _SET1_VS_ITSELF
+                checked = f"every pair of parts in {document_name(doc)}"
             else:
                 # The others by name. "Set 1 against all other" (2) gave a status outside Solid
                 # Edge's own list on a machine with 5,598 parts, where this found the contact.
@@ -1042,6 +1043,12 @@ class QueryMixin:
                     }
                 set2 = parts
                 method = _SET1_VS_SET2
+                # "count 0" of one subassembly was told as the count of a machine with 17.
+                checked = (
+                    f"only {_clash_name(set1[0])} against the other parts of {document_name(doc)}. "
+                    "Not counted: clashes inside it and clashes between the others, so this is "
+                    "not the number for the whole assembly"
+                )
 
             # The fillers for the optional arguments must be 0: None gives a type
             # mismatch and Missing fails once NumInterferences is in the call.
@@ -1079,6 +1086,7 @@ class QueryMixin:
                 "status": "no_interference" if int(count) == 0 else "interference",
                 "analysis": _STATUS_NAMES.get(int(status), f"unknown ({status})"),
                 "count": int(count),
+                "checked": checked,
                 "note": _OVERLAPS_ONLY,
                 "clashes": clashes,
                 "component_checked": component_index,
