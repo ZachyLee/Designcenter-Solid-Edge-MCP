@@ -595,6 +595,31 @@ class TestCheckInterference:
 
         monkeypatch.setattr(_query, "_late_bound", lambda item: item)
 
+    @pytest.mark.parametrize("component_index", [None, 0])
+    def test_the_assembly_is_updated_before_each_check(self, asm_mgr, component_index):
+        # Solid Edge 2026: after one check, a part moved inside a subassembly was not seen by the
+        # next (17 clashes, 18 after UpdateAll or on a freshly opened assembly).
+        am, doc = asm_mgr
+        _clashing_doc(doc, (1, 0, (), ()))
+        order = []
+        doc.UpdateAll.side_effect = lambda: order.append("update")
+        check = doc._oleobj_.InvokeTypes.side_effect
+        doc._oleobj_.InvokeTypes.side_effect = lambda *a: (order.append("check"), check(*a))[1]
+
+        am.check_interference(component_index)
+        am.check_interference(component_index)
+
+        assert order == ["update", "check", "update", "check"]
+
+    def test_no_count_when_the_assembly_cannot_be_updated(self, asm_mgr):
+        am, doc = asm_mgr
+        _clashing_doc(doc, (1, 0, (), ()))
+        doc.UpdateAll.side_effect = RuntimeError("E_FAIL")
+
+        result = am.check_interference()
+
+        assert "error" in result and "count" not in result
+
     def test_every_pair_is_checked_with_the_types_solid_edge_accepts(self, asm_mgr):
         am, doc = asm_mgr
         parts = _clashing_doc(doc, (1, 0, (), ()))

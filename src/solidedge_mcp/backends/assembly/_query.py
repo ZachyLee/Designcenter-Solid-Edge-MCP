@@ -1050,6 +1050,10 @@ class QueryMixin:
                     "not the number for the whole assembly"
                 )
 
+            # Without this a second check misses a part moved inside a subassembly since the first
+            # (17 clashes told, 18 there: Solid Edge 2026, 29 Dec 2026).
+            doc.UpdateAll()
+
             # The fillers for the optional arguments must be 0: None gives a type
             # mismatch and Missing fails once NumInterferences is in the call.
             status, count, first, other = invoke_method(
