@@ -26,6 +26,22 @@ several solids, and heads wider than 80 mm.
 
 Files: `backends/screws.py` (new), `invoke.py`, `placement_undo.py`, `assembly/_transforms.py`, `tools/assembly.py`.
 
+### A mirror goes by the feature
+
+- `create_mirror`, method `basic`: a step of the part's history is mirrored by a new step, a directly made shape by a direct
+  change. The reply says which (`made_as`) and how to take it back (`undo`). `allow_mode_switch` is gone: it left a part with
+  history in the synchronous view, where it shows no shape.
+- Refused with nothing changed, each with what to do instead: the whole body of an imported part, a direct shape while the part
+  is in ordered mode, a step while the part is in synchronous mode, and a cut that meets no material at the mirrored place.
+
+Measured on Solid Edge 2026, 44 checks: a boss, a hole and a pocket across planes 1 to 3 on a part with history, a synchronous
+part and an imported part, exact in volume and place; the mirrored steps follow later sizes; saved, reopened and undone.
+
+Not covered: a round or a chamfer alone; the thin wall question of the cut tools is not asked for a mirrored cut; a boss mirrored
+to a place beside the part becomes a lump of its own; a direct boss mirrored over a hole fills it; sheet metal is not tested.
+
+Files: `features/_misc.py`, `features/_primitives.py`, `features/_base.py`, `tools/features/_misc.py`.
+
 ## 2026-12-28
 
 ### A part from a 2D drawing: read the drawing, then compare the part with it

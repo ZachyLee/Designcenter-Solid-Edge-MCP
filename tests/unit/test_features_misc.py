@@ -1217,6 +1217,101 @@ def _setup_feature_lookup(doc, feature_name="Extrude1"):
     return feat
 
 
+class TestCreateMirror:
+    """The mirrored feature decides the way: a step by a step, a direct shape directly."""
+
+    @pytest.fixture
+    def part(self, feature_mgr, managers, monkeypatch):
+        from solidedge_mcp.backends.features import _misc
+
+        _, _, doc, _, model, _ = managers
+        monkeypatch.setattr("win32com.client.gencache.EnsureDispatch", lambda each: each)
+
+        def make(part_mode, feature_mode, kind="extruded cutout"):
+            feature = _setup_feature_lookup(doc, "Pocket")
+            doc.ModelingMode, feature.ModelingModeType = part_mode, feature_mode
+            feature.Faces.return_value.Count = 0
+            monkeypatch.setattr(
+                _misc, "enumerate_features", lambda doc: [{"name": "Pocket", "type": kind}]
+            )
+            return doc, model.MirrorCopies, feature
+
+        return make
+
+    def test_a_step_is_mirrored_by_a_step(self, feature_mgr, part):
+        doc, copies, feature = part(2, 2)
+        reply = feature_mgr.create_mirror("Pocket", 2)
+        assert reply["made_as"] == "a new step in the part's history"
+        copies.Add.assert_called_once_with(doc.RefPlanes.Item.return_value, 1, [feature])
+        copies.AddSync.assert_not_called()
+        assert doc.ModelingMode == 2
+
+    # A cylinder made directly has no ModelingModeType at all.
+    @pytest.mark.parametrize("feature_mode", [1, None])
+    def test_a_direct_shape_is_mirrored_directly(
+        self, feature_mgr, part, feature_mode, monkeypatch
+    ):
+        doc, copies, feature = part(1, feature_mode)
+        names = iter([["Pocket"], ["Pocket"], ["Pocket", "MirrorCopy_1"]])
+        monkeypatch.setattr(feature_mgr, "_feature_names", lambda: next(names))
+        reply = feature_mgr.create_mirror("Pocket", 2)
+        assert reply["made_as"] == "a direct change of the shape"
+        # Deleting it would take the first shape along where the two have grown together.
+        assert "undo_redo" in reply["undo"]
+        copies.AddSync.assert_called_once_with(1, [feature], doc.RefPlanes.Item.return_value, False)
+        copies.Add.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("part_mode", "feature_mode", "kind"),
+        [(2, 1, "cylinder"), (2, None, "cylinder"), (2, 2, "body"), (1, 2, "extruded cutout")],
+    )
+    def test_what_cannot_be_mirrored_is_refused_first(
+        self, feature_mgr, part, part_mode, feature_mode, kind
+    ):
+        doc, copies, _ = part(part_mode, feature_mode, kind)
+        error = feature_mgr.create_mirror("Pocket", 2)["error"]
+        assert "Nothing was changed" in error
+        assert ("set_mode" if part_mode == 1 else "create_primitive_cutout") in error
+        copies.Add.assert_not_called()
+        copies.AddSync.assert_not_called()
+        assert doc.ModelingMode == part_mode
+
+    @pytest.mark.parametrize(
+        ("cut_x", "kind", "refused"),
+        [
+            ((10, 20), "extruded cutout", False),  # its mirror image is -20..-10: material
+            ((-60, -50), "extruded cutout", True),  # 50..60: beside the part
+            ((-20, -10), "mirror copy", True),  # 10..20: the same cut is there already
+            ((-60, -50), "extruded protrusion", False),  # no cut: Solid Edge decides
+        ],
+    )
+    def test_a_cut_is_not_mirrored_into_air(
+        self, feature_mgr, managers, part, cut_x, kind, refused
+    ):
+        doc, copies, feature = part(2, 2, kind)
+        face = feature.Faces.return_value.Item.return_value
+        feature.Faces.return_value.Count = 1
+        face.GetRange.return_value = ((cut_x[0], 0, 0), (cut_x[1], 10, 10))
+        model = managers[4]
+        model.Body.Volume, model.Body.Shells.Count = 1.0, 1
+        # A bar from x -60 to 40 with two cuts in it: at 10..20 and at -60..-50 or -20..-10.
+        model.Body.Shells.Item.return_value.IsPointInside = lambda p: (
+            -60 < p[0] < 40 and not 10 < p[0] < 20 and not cut_x[0] < p[0] < cut_x[1]
+        )
+        plane = doc.RefPlanes.Item.return_value
+        plane.GetNormal = lambda _: (1.0, 0.0, 0.0)
+        plane.GetReferenceDirection = lambda _: (0.0, 1.0, 0.0)
+        plane.GetRootPoint = lambda _: (0.0, 0.0, 0.0)
+        reply = feature_mgr.create_mirror("Pocket", 2)
+        assert ("meets no material" in reply.get("error", "")) is refused, reply
+        assert copies.Add.called is not refused
+
+    def test_a_wrong_name_or_plane(self, feature_mgr, part):
+        part(2, 2)
+        assert feature_mgr.create_mirror("Boss", 2)["available_features"] == ["Pocket"]
+        assert "Invalid plane index" in feature_mgr.create_mirror("Pocket", 9)["error"]
+
+
 class TestCreateMirrorSyncEx:
     """AddSyncEx needs an [in,out] SAFEARRAY that late binding cannot pass."""
 

@@ -279,7 +279,7 @@ are known broken due to SAFEARRAY(VT_DISPATCH) marshaling issues in late binding
 - [x] `AddSync` - via `create_thicken_sync`
 
 #### MirrorCopies Collection (4 methods)
-- [x] `AddSync` - via `create_mirror`, synchronous documents only; the mirrored feature must itself have been built synchronously (verified live, volume-checked). Ordered `Add` records a feature and builds nothing.
+- [x] `Add`, `AddSync` - via `create_mirror`: `Add` for a step of the history, `AddSync` for a directly made shape (both verified live, volume-checked). `Add` on a direct shape records a feature and builds nothing.
 - ~~`AddSyncEx`~~ - `create_mirror_sync_ex` refuses: the signature is not usable through late binding
 
 #### Etches Collection
@@ -705,7 +705,7 @@ The authoritative list of what refuses and why, with the evidence for each, is `
 3. **RecognizeAndCreatePatterns**: SAFEARRAY(Hole*) + in/out array params — infeasible in late binding
 4. **Sets of faces** (`Thinwalls`, `DeleteFaces`, `ReplaceFaces`) are `Body.CreateCollection(1)` filled with `Add`, not an array: `Thinwalls.Add` opens only the first face of an array and says nothing
 5. **Cutout via models.Add*Cutout** does NOT work - must use collection-level methods (ExtrudedCutouts.AddFiniteMulti)
-6. **Mirror copy**: ordered `Add` records a feature and builds nothing; `AddSync` builds when the part and the mirrored feature are synchronous, and `create_mirror` is volume-verified. `AddSyncEx` refuses.
+6. **Mirror copy**: `Add` builds for a step of the history, `AddSync` for a directly made shape in a synchronous part; `create_mirror` picks the one that fits and is volume-verified. `AddSyncEx` refuses.
 7. **Extrude thin wall/infinite** via models.AddExtrudedProtrusionWithThinWall has unknown extra params
 8. **Event sinks** (GetModelessTaskEventSource, SensorEvents): require COM event sink setup, not feasible in MCP tool model
 9. **BlueSurf full editing** (21 methods): Multiple SAFEARRAY(VT_DISPATCH) params for guide curves — basic creation works but full editing interface infeasible
