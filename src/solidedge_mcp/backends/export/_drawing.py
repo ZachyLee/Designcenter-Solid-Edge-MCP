@@ -6,7 +6,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import describe_exception, error_result
 
-from ..comutil import late_bound
+from ..comutil import late_bound, name_author
 from ..constants import (
     DocumentTypeConstants,
     DrawingViewTypeConstants,
@@ -340,6 +340,7 @@ class DrawingMixin:
                     wanted.append(name)
 
             draft = app.Documents.Add(template or "SolidEdge.DraftDocument")
+            name_author(draft)
             link = draft.ModelLinks.Add(source_path)
             sheet = draft.ActiveSheet
             failed = self._lay_out(late_bound(sheet.DrawingViews), link, wanted, sheet)

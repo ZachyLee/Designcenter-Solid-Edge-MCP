@@ -6,6 +6,13 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-29
 
+### The author of a new drawing
+
+- `SOLIDEDGE_MCP_AUTHOR` in the server's environment names the author of each new drawing. Without it Solid Edge writes the
+  Windows user name, which the title block, a PDF, a DWG and a DXF then show.
+
+Files: `backends/comutil.py`, `documents.py`, `export/_drawing.py`.
+
 ### Which screws a move blocks
 
 - `transform_component`, `rotate_component` and `set_component_orientation` look, after a move that worked, at the screws near

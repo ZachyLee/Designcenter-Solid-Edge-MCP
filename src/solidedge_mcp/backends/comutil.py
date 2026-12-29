@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from typing import Any
 
 from .constants import DOCUMENT_TYPE_NAMES, FEATURE_TYPE_NAMES
+from .logging import get_logger
 
 
 def com_get(obj: Any, member: str, default: Any = None) -> Any:
@@ -25,6 +27,21 @@ def com_get(obj: Any, member: str, default: Any = None) -> Any:
         return getattr(obj, member)
     except Exception:
         return default
+
+
+def name_author(doc: Any) -> None:
+    """Give a new drawing the author named in SOLIDEDGE_MCP_AUTHOR, when that is set.
+
+    Solid Edge writes the Windows user name there, and the "Drawn" box of the
+    title block, a PDF, a DWG and a DXF show it to whoever gets the file.
+    A drawing is still a drawing when this fails.
+    """
+    author = os.environ.get("SOLIDEDGE_MCP_AUTHOR", "").strip()
+    if author:
+        try:
+            doc.SummaryInfo.Author = author
+        except Exception as exc:
+            get_logger(__name__).warning(f"The author of the new drawing was not set: {exc}")
 
 
 #: Solid Edge writes the member after the path of a family of assemblies: "x.asm!Master\x01".

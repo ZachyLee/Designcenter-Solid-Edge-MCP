@@ -14,7 +14,7 @@ from solidedge_mcp.backends.errors import error_result
 from . import measuring as _measuring
 from . import placement_undo as _placement_undo
 from . import sync_edits as _sync_edits
-from .comutil import com_get, document_name, document_path
+from .comutil import com_get, document_name, document_path, name_author
 from .constants import DocumentTypeConstants, FaceQueryConstants, SheetSectionTypeConstants
 from .features._base import verifies_collection_growth
 from .logging import get_logger
@@ -271,6 +271,7 @@ class DocumentManager:
                 doc = app.Documents.Add(template)
             else:
                 doc = app.Documents.Add("SolidEdge.DraftDocument")
+            name_author(doc)
 
             self._clear_sketch_state()
             self.active_document = doc
