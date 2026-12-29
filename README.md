@@ -5,13 +5,14 @@ AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotoco
 > **This is a fork** of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEdge-MCP) at commit `49384d0` (0.1.0rc1), MIT licensed like the original. [`FORK_CHANGES.md`](FORK_CHANGES.md) describes what it changes:
 >
 > - **Millimetres** instead of metres in every tool argument and every reply (areas mm2, volumes mm3); STL export is converted to mm. Calls written for the original must multiply their lengths by 1000.
-> - `draw_profile`: a whole sketch outline of lines and arcs in one call.
-> - Every feature reply carries the body volume, its change and the bounding box, with a warning when the change contradicts the feature.
-> - `direction="Symmetric"` for extruded cutouts.
-> - A time limit on every call, and `manage_dialog` to answer the Solid Edge dialog a call is stuck behind.
-> - A feature call that builds nothing no longer leaves a dead feature in the tree.
+> - **Edits on imported parts** that have no feature history, such as parts from SolidWorks or STEP.
+> - **A 3D part from a 2D drawing** (DWG, DXF or a Solid Edge draft): read the views, build the part, compare it with the drawing.
+> - **Checks around a change**: clashes, gaps, screws that a move blocks, and a question before a cut leaves a thin wall.
+> - **Drawings** with views that fit the sheet, real sections and a hole table.
+> - **Variants**, including the configurations stored in a SolidWorks assembly.
+> - **Safer calls**: a time limit, a way to answer a dialog that blocks Solid Edge, and a restart after a crash.
 >
-> Verified live on Solid Edge 2026 (226.00.10.03) for part modelling: sketches, extrusions, cutouts, reference planes, rounds, holes, variables, queries and STL export. The assembly, draft and sheet metal tools have not been exercised since the change to millimetres.
+> The sections below say what each of these does, and [what was tested](#how-much-of-it-works).
 >
 > This is an independent, unofficial project. It is not a Siemens product and is not supported by Siemens. Solid Edge and Designcenter are trademarks of Siemens.
 
@@ -22,21 +23,79 @@ AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotoco
 - **Connect** to a running Solid Edge, or start one
 - **Documents**: create, open, save, close parts, sheet metal, assemblies, drafts
 - **Sketch** 2D profiles: lines, circles, arcs, rectangles, polygons, splines, constraints
-- **Features**: extrude, revolve, sweep, loft, helix, cutouts, holes, rounds, chamfers, patterns, ref planes, surfaces, sheet metal
-- **Assemblies**: place components, relations, transforms, BOM, interference
-- **Drafts**: drawing views, annotations, dimensions, parts lists
+- **Features**: extrude, revolve, sweep, loft, helix, cutouts, holes, rounds, chamfers, patterns, mirrors, ref planes, surfaces, sheet metal
+- **Assemblies**: place, move, swap, mirror and repeat components, relations, BOM, interference
+- **Drafts**: drawing views, sections, annotations, dimensions, parts lists, hole tables
 - **Query**: geometry, mass properties, feature tree, variables, materials
-- **Export**: STEP, STL, IGES, JT, Parasolid, PDF, DXF, images
+- **Import**: STEP, IGES, Parasolid, JT, ACIS, STL, DXF, DWG, SolidWorks parts and assemblies
+- **Export**: STEP, STL, IGES, JT, Parasolid, PDF, DXF, DWG, images
+
+### What this fork adds
+
+**Change an imported part**
+- Move or turn a face, change the diameter of a shaft or a hole, change the radius of a round.
+- Find the holes and hole patterns, and resize equal holes together.
+- Remove a boss, rib, pocket or hole; hollow a part; join, cut or intersect two bodies.
+- Check whether the body is one sound solid, and repair what Solid Edge can repair.
+- Convert a part to sheet metal, change its bends and export the flat pattern as DXF.
+
+**Build a part from a 2D drawing**
+- Read an open DWG, DXF or draft as named views at true size, with their closed outlines, circles and dimensions.
+- Draw a whole outline of lines and arcs in one call (`draw_profile`).
+- Compare the finished part with the drawing, line by line, and list the sizes that the drawing does not give.
+- It reads line drawings, not scans or photos.
+
+**Check before and after a change**
+- For holes, common cuts and moves of a flat face: when a wall under 1 mm would be left, or the cut would break into another face, nothing is changed at first. The reply asks the user instead.
+- Find clashes with their volume, measure gaps, angles and centre distances, and watch a limit while the model changes.
+- Move a part until it touches the next one.
+- After a move, name the screws that a straight 75 mm key can no longer reach.
+- Every feature reply carries the body volume, its change and the bounding box, with a warning when the change contradicts the feature. A feature that builds nothing is removed from the tree.
+
+**Work with assemblies**
+- Find a part by name at every level, and move a part inside a subassembly.
+- Swap all copies of a part, mirror a part, and repeat a screw in the matching holes.
+- List missing files, make an exploded view, and link parts as gears or as one rigid set.
+
+**Drawings**
+- Views are measured, scaled and placed so that they do not overlap.
+- Sections, broken-out sections, break lines, hole tables, and parts lists with balloons.
+- PDF export holds every sheet. DWG and DXF export write one file per sheet.
+
+**Variants**
+- Make and switch variants of a part or an assembly, or one file per length from an imported part.
+- Solid Edge opens only the configuration that was last saved in SolidWorks. This server lists the others and rebuilds those whose differences are stored in the assembly file.
+
+**Keep the server running**
+- A time limit on every call, and `manage_dialog` to answer the Solid Edge dialog a call is stuck behind.
+- `solid_edge_process` to see whether Solid Edge has stopped, and to restart it.
+
+[`FORK_CHANGES.md`](FORK_CHANGES.md) has the limits of each one and how it was measured.
 
 ## How much of it works
 
-The figures in this section are the upstream author's, measured before the fork; the live sweep covers the 119 tools the original had.
+### Tested in this fork
 
-Every number here is measured, and [`reference/VERIFICATION_STATUS.md`](reference/VERIFICATION_STATUS.md) carries the commands that regenerate it.
+The additions above were tried on Solid Edge 2026 (226.00.10.03) between 2 and 29 December 2026, on our own test parts, on parts and assemblies imported from SolidWorks, and in chats with an assistant. The results are in [`FORK_CHANGES.md`](FORK_CHANGES.md).
 
-- **164 of the 213 `create_*` backend methods verify their own result.** The body's face count and volume, or the COM collection the feature lands in, must change; otherwise the call reports an error instead of `status: "created"`. A call that succeeds and builds nothing was this server's defining bug, and it can no longer pass silently.
-- **The other 49 refuse before touching COM**, returning `unsupported: True` with the evidence: a Solid Edge defect, a call that crashes the process, or an object only the UI can select. Each is listed with its evidence in the status document. The largest groups are swept and lofted surfaces, threads on an existing cylinder, ordered flanges and louvers, contour flanges, blends, wires, and assembly patterns and mirrors.
-- **Every tool has been driven against a real Solid Edge.** `scripts/live_sweep.py` records the outcome of all 119 in [`reference/LIVE_SWEEP.md`](reference/LIVE_SWEEP.md): 116 OK, 16 honest refusals and 2 deliberate error probes across 134 cases on Solid Edge 2026.
+Not everything is covered:
+
+- The original's tools have not all been tried again since the change to millimetres.
+- The full live sweep and the integration tests have not been recorded again for this fork.
+- Bent sheet metal parts from SolidWorks, and mirrored features in sheet metal, are not tested.
+
+### What the creators check
+
+These counts are for the current code (`scripts/count_verified_creators.py`):
+
+- **165 of the 213 `create_*` backend methods verify their own result.** The body's face count and volume, or the COM collection the feature lands in, must change; otherwise the call reports an error instead of `status: "created"`.
+- **The other 48 refuse**, some of them only for one argument, returning `unsupported: True` with the reason: a Solid Edge defect, a call that crashes the process, or an object only the UI can select. The largest groups are pattern variants, sheet metal (contour flanges, louvers, slots), features that end at a keypoint, blends, and lofted and swept surfaces.
+
+### Measured by the original author
+
+These figures are from 18 September 2026, before the fork, on Solid Edge 2026 (226.00.01.04). [`reference/VERIFICATION_STATUS.md`](reference/VERIFICATION_STATUS.md) carries the commands behind them.
+
+- `scripts/live_sweep.py` drove all 119 tools the original had, and recorded each in [`reference/LIVE_SWEEP.md`](reference/LIVE_SWEEP.md): 116 OK, 16 honest refusals and 2 deliberate error probes across 134 cases.
 - 80 integration tests pin the fixes and a known-answer box; the unit tests cover shape, not truth.
 
 ## Requirements
@@ -55,7 +114,7 @@ uv sync --all-extras
 
 ## Configure your client
 
-**Claude Code**: copy [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) to `.mcp.json` in your project (or run `claude mcp add solidedge -- uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp`).
+**Claude Code**: copy [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) to `.mcp.json` in your project (or run `claude mcp add solidedge -- uv --directory C:/path/to/Designcenter-Solid-Edge-MCP run solidedge-mcp`).
 
 **Claude Desktop**: merge [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) into your `claude_desktop_config.json`.
 
@@ -66,7 +125,7 @@ Both examples use:
   "mcpServers": {
     "solidedge": {
       "command": "uv",
-      "args": ["--directory", "C:/path/to/SolidEdge-MCP", "run", "solidedge-mcp"]
+      "args": ["--directory", "C:/path/to/Designcenter-Solid-Edge-MCP", "run", "solidedge-mcp"]
     }
   }
 }
@@ -80,12 +139,15 @@ Restart the client, then ask it to connect to Solid Edge.
 |---|---|
 | `SOLIDEDGE_MCP_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` (default), `ERROR`. Logs go to stderr. |
 | `SOLIDEDGE_MCP_DEBUG` | `1` forces DEBUG logging and includes Python tracebacks in error results. |
+| `SOLIDEDGE_MCP_CALL_TIMEOUT` | Seconds one call may take before the server stops waiting for it. Default 120; 0 turns the limit off. |
+| `SOLIDEDGE_MCP_AUTHOR` | The author written on each new drawing, for example `Agent Switch`. Without it Solid Edge writes the Windows user name. "Last saved by" always holds the Windows user name. |
 
 ### Troubleshooting
 
-- **Server does not start**: run `uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp` in a terminal and read stderr.
+- **Server does not start**: run `uv --directory C:/path/to/Designcenter-Solid-Edge-MCP run solidedge-mcp` in a terminal and read stderr.
 - **"Not connected"**: call `manage_connection(action="connect")` first. If Solid Edge was restarted, call it again; the server drops the dead connection and reattaches.
-- **COM error 0x80070005 (E_ACCESSDENIED)** on assembly pattern/mirror: those APIs are blocked for automation in Solid Edge 2025/2026. Pattern at part level instead.
+- **A call times out**: Solid Edge may be waiting on a dialog. `manage_dialog(action="list")` shows it and `action="click"` answers it. If Solid Edge has stopped, use `solid_edge_process`.
+- **Pattern or mirror in an assembly**: `manage_component` mirrors and repeats whole parts. Solid Edge 2025/2026 blocks automation only for patterns and mirrors of assembly *features* (COM error 0x80070005, E_ACCESSDENIED); make those in the part instead.
 - **Feature "created" but nothing visible**: the server verifies geometry after every material-changing feature and reports an error when nothing changed. Check the sketch is closed and on the plane you expect.
 
 ## Conventions the LLM sees
@@ -139,7 +201,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy src/
 ```
 
-CI runs lint, format, type check, and unit tests on `windows-latest` for pushes to `master` and every pull request. That is a weak gate: the COM audits skip when the gitignored type-library dump is absent, and no runner has Solid Edge, so the audits, `pytest -m integration` and `scripts/live_sweep.py` run only on a machine that does. Run them before tagging a release.
+CI runs lint, format, type check, and unit tests on `windows-latest` for every pull request. That is a weak gate: the COM audits skip when the gitignored type-library dump is absent, and no runner has Solid Edge, so the audits, `pytest -m integration` and `scripts/live_sweep.py` run only on a machine that does. Run them before tagging a release.
 
 ### COM conformance
 
