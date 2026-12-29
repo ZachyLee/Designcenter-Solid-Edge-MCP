@@ -4,8 +4,8 @@ Solid Edge says nowhere what its placing properties mean. Measured on Solid Edge
 
 * ``TrackDistance`` of a linear size is how far its line stands from the measured points, and which
   way is plus differs from size to size. Of an angle it is the radius of the arc. Of the radius
-  of a circle, and of a diameter made with ``AddRadialDiameter``, it is the angle of the line in
-  radians. Of the radius of an arc it is how far along the arc the arrow stands, 0 at the one end
+  of a circle, and of its diameter made with ``AddRadialDiameter``, it is the angle of the line in
+  radians. On an arc it is, for both, how far along the arc the arrow stands, 0 at the one end
   and 1 at the other, and the sign does not count.
 * ``BreakPosition`` 2 puts the text between the arrows, ``BreakDistance`` being the share of the
   way; 1 and 3 put it past one end or the other, ``BreakDistance`` being how far.
@@ -122,19 +122,17 @@ def _at(size: Any) -> Text:
 
 def _along(size: Any, wanted: Callable[[Text], float], share: float | None, past: float) -> None:
     """Slide the text on its line. ``wanted`` gives how far it still has to go."""
-    if share is not None:
-        for each in (share, 1 - share):  # counted from the one end or from the other
-            size.BreakPosition, size.BreakDistance = _BETWEEN, each
-            if abs(wanted(_at(size))) < 0.001:
-                return
-        return
-    best = None
-    for end in _PAST_AN_END:
-        size.BreakPosition, size.BreakDistance = end, past
-        off = abs(wanted(_at(size)))
-        if best is None or off < best[0]:
-            best = (off, end)
-    size.BreakPosition = best[1] if best else _PAST_AN_END[0]
+    # Counted from the one end or from the other: Solid Edge does not say which, so try both.
+    if share is None:
+        places = [(end, past) for end in _PAST_AN_END]
+    else:
+        places = [(_BETWEEN, share), (_BETWEEN, 1 - share)]
+
+    def off(place: tuple[int, float]) -> float:
+        size.BreakPosition, size.BreakDistance = place
+        return abs(wanted(_at(size)))
+
+    size.BreakPosition, size.BreakDistance = min(places, key=off)
 
 
 def _put_linear(size: Any, at: Point) -> None:
@@ -182,11 +180,12 @@ def _put_round(size: Any, at: Point, kind: int) -> None:
     start, end = max(lines, key=lambda each: math.dist(*each))
     centre = start if kind == RADIAL else layout.middle((*start, *end))
     radius = math.dist(centre, end)
-    arc = _arc_of(size, centre) if kind == RADIAL else None
+    arc = _arc_of(size, centre)
     # The arrow of a radius has to stay on its arc: a text on the hollow side goes past the centre.
     turned = 0.0
     if arc:
         turned = min(0.0, math.pi, key=lambda more: _share(arc, _way(centre, at) + more)[1])
+    edge = 0.0 if turned and kind == RADIAL else radius  # a diameter goes on to the other side
     aim = at
     for _ in range(2):  # the text stands above its line, so the second time by what was missed
         way, off = _way(centre, aim) + turned, 0.0
@@ -206,7 +205,7 @@ def _put_round(size: Any, at: Point, kind: int) -> None:
         elif kind == RADIAL and far < radius and not turned:
             _along(size, still, far / radius, 0.0)
         else:
-            _along(size, still, None, max(far - (0.0 if turned else radius) - text.half[0], 0.001))
+            _along(size, still, None, max(far - edge - text.half[0], 0.001))
         got = _at(size).middle
         if off or math.dist(got, at) < _NEAR:
             return
@@ -218,7 +217,7 @@ def _way(centre: Point, p: Point) -> float:
 
 
 def _arc_of(size: Any, centre: Point) -> tuple[float, float] | None:
-    """Where the arc under a radius starts and how far it turns, None under a full circle."""
+    """Where the arc under a size starts and how far it turns, None under a full circle."""
 
     def arrow(track: float) -> float:
         size.TrackDistance = track
@@ -392,10 +391,25 @@ class Sheet:
         text, lines = self.sizes[index]
         if text is None:
             return {}
-        box = _box(text)
         own = [each for each in lines if _parallel(each, text.along)]
         # Of an ordinate or a leader every line is its own; of a linear size the longest is it.
         line = max(own, key=lambda each: math.dist(*each), default=None)
+        return self._stands(text, lines, line, index)
+
+    def about_balloon(self, index: int) -> dict[str, Any]:
+        """The same for the text of a balloon. Its leader is meant to run over the part."""
+        text, _ = read(com_get(self.sheet, "Balloons").Item(index + 1))
+        return self._stands(text, [], None, None, f"balloon {index}") if text else {}
+
+    def _stands(
+        self,
+        text: Text,
+        lines: list[Line],
+        line: Line | None,
+        index: int | None,
+        itself: str = "",
+    ) -> dict[str, Any]:
+        box = _box(text)
         touches: list[str] = []
         on_part = False
         for at, drawn, view in self.views:
@@ -418,7 +432,11 @@ class Sheet:
                 touches.append(f"line through the text of dimension {other}")
             elif line and any(_on_one_line(line, each) > 0.001 for each in drawn_lines):
                 touches.append(f"size line on the line of dimension {other}")
-        touches += [f"text on {name}" for name, there in self.others if layout.overlap(box, there)]
+        touches += [
+            f"text on {name}"
+            for name, there in self.others
+            if name != itself and layout.overlap(box, there)
+        ]
         if not layout.inside_frame(box, self.sheet):
             touches.append("text outside the frame of the sheet")
         return {"text_at": list(text.middle), "on_part": on_part, "touches": touches}
@@ -451,6 +469,14 @@ def report(sheet: Any, index: int | None = None) -> dict[str, Any]:
     with contextlib.suppress(Exception):
         index = _index_of_last(sheet) if index is None else index
         return {"dimension_index": index, **Sheet(sheet).about(index)}
+    return {}
+
+
+def report_balloon(sheet: Any, index: int | None = None) -> dict[str, Any]:
+    """``Sheet.about_balloon``, the last made by default. Never the reason a balloon fails."""
+    with contextlib.suppress(Exception):
+        count = int(com_get(com_get(sheet, "Balloons"), "Count", 0) or 0)
+        return Sheet(sheet).about_balloon(count - 1 if index is None else index)
     return {}
 
 
