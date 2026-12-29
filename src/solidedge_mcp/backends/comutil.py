@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from typing import Any
 
 from .constants import DOCUMENT_TYPE_NAMES, FEATURE_TYPE_NAMES
+from .logging import get_logger
 
 
 def com_get(obj: Any, member: str, default: Any = None) -> Any:
@@ -25,6 +27,51 @@ def com_get(obj: Any, member: str, default: Any = None) -> Any:
         return getattr(obj, member)
     except Exception:
         return default
+
+
+def _wanted_author() -> str:
+    return os.environ.get("SOLIDEDGE_MCP_AUTHOR", "").strip()
+
+
+def name_author(doc: Any) -> None:
+    """Give a new drawing the author named in SOLIDEDGE_MCP_AUTHOR, when that is set.
+
+    Solid Edge writes the Windows user name there, and the "Drawn" box of the
+    title block, a PDF, a DWG and a DXF show it to whoever gets the file.
+    A drawing is still a drawing when this fails.
+    """
+    author = _wanted_author()
+    if author:
+        try:
+            doc.SummaryInfo.Author = author
+        except Exception as exc:
+            get_logger(__name__).warning(f"The author of the new drawing was not set: {exc}")
+
+
+def name_author_in_file(doc: Any) -> None:
+    """After a save: the two hidden places of a drawing that ``name_author`` named.
+
+    The file also keeps the Windows name and the person's full name and
+    department. Solid Edge writes both at the first save, whatever was there,
+    and leaves them alone at later ones (Solid Edge 2026, 29 Dec 2026): so they
+    are set after it, and the drawing is saved once more. A document with
+    another author is not this server's drawing and stays as it is.
+    """
+    author = _wanted_author()
+    if not author:
+        return
+    try:
+        if doc.SummaryInfo.Author != author:
+            return
+        hidden = doc.Properties.Item("ExtendedSummaryInformation")
+        places = [hidden.Item(name) for name in ("Username", "FriendlyUserName")]
+        if all(place.Value == author for place in places):
+            return
+        for place in places:
+            place.Value = author
+        doc.Save()
+    except Exception as exc:
+        get_logger(__name__).warning(f"The hidden author of the drawing was not set: {exc}")
 
 
 #: Solid Edge writes the member after the path of a family of assemblies: "x.asm!Master\x01".
