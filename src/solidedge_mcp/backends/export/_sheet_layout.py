@@ -60,6 +60,20 @@ def range_of(item: Any) -> Box | None:
     return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
 
 
+def bare_range(view: Any) -> Box | None:
+    """``range_of`` a view without its caption, which Solid Edge counts in below the view.
+
+    Marks the document as changed, so it is only for calls that change the sheet anyhow.
+    """
+    if not com_get(view, "DisplayCaption", False):
+        return range_of(view)
+    view.DisplayCaption = False
+    try:
+        return range_of(view)
+    finally:
+        view.DisplayCaption = True
+
+
 def drawn_box(view: Any) -> Box | None:
     """The box of a view's drawn geometry: its range without the margin."""
     box = range_of(view)
@@ -94,6 +108,21 @@ def views_on(sheet: Any) -> list[Any]:
     """The drawing views of a sheet, late bound (index 0 is the first)."""
     views = late_bound(sheet.DrawingViews)
     return [views.Item(i) for i in range(1, int(com_get(views, "Count", 0) or 0) + 1)]
+
+
+def cut_line(plane: Any) -> list[Point]:
+    """The corners of a section line on the sheet, from end to end: two for a straight one."""
+    lines = com_get(com_get(plane, "Profile"), "Lines2d")
+    corners: list[Point] = []
+    for i in range(1, int(com_get(lines, "Count", 0) or 0) + 1):
+        line = lines.Item(i)
+        ends = [(float(p[0]), float(p[1])) for p in (line.GetStartPoint(), line.GetEndPoint())]
+        if len(corners) == 2 and min(math.dist(corners[1], p) for p in ends) > 1e-6:
+            corners.reverse()
+        if corners and math.dist(corners[-1], ends[1]) < 1e-6:
+            ends.reverse()
+        corners += ends[1:] if corners else ends
+    return corners
 
 
 def table_boxes(table: Any, sheet_name: str) -> Iterator[Box]:
@@ -190,14 +219,16 @@ def spot_beside(
         along += sign * _STEP
 
 
-def move_to(view: Any, centre: Point, axis: str | None = None) -> None:
+def move_to(view: Any, centre: Point, axis: str | None = None, now: Box | None = None) -> None:
     """Put the middle of a view at a point. ``axis`` 'x' or 'y' moves it along that only.
+
+    ``now`` is the box whose middle goes there; None takes the whole range, caption included.
 
     The origin of a view is not its middle (an assembly's is where its own
     origin falls), so it is moved by the difference. SetOrigin on an aligned
     view carries the views it is aligned with along, except along the fold.
     """
-    now = range_of(view)
+    now = now or range_of(view)
     if now is None:
         return
     at = middle(now)

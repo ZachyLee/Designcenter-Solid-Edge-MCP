@@ -6,7 +6,7 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import late_bound
-from ..constants import BreakLinePairDirConstants, FoldTypeConstants
+from ..constants import BreakLinePairDirConstants, DrawingViewTypeConstants, FoldTypeConstants
 from ..logging import get_logger
 from ..value_units import dimension_units
 from . import _sheet_layout as layout
@@ -20,7 +20,10 @@ from ._drawing import (
     orientation_name,
     unalign,
 )
-from ._tables import _items, _table_rows
+from ._section_path import Ring, show_no_steps, stepped
+from ._sheet_layout import Box
+from ._size_places import section_marks
+from ._tables import _CALLOUT, _items, _table_rows, fill_hole_types
 
 _logger = get_logger(__name__)
 
@@ -131,6 +134,20 @@ def _cuts_of(section: Any, views: Any) -> list[Any]:
         for i in range(1, int(com_get(each, "Count", 0) or 0) + 1)
         if name and com_get(com_get(each.Item(i), "SectionView"), "Name") == name
     ]
+
+
+_CAPTION_BELOW = 0.007  # to the middle of letters 7 mm high
+
+
+def _under(box: Box, view: Any, sheet: Any) -> float:
+    """The lowest point of a view, its section marks and the sizes that hang below it."""
+    low = box[1]
+    sizes = com_get(sheet, "Dimensions")
+    below = [layout.range_of(sizes.Item(i + 1)) for i in range(com_get(sizes, "Count", 0) or 0)]
+    for size in [*below, *(there for _, there in section_marks(view))]:
+        if size and size[0] < box[2] and size[2] > box[0] and size[1] < box[1] <= size[3] + 0.02:
+            low = min(low, size[1])
+    return low
 
 
 class ViewsMixin:
@@ -322,11 +339,58 @@ class ViewsMixin:
             doc, _, view, err = self._view_at(view_index)
             if err:
                 return err
-            layout.move_to(view, (x, y))
+            layout.move_to(view, (x, y), now=layout.bare_range(view))
             return {
                 "status": "moved",
                 "view_index": view_index,
                 **describe_sheet(doc, doc.ActiveSheet),
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def set_view_caption(
+        self, view_index: int, caption: str, x: float = 0.0, y: float = 0.0
+    ) -> dict[str, Any]:
+        """Write a name, such as FRONT, under a drawing view, in the lettering of a section's.
+
+        Args:
+            view_index: 0-based index of the view
+            caption: The words. Empty takes the caption away.
+            x: Middle of the words on the sheet (meters). x and y both 0: under the view
+                and the sizes that stand below it.
+            y: Middle of the words on the sheet (meters)
+
+        Returns:
+            Dict with status and where the caption stands
+        """
+        try:
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            if not caption:
+                view.DisplayCaption = False
+                return {"status": "caption_removed", "view_index": view_index}
+            box = layout.bare_range(view)
+            if box is None:
+                return {"error": "The view has no lines yet.", "view_index": view_index}
+            if not x and not y:
+                x, y = (box[0] + box[2]) / 2, _under(box, view, doc.ActiveSheet) - _CAPTION_BELOW
+            view.CaptionDefinitionTextPrimary = caption
+            view.DisplayCaptionPrimary = True
+            view.DisplayCaption = True
+            # Solid Edge draws the caption of a detail as far from the point it is given as the
+            # middle of the detail is from its origin, and reads the given point back (SE 2026).
+            dx = dy = 0.0
+            if com_get(view, "DrawingViewType") == DrawingViewTypeConstants.igDetailView:
+                origin = view.GetOrigin()
+                dx, dy = (box[0] + box[2]) / 2 - origin[0], (box[1] + box[3]) / 2 - origin[1]
+            view.SetCaptionPosition(x - dx, y - dy)
+            at = view.GetCaptionPosition()
+            return {
+                "status": "caption_set",
+                "view_index": view_index,
+                "caption": view.CaptionDisplayedTextPrimary,
+                "text_at": [float(at[0]) + dx, float(at[1]) + dy],
             }
         except Exception as e:
             return error_result(e)
@@ -887,6 +951,11 @@ class ViewsMixin:
                         "view_direction": [view_dir_x, view_dir_y],
                     }
 
+                with contextlib.suppress(Exception):
+                    corners = layout.cut_line(cp)
+                    if len(corners) > 2:  # fold_line is the first piece of a stepped line only
+                        info["cut_points"] = [list(p) for p in corners]
+
                 items.append(info)
 
             return {"count": len(items), "section_cuts": items, "view_index": view_index}
@@ -903,6 +972,7 @@ class ViewsMixin:
         y: float | None = None,
         scale: float | None = None,
         section_type: int = 0,
+        holes: list[int] | None = None,
     ) -> dict[str, Any]:
         """
         Cut through a drawing view and draw what the cut shows.
@@ -918,9 +988,14 @@ class ViewsMixin:
                 the middle of the view.
             center_y: The same for a horizontal line.
             x: Middle of the section on the sheet (meters). None: beside its parent.
-            y: Middle of the section on the sheet (meters)
+            y: Middle of the section on the sheet (meters). Of a vertical cut, a y
+                that falls beside the parent leaves the section in line with it, and
+                so does an x of a horizontal cut.
             scale: Scale of the section. None: that of its parent.
             section_type: 0 = standard, 1 = revolved (DraftSectionViewType)
+            holes: Numbers of holes of the view, from 1 in the order of
+                ``holes_in``: the line steps from one to the next, through the
+                middle of each. center_x and center_y are not used then.
 
         Returns:
             Dict with status, the line and the section as it is on the sheet
@@ -940,27 +1015,57 @@ class ViewsMixin:
             if box is None:
                 return {"error": f"View {parent_view_index} is empty, so there is nothing to cut."}
             upright = cut == "vertical"
-            across, err = _spot_on(
-                parent, center_x if upright else None, None if upright else center_y
-            )
-            if err:
-                return err
             m = layout.VIEW_MARGIN
-            line = (
-                (across[0], box[1] - m, across[0], box[3] + m)
-                if upright
-                else (box[0] - m, across[1], box[2] + m, across[1])
-            )
+            if holes:
+                if section_type:
+                    return {"error": "A revolved section takes a straight line, so no holes."}
+                found, err = self._holes_or_why(parent, parent_view_index)
+                if err:
+                    return err
+                size = float(parent.ScaleFactor) / 2
+                rings = [
+                    Ring(
+                        n,
+                        hole["center"][0],
+                        hole["center"][1],
+                        size * max([hole["diameter"], *hole["also"]]),
+                    )
+                    for n, hole in enumerate(found, 1)
+                ]
+                path = stepped(rings, holes, box, m, upright)
+                if isinstance(path, str):
+                    return {"error": path, "view_index": parent_view_index}
+            else:
+                across, err = _spot_on(
+                    parent, center_x if upright else None, None if upright else center_y
+                )
+                if err:
+                    return err
+                path = (
+                    [(across[0], box[1] - m), (across[0], box[3] + m)]
+                    if upright
+                    else [(box[0] - m, across[1]), (box[2] + m, across[1])]
+                )
             plane = parent.CuttingPlanes.Add()
-            plane.Profile.Lines2d.AddBy2Points(*line)
+            for a, b in zip(path, path[1:], strict=False):
+                plane.Profile.Lines2d.AddBy2Points(*a, *b)
             # Look to the right through a vertical line and down through a
             # horizontal one: in a first angle drawing the section then belongs
             # on the right or below, where a new view reads best.
             plane.ViewSide = _FAR_SIDE
             view = plane.CreateView(section_type)
             sides = ("right", "left") if upright else ("down", "up")
-            if scale is not None or (y if upright else x) is not None:
+            low, high = (box[1], box[3]) if upright else (box[0], box[2])
+            to = y if upright else x
+            if scale is not None or (to is not None and not low <= to <= high):
                 unalign(doc, doc.ActiveSheet, view)
+            elif upright:
+                y = None  # a section stays level with the view it is cut from
+            else:
+                x = None
+            if len(path) > 2:
+                view.Update()
+                show_no_steps(view, path, upright)
             if scale is not None:
                 view.ScaleFactor = scale
             result = finish_view(
@@ -975,7 +1080,12 @@ class ViewsMixin:
                 **result,
                 "parent_view_index": parent_view_index,
                 "cut": cut,
-                "fold_line": {"start": list(line[:2]), "end": list(line[2:])},
+                "fold_line": {"start": list(path[0]), "end": list(path[-1])},
+                **(
+                    {"cut_points": [list(p) for p in path], "holes": sorted(set(holes))}
+                    if holes
+                    else {}
+                ),
             }
         except Exception as e:
             return error_result(e)
@@ -1275,6 +1385,9 @@ class ViewsMixin:
             for kind in ("PartsLists", "HoleTables2"):
                 with contextlib.suppress(Exception):  # the views are updated all the same
                     for table in _items(getattr(doc, kind)):
+                        # Text in a cell does not follow the model by itself.
+                        if any(str(c.Header) == _CALLOUT for c in _items(table.Columns)):
+                            fill_hole_types(table)
                         tables.append({"rows": _table_rows(table)})
             return {"status": "updated_all", "force_update": force_update, "tables": tables}
         except Exception as e:

@@ -104,7 +104,13 @@ def _values(ole: Any, array: int | None, item: Any) -> list[Any]:
 
 
 def body_facets(body: Any, tolerance: float) -> tuple[list[float], list[int]]:
-    """(nine coordinates per triangle in metres, one face id per triangle).
+    """(nine coordinates per triangle in metres, one face id per triangle)."""
+    return facets_with_normals(body, tolerance)[:2]
+
+
+def facets_with_normals(body: Any, tolerance: float) -> tuple[list[float], list[int], list[float]]:
+    """(nine coordinates per triangle in metres, one face id per triangle, the face's own
+    direction in every corner in the order of the coordinates).
 
     ``tolerance`` in metres; above 0 Solid Edge makes the triangles anew, so
     they are never those of the shape before an edit.
@@ -163,6 +169,7 @@ def body_facets(body: Any, tolerance: float) -> tuple[list[float], list[int]]:
             raise RuntimeError(f"Solid Edge gave no triangles (0x{code:08X}).")
         coordinates = _values(ole, points.value, ctypes.c_double)
         ids = _values(ole, outputs[3].value, ctypes.c_long)
+        normals = _values(ole, outputs[0].value, ctypes.c_double)
     finally:
         for array in (points.value, *(each.value for each in outputs)):
             if array:
@@ -172,4 +179,4 @@ def body_facets(body: Any, tolerance: float) -> tuple[list[float], list[int]]:
             "Solid Edge did not say which face each triangle lies on "
             f"({len(coordinates) // 9} triangles, {len(ids)} face ids)."
         )
-    return coordinates, ids
+    return coordinates, ids, normals

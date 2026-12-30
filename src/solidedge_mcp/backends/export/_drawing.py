@@ -1,6 +1,7 @@
 """Drawing creation, sheet management, and drawing view creation operations."""
 
 import contextlib
+import math
 import os
 from typing import Any
 
@@ -64,6 +65,9 @@ _VIEW_KINDS = {
     DrawingViewTypeConstants.igDetailView: "detail",
 }
 _OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
+
+#: A section further than this out of line with its parent view is seen to be so.
+_LEVEL = 0.0005
 
 _NO_MODEL = "No model link found. Create a drawing with create_drawing() first."
 
@@ -150,6 +154,7 @@ def describe_view(
     caption = com_get(view, "CaptionDisplayedTextPrimary")
     if caption and com_get(view, "DisplayCaption"):
         info["caption"] = caption
+        info["box_holds_caption"] = True
     if out_of_date(view):
         info["out_of_date"] = True
     box = layout.drawn_box(view)
@@ -167,16 +172,43 @@ def describe_view(
     return info
 
 
+def _off_level(views: list[Any]) -> dict[str, dict[str, Any]]:
+    """The sections that stand beside the view they were cut from, but not in line with it."""
+    found: dict[str, dict[str, Any]] = {}
+    for index, parent in enumerate(views):
+        planes = com_get(parent, "CuttingPlanes")
+        for i in range(1, int(com_get(planes, "Count", 0) or 0) + 1):
+            with contextlib.suppress(Exception):  # a line without a section yet
+                plane = planes.Item(i)
+                section, line = plane.SectionView, layout.cut_line(plane)
+                side = 1 if abs(line[0][0] - line[1][0]) < 1e-6 else 0
+                off = float(section.GetOrigin()[side]) - float(parent.GetOrigin()[side])
+                box = layout.drawn_box(parent)
+                same = math.isclose(section.ScaleFactor, parent.ScaleFactor, rel_tol=1e-6)
+                # Further off than half its parent it was put elsewhere on purpose.
+                if box and same and _LEVEL < abs(off) < (box[side + 2] - box[side]) / 2:
+                    found[str(section.Name)] = {
+                        "parent_view_index": index,
+                        "along": "xy"[side],
+                        "delta": off,
+                    }
+    return found
+
+
 def describe_sheet(doc: Any, sheet: Any) -> dict[str, Any]:
     """Every view of a sheet, and the size of the sheet."""
     width, height = layout.sheet_size(sheet)
     taken = layout.occupied(doc, sheet)
+    views = layout.views_on(sheet)
+    off = _off_level(views)
     return {
         "sheet_name": com_get(sheet, "Name"),
         "width": width,
         "height": height,
         "views": [
-            describe_view(i, view, sheet, taken) for i, view in enumerate(layout.views_on(sheet))
+            describe_view(i, view, sheet, taken)
+            | ({"off_level": off[name]} if (name := str(com_get(view, "Name"))) in off else {})
+            for i, view in enumerate(views)
         ],
     }
 
@@ -202,9 +234,11 @@ def finish_view(
     notes: list[str] = []
     box = layout.range_of(view)
     if box is not None:
-        now = layout.middle(box)
         if x is not None or y is not None:
-            layout.move_to(view, (now[0] if x is None else x, now[1] if y is None else y))
+            bare = layout.bare_range(view) or box
+            now = layout.middle(bare)
+            to = now[0] if x is None else x, now[1] if y is None else y
+            layout.move_to(view, to, now=bare)
         elif not _place_beside(view, box, line_up, sheet, taken):
             _place_anywhere(doc, view, line_up is not None, may_shrink, sheet, taken, notes)
     info = describe_view(index, view, sheet, taken)

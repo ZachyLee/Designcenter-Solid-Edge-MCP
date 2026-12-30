@@ -17,6 +17,7 @@ import pytest
 from solidedge_mcp.backends.constants import DocumentTypeConstants, ViewOrientationConstants
 from solidedge_mcp.backends.export import ExportManager, _tables
 from solidedge_mcp.backends.export import _sheet_layout as layout
+from solidedge_mcp.backends.export._hole_types import Hole
 from solidedge_mcp.backends.export._locate import outermost_points
 
 VIEW = ViewOrientationConstants
@@ -66,6 +67,7 @@ class Element:
 class View:
     """A drawing view of a box, ``offset`` being where its middle is from its origin."""
 
+    Name = "View"
     DisplayCaption = False
     IsUpToDate = True
     IsBroken = False
@@ -167,17 +169,25 @@ class Planes(Items):
         lines: list[Any] = []
         model = self.view.model
 
+        def draw(*line: float) -> None:
+            lines.append(line)
+            profile.append(
+                SimpleNamespace(GetStartPoint=lambda: line[:2], GetEndPoint=lambda: line[2:])
+            )
+
         def create(section_type: int) -> View:
             plane.section_type = section_type
             view = View(model, VIEW.igLeftView, self.view.ScaleFactor, self.view.origin, kind=4)
             view.empty, view.in_line = not lines, self.view
+            view.Name = "Section A"
             model.views.append(view)
+            plane.SectionView = view
             return view
 
+        profile = Items()
+        profile.AddBy2Points = draw  # type: ignore[attr-defined]
         plane = SimpleNamespace(
-            Profile=SimpleNamespace(
-                Lines2d=SimpleNamespace(AddBy2Points=lambda *line: lines.append(line))
-            ),
+            Profile=SimpleNamespace(Lines2d=profile),
             lines=lines,
             ViewSide=1,
             CreateView=create,
@@ -284,6 +294,8 @@ class Table:
         self.holes: list[Any] = []
         self.Columns = Items(SimpleNamespace(Header=c, Width=0.02) for c in columns)
         self.Columns.append(SimpleNamespace(Header="Hidden", Width=0.0))
+        self.Columns.Add = self._add_column  # type: ignore[attr-defined]
+        self.own: dict[tuple[int, int], Any] = {}
         self.cells: list[list[str]] = []
         page = SimpleNamespace(Sheet=sheet.Name, Width=size[0], Height=size[1])
         page.GetOrigin = lambda: self.at
@@ -293,13 +305,26 @@ class Table:
     Rows = property(lambda self: SimpleNamespace(Count=len(self.cells)))
 
     def Cell(self, row: int, column: int) -> Any:
+        if column > 5:  # one of our own: Solid Edge keeps what is written there
+            return self.own.setdefault((row, column), SimpleNamespace(value=""))
         return SimpleNamespace(value=(self.cells[row - 1] + ["secret"])[column - 1])
+
+    def _add_column(self, after: int, right: bool) -> None:
+        assert (after, right) == (len(self.Columns), True)
+        self.Columns.append(SimpleNamespace(Header="", Width=0.03))
+
+    def GetHoles(self, kind: int) -> Any:
+        assert kind == 0
+        return [SimpleNamespace(Object=e, Parent=e.view) for e, _ in self.holes]
 
     def SetOrigin(self, x: float, y: float) -> None:
         self.at = (x, y)
 
     def Update(self) -> None:
-        self.cells = [[f"1.{i}", "", "", ""] for i, _ in enumerate(self.holes, 1)]
+        self.cells = [
+            [f"1.{i}", "", "", f"{2000 * hole.Radius:.2f} mm"]
+            for i, (hole, _) in enumerate(self.holes, 1)
+        ]
 
     def AddNewXYoriginEx(self, element: Any, key: int) -> None:
         self.origin, self.origin_on = (element.of, key), self.draft.active.Name
@@ -568,6 +593,9 @@ class TestProjectedView:
         assert "Invalid view" in em.add_projected_view(7, "Up")["error"]
 
 
+STEPPED = [(-0.02, 0.02, 0.003), (0.02, 0.02, 0.003), (0.02, -0.02, 0.003)]
+
+
 class TestSectionView:
     def test_the_line_is_drawn_through_the_middle_before_the_view_is_made(self):
         em, doc, views = drawing(None, "Top")
@@ -597,6 +625,84 @@ class TestSectionView:
         doc.link.planes = MagicMock()
         doc.link.planes.__getitem__.return_value.lines = []
         assert "nothing is drawn" in em.add_section_view(0)["error"]
+
+    def test_a_place_beside_the_parent_leaves_it_level(self):
+        """The caption counts into the range: put at the same y, the section stood 9 mm high."""
+        em, _, views = drawing(None, "Top")
+        reply = em.add_section_view(0, x=0.3, y=0.31)
+        assert views[1].origin == pytest.approx([0.3, 0.3]) and "off_level" not in reply
+        views.Unalign.assert_not_called()
+
+    def test_a_section_out_of_line_is_told(self):
+        em, doc, views = drawing(None, "Top")
+        em.add_section_view(0, x=0.3)
+        views[1].origin[1] += 0.009
+        [parent, section] = em.move_drawing_view(0, 0.15, 0.3)["views"]
+        assert "off_level" not in parent
+        assert section["off_level"] == {
+            "parent_view_index": 0,
+            "along": "y",
+            "delta": pytest.approx(0.009),
+        }
+        views[1].origin[1] = 0.1  # far off: somebody put it there
+        assert "off_level" not in em.move_drawing_view(0, 0.15, 0.3)["views"][1]
+
+    def test_a_view_gets_its_name_under_its_sizes(self):
+        em, doc, views = drawing(None, "Front")
+        view = views[0]
+        x1, y1, x2, y2 = view.Range()
+        size = SimpleNamespace(Range=lambda: (x1, y1 - 0.02, x2, y1))
+        far = SimpleNamespace(Range=lambda: (x2 + 0.01, y1 - 0.09, x2 + 0.02, y1))
+        doc.ActiveSheet.Dimensions = Items([size, far])
+        view.SetCaptionPosition = lambda x, y: setattr(view, "caption_at", (x, y))
+        view.GetCaptionPosition = lambda: view.caption_at
+        view.CaptionDisplayedTextPrimary = "FRONT"
+        reply = em.set_view_caption(0, "FRONT")
+        assert reply["text_at"] == pytest.approx([(x1 + x2) / 2, y1 - 0.027]), reply
+        assert (view.CaptionDefinitionTextPrimary, view.DisplayCaption) == ("FRONT", True)
+        assert em.set_view_caption(0, "FRONT", 0.1, 0.2)["text_at"] == [0.1, 0.2]
+        # A detail is drawn from another origin: the caption is asked that much further back.
+        view.DrawingViewType = 5
+        view.GetOrigin = lambda: ((x1 + x2) / 2 - 0.0128, (y1 + y2) / 2 - 0.0955)
+        assert em.set_view_caption(0, "DETAIL B", 0.1, 0.2)["text_at"] == pytest.approx([0.1, 0.2])
+        assert view.caption_at == pytest.approx((0.1 - 0.0128, 0.2 - 0.0955))
+        assert em.set_view_caption(0, "")["status"] == "caption_removed"
+        assert view.DisplayCaption is False
+
+    def test_a_view_moves_by_its_middle_without_the_caption(self):
+        em, _, views = drawing(None, "Top")
+        bare = type(views[0]).Range
+
+        class Captioned(View):
+            def Range(self) -> Any:
+                low = 0.018 if self.DisplayCaption else 0.0
+                x1, y1, x2, y2 = bare(self)
+                return x1, y1 - low, x2, y2
+
+        views[0].__class__ = Captioned
+        views[0].DisplayCaption = True
+        em.move_drawing_view(0, 0.2, 0.25)
+        assert views[0].origin == pytest.approx([0.2, 0.25]) and views[0].DisplayCaption is True
+
+    def test_through_holes_the_line_steps(self, hole_edges):
+        em, doc, views = drawing(model(circles=STEPPED), "Top")
+
+        reply = em.add_section_view(0, holes=[1, 3])
+
+        plane = doc.link.planes[0]
+        line = [tuple(p) for p in reply["cut_points"]]
+        assert plane.lines == [(*a, *b) for a, b in zip(line, line[1:], strict=False)]
+        assert [round(p[0], 4) for p in line] == [0.17, 0.17, 0.13, 0.13]
+        assert line[0][1] < 0.28 < line[1][1] == line[2][1] < 0.32 < line[3][1]
+        assert reply["holes"] == [1, 3]
+        cut = em.get_section_cuts(0)["section_cuts"][0]
+        assert cut["cut_points"] == [list(p) for p in line]
+
+    def test_a_hole_it_does_not_have(self, hole_edges):
+        em, doc, _ = drawing(model(circles=STEPPED), "Top")
+        assert "no hole [9]" in em.add_section_view(0, holes=[9])["error"]
+        assert "straight" in em.add_section_view(0, holes=[1], section_type=1)["error"]
+        assert not doc.link.planes
 
     def test_without_room_in_line_it_is_released_and_put_elsewhere(self):
         em, doc, views = drawing(model((0.3, 0.2, 0.1)), "Top", "Front")
@@ -796,6 +902,15 @@ HOLES = [(0.04, 0.02, 0.0033), (-0.04, 0.02, 0.0033), (0, 0, 0.01), (0, 0, 0.015
 def hole_edges(monkeypatch):
     """Edges 1 to 4 bound a hole; edge 5 is the rim of a pin."""
     monkeypatch.setattr(_tables, "_hole_edges", lambda model: {1, 2, 3, 4})
+    kinds = {
+        1: Hole("THRU", ["\u00d86.6 THRU"]),
+        2: Hole("CSK", ["\u00d86.6 THRU", "CSK \u00d813 x 90\u00b0 FAR SIDE"]),
+        3: Hole("BLIND", ["\u00d820 x 5 DEEP"]),
+    }
+    reader = MagicMock()
+    reader.return_value.about.side_effect = kinds.get
+    monkeypatch.setattr(_tables, "Reader", reader)
+    return kinds
 
 
 def test_the_edges_of_a_pin_are_not_those_of_a_hole(monkeypatch):
@@ -838,7 +953,8 @@ class TestHoleTable:
         assert line.ends[end] == pytest.approx((-0.05, -0.03))
         assert reply["measured_from"] == "the lower left corner of the view"
         assert reply["stepped_holes"] == [{"diameter": 0.02, "also": [0.03]}]
-        assert list(reply["rows"][0]) == ["Hole", "X", "Y", "Size"], "no hidden columns"
+        columns = ["Hole", "X", "Y", "Size", "Type", "Callout"]
+        assert list(reply["rows"][0]) == columns, "no hidden columns"
         assert "warning" not in reply
 
     def test_it_stands_on_a_free_spot(self, hole_edges):
@@ -853,6 +969,37 @@ class TestHoleTable:
         rows = em.create_hole_table(0)["rows"]
         doc.UpdateAll = lambda force: None  # type: ignore[attr-defined]
         assert em.update_all_views()["tables"] == [{"rows": rows}] and rows
+
+    def test_each_hole_has_its_type_and_full_callout(self, hole_edges):
+        em, doc, _ = self._doc("Top")
+        rows = em.create_hole_table(0)["rows"]
+        assert [row["Type"] for row in rows] == ["CSK", "THRU", "BLIND"]
+        assert rows[0]["Callout"] == "\u00d86.6 THRU, CSK \u00d813 x 90\u00b0 FAR SIDE"
+        table = doc.HoleTables2[0]
+        assert table.Cell(1, 7).value.count("\r") == 1, "two lines in the cell"
+        assert table.Columns[6].Width > table.Columns[5].Width > 0.01
+        assert table.Columns[4].Width == 0.0, "a hidden column stays hidden"
+
+    def test_an_update_follows_the_model_and_keeps_what_a_person_added(self, hole_edges):
+        em, doc, _ = self._doc("Top")
+        em.create_hole_table(0)
+        table = doc.HoleTables2[0]
+        table.Cell(2, 7).value += "\rM8 LATER"
+        hole_edges[2] = Hole("THRU", ["\u00d86.61 THRU"])
+        doc.UpdateAll = lambda force: None  # type: ignore[attr-defined]
+        [told] = em.update_all_views()["tables"]
+        assert [told["rows"][0][k] for k in ("Type", "Callout")] == ["THRU", "\u00d86.61 THRU"]
+        assert told["rows"][1]["Callout"].endswith("M8 LATER")
+        assert len(table.Columns) == 7, "the columns are not added twice"
+
+    def test_a_row_of_another_size_gets_no_type(self, hole_edges, monkeypatch):
+        """The rows and the holes are two lists: better no type than that of another hole."""
+        em, doc, _ = self._doc("Top")
+        real = Table.GetHoles
+        monkeypatch.setattr(Table, "GetHoles", lambda self, kind: real(self, kind)[::-1])
+        reply = em.create_hole_table(0)
+        assert reply["rows_without_type"] == ["1", "3"]
+        assert reply["rows"][0]["Type"] == ""
 
     def test_on_a_new_sheet_the_origin_mark_stays_with_the_view(self, hole_edges, monkeypatch):
         em, doc, _ = self._doc("Top")
@@ -895,6 +1042,7 @@ class TestHoleTable:
         em, _, views = self._doc("Top")
         holes = em.get_view_holes(0)["holes"]
         assert holes[0] == {
+            "number": 1,
             "center": [pytest.approx(0.11), 0.32],
             "diameter": 0.0066,
             "also": [],
@@ -1017,9 +1165,20 @@ class TestExportADrawing:
     def test_the_picture_of_a_drawing_shows_the_whole_sheet(self, tmp_path):
         """The window has no View, and plain Fit leaves the edges of the sheet out."""
         _, doc, _ = drawing()
-        window = MagicMock(spec=["Fit", "FitEx", "SaveAsImage"])
+        window = MagicMock(
+            spec=["Fit", "FitEx", "SaveAsImage", "Zoom", "UsableWidth", "UsableHeight"]
+        )
+        window.Zoom, window.UsableWidth, window.UsableHeight = 40.0, 1131, 492
+        window.SaveAsImage.side_effect = lambda *_: zooms.append(window.Zoom)
+        zooms: list[float] = []
         doc.Windows = Items([window])
         path = str(tmp_path / "a.png")
         assert manager(doc).capture_screenshot(path, 1200, 720)["dimensions"] == [1200, 720]
-        window.FitEx.assert_called_once_with(1)
+        window.FitEx.assert_called_with(1)
         window.SaveAsImage.assert_called_once_with(path, 1200, 720)
+        # A wide low window: the sheet was fitted to its height, the picture has room for more.
+        width, height = layout.sheet_size(doc.ActiveSheet)
+        assert zooms == [
+            pytest.approx(40 * min(1131 / width, 1131 * 0.6 / height) / (492 / height))
+        ]
+        assert window.FitEx.call_count == 2, "the window shows the whole sheet again"

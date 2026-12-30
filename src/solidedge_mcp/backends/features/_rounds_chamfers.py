@@ -4,11 +4,15 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
+from .. import body_check
 from ..comutil import com_get
 from ..constants import (
+    DocumentTypeConstants,
     FaceQueryConstants,
     GNTTypePropertyConstants,
+    ModelingModeConstants,
 )
+from ..edges import describe_edge, edge_by_id
 from ..logging import get_logger
 from ._base import verifies_collection_growth, verifies_geometry
 
@@ -18,10 +22,161 @@ _logger = get_logger(__name__)
 # AddSurfaceBlend calls need a side for each wall face; igRight is the default
 # used here and can be overridden per call.
 _IG_RIGHT = 2
+_NO_CHANGE = 1e-15  # cubic metres, a millionth of a cubic millimetre
+# The most a round or chamfer may change, in size x size x length. A square corner gives 0.2 and
+# 0.5, one of 5 degrees 23, a chain of edges 10. A chamfer of 0.2 mm on a sheet metal edge gave
+# 518: Solid Edge cut 787 mm3 off, and the solid was sound (Solid Edge 2026).
+_MOST_CHANGE = 50
+
+
+def _named(ids: list[int]) -> str:
+    listed = ", ".join(map(str, ids))
+    return f"Edge {listed}" if len(ids) == 1 else f"Edges {listed}"
 
 
 class RoundsChamfersMixin:
     """Mixin providing round, chamfer, and blend methods."""
+
+    def create_round_on_edges(self, radius: float, edge_ids: list[int] | None) -> dict[str, Any]:
+        """Round the edges with these numbers in one feature (radius in metres)."""
+        return self._on_edges("round", radius, edge_ids)
+
+    def create_chamfer_on_edges(
+        self, distance: float, edge_ids: list[int] | None
+    ) -> dict[str, Any]:
+        """Chamfer the edges with these numbers in one feature (setback in metres)."""
+        return self._on_edges("chamfer", distance, edge_ids)
+
+    def _on_edges(self, kind: str, size: float, edge_ids: list[int] | None) -> dict[str, Any]:
+        """One round or chamfer feature on named edges, or nothing at all.
+
+        Solid Edge can accept the call and build nothing, or a body with faults,
+        so the feature stays only when the volume moved and the solid is sound.
+        """
+        what = "radius" if kind == "round" else "distance"
+        ids = list(dict.fromkeys(edge_ids or []))
+        if not ids:
+            return {"error": "Give edge_ids, the numbers of the edges."}
+        if size <= 0:
+            return {"error": f"Give a {what} larger than 0."}
+        try:
+            doc = self.doc_manager.get_active_document()
+            if com_get(com_get(doc, "Models"), "Count", 0) == 0:
+                return {"error": "The active document is not a part with a solid."}
+
+            def find(edge_id: int) -> Any | None:
+                return edge_by_id(doc.Models.Item(1).Body, edge_id)
+
+            edges = [find(each) for each in ids]
+            gone = [each for each, edge in zip(ids, edges, strict=True) if edge is None]
+            if gone:
+                return {
+                    "error": f"{_named(gone)}: not in this part, so nothing was changed. A round "
+                    "or a cut gives the edges near it new numbers: read them again.",
+                    "edge_ids": gone,
+                }
+            facts = {each: describe_edge(edge, each) for each, edge in zip(ids, edges, strict=True)}
+            smooth = [each for each in ids if facts[each].get("smooth")]
+            if smooth:
+                return {
+                    "error": f"{_named(smooth)}: no corner to {kind}, because the two faces beside "
+                    "it run smoothly into each other, as at the border of a round. Nothing was "
+                    "changed. Leave it out, or pick a sharp edge.",
+                    "edge_ids": smooth,
+                }
+            mode = com_get(doc, "ModelingMode")
+            # In synchronous mode a sheet metal part refuses every edge.
+            switched = (
+                com_get(doc, "Type") == DocumentTypeConstants.igSheetMetalDocument
+                and mode == ModelingModeConstants.seModelingModeSynchronous
+            )
+            if switched:
+                doc.ModelingMode = ModelingModeConstants.seModelingModeOrdered
+            names = self._feature_names()
+            volume = float(doc.Models.Item(1).Body.Volume)
+            was_sound = body_check.check(doc)["sound"]
+
+            def build(some: list[int]) -> str | None:
+                """Why it did not work, after taking away what was built; None when it did."""
+                model = doc.Models.Item(1)
+                taken = [find(each) for each in some]
+                if None in taken:
+                    return "gave the edge another number"
+                reason = None
+                try:
+                    if kind == "round":
+                        model.Rounds.Add(len(taken), taken, [size] * len(taken))
+                    else:
+                        model.Chamfers.AddEqualSetback(len(taken), taken, size)
+                except Exception as e:
+                    _logger.info(f"{kind} on edges {some} refused: {e}")
+                    reason = "refused"
+                if reason is None:
+                    change = abs(float(doc.Models.Item(1).Body.Volume) - volume)
+                    length = sum(facts[each]["length"] + size for each in some)
+                    if change < _NO_CHANGE:
+                        reason = "built nothing"
+                    elif change > _MOST_CHANGE * size * size * length:
+                        reason = f"changed far more than a {kind}, which was taken back"
+                    elif was_sound and not body_check.check(doc)["sound"]:
+                        reason = "made a damaged solid, which was taken away"
+                if reason:
+                    take_back()
+                return reason
+
+            def take_back() -> None:
+                # Undo first: after a delete an edge can come back with another number.
+                if self._feature_names() != names:
+                    doc.Undo()
+                self._delete_features_added_since(names)
+
+            reason = build(ids)
+            if reason is None:
+                added = [each for each in self._feature_names() or [] if each not in (names or [])]
+                return {
+                    "status": "created",
+                    "type": kind,
+                    what: size,
+                    "feature_name": added[-1] if added else None,
+                    "edge_ids": ids,
+                    "edges_changed": len(ids),
+                    # In synchronous mode a delete heals the place: 0.001 mm3 off and a new
+                    # number for the edge, where an undo was exact (Solid Edge 2026).
+                    "undo": "undo_redo, action undo, right after it, takes it back exactly."
+                    if mode == ModelingModeConstants.seModelingModeSynchronous and not switched
+                    else "manage_feature, action delete_last, takes it back.",
+                }
+            failing = []
+            if len(ids) > 1:
+                for each in ids:
+                    if build([each]) is None:
+                        take_back()
+                    elif find(each) is not None:  # not when it only got another number
+                        failing.append(each)
+            if switched:
+                doc.ModelingMode = mode
+            left = abs(float(doc.Models.Item(1).Body.Volume) - volume) >= _NO_CHANGE
+            where = (
+                f"{_named(failing)} failed also alone."
+                if failing
+                else "Each edge works alone, but not together."
+                if len(ids) > 1
+                else ""
+            )
+            return {
+                "error": " ".join(
+                    f"Solid Edge {reason}. {where} The {what} is probably too large for the shape "
+                    f"there: try a smaller one. ".split()
+                )
+                + (
+                    " The part is NOT as it was before: use undo_redo, action undo."
+                    if left
+                    else " The part is unchanged."
+                ),
+                "edge_ids": failing or ids,
+            }
+        except Exception as e:
+            return error_result(e)
 
     @verifies_geometry
     def create_round(self, radius: float) -> dict[str, Any]:

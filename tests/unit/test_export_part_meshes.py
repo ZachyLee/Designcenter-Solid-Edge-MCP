@@ -469,3 +469,25 @@ class TestExportFaceMesh:
         assert "error" in em.export_face_mesh(str(path), ["0"])
         assert path.read_text() == "mine"
         assert em.export_face_mesh(str(path), ["0"], overwrite=True)["status"] == "exported"
+
+    def test_the_edges_in_a_file_beside_it(self, assembly, facets, tmp_path, monkeypatch):
+        em, doc, _saves = assembly
+        body = doc.Occurrences.Item(1).OccurrenceDocument.Models.Item.return_value.Body
+        monkeypatch.setattr(_part_meshes, "edges_for_picking", lambda each: [{"id": each is body}])
+        path = tmp_path / "e.json"
+        result = em.export_face_mesh(str(tmp_path / "p.stl"), ["0"], edges_path=str(path))
+        assert result["edges_file"] == str(path) and result["edge_count"] == 1
+        assert json.loads(path.read_text()) == {"units": "mm", "edges": [{"id": True}]}
+        # The same guard as the STL, before either file is touched.
+        again = em.export_face_mesh(str(tmp_path / "q.stl"), ["0"], edges_path=str(path))
+        assert "error" in again and not (tmp_path / "q.stl").exists()
+
+    def test_the_faces_come_also_without_the_edges(self, assembly, facets, tmp_path, monkeypatch):
+        em, _doc, _saves = assembly
+        monkeypatch.setattr(
+            _part_meshes, "edges_for_picking", MagicMock(side_effect=RuntimeError("too slow"))
+        )
+        path = tmp_path / "e.json"
+        result = em.export_face_mesh(str(tmp_path / "p.stl"), ["0"], edges_path=str(path))
+        assert result["status"] == "exported" and result["edges_error"] == "too slow"
+        assert "edges_file" not in result and not path.exists()

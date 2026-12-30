@@ -169,6 +169,7 @@ body_name
 body_type
 bom
 border and title block
+box_holds_caption
 busy
 busy_seconds
 busy_with
@@ -297,7 +298,12 @@ drawing_views
 dx
 dy
 edge_count
+edge_ids
 edge_index
+edges
+edges_changed
+edges_error
+edges_file
 element1
 element2
 element_count
@@ -477,6 +483,7 @@ loops
 m
 made
 made_as
+made_smaller_to_fit
 made_synchronous
 manifest
 mass
@@ -534,6 +541,7 @@ none
 normal_side
 normals_aligned
 not_checked
+not_found
 not_in_drawing
 not_made
 not_on_part
@@ -556,6 +564,7 @@ num_profiles
 num_segments
 num_trace_curves
 num_wires
+number
 object_index
 object_type
 occurrence1
@@ -565,6 +574,7 @@ occurrence2
 occurrence2_index
 occurrence2_name
 of
+off_level
 off_sheet
 offset_side
 old_file
@@ -703,6 +713,7 @@ round
 row_count
 rows
 rows_without_balloon
+rows_without_type
 running
 running_seconds
 same_holes
@@ -758,6 +769,7 @@ sketch_id
 sketch_lines
 sketch_x_axis
 sketch_y_axis
+smooth
 solid
 solid_warning
 solidworks

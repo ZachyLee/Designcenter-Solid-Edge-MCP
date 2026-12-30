@@ -4,7 +4,8 @@ Unit tests for FeatureManager backend methods.
 Uses unittest.mock to simulate COM objects so tests run without Solid Edge.
 """
 
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -57,6 +58,128 @@ def feature_mgr(managers):
 
     doc_mgr, sketch_mgr, *_ = managers
     return FeatureManager(doc_mgr, sketch_mgr)
+
+
+# ============================================================================
+# ROUNDS AND CHAMFERS ON EDGES NAMED BY THEIR NUMBER
+# ============================================================================
+
+
+class TestOnEdges:
+    """method="on_edges": one feature on the named edges, or an unchanged part."""
+
+    @pytest.fixture
+    def part(self, managers, feature_mgr, monkeypatch):
+        """A solid with edges 5, 6 and 7 (7 smooth). ``works``: does this list of edges build?"""
+        from solidedge_mcp.backends.features import _rounds_chamfers as module
+
+        doc, model = managers[2], managers[4]
+        state = SimpleNamespace(
+            model=model,
+            features=["Body"],
+            works=lambda ids: True,
+            raises=False,
+            sound=True,
+            takes=1e-7,
+        )
+        model.Body.Volume = 1e-3
+        monkeypatch.setattr(
+            module, "edge_by_id", lambda body, n: f"edge{n}" if n in (5, 6, 7) else None
+        )
+        monkeypatch.setattr(
+            module, "describe_edge", lambda edge, n: {"length": 0.1, "smooth": n == 7}
+        )
+        monkeypatch.setattr(
+            module.body_check,
+            "check",
+            lambda doc: {"sound": state.sound or len(state.features) == 1},
+        )
+
+        def add(count, edges, *_rest):
+            if not state.works([int(each[4:]) for each in edges]):
+                if state.raises:
+                    raise RuntimeError("E_FAIL")
+                state.features.append("Dead_1")
+                return
+            state.features.append(f"New_{len(state.features)}")
+            model.Body.Volume = 1e-3 - state.takes
+
+        def undo():
+            state.features[:] = ["Body"]
+            model.Body.Volume = 1e-3
+
+        model.Rounds.Add.side_effect = add
+        model.Chamfers.AddEqualSetback.side_effect = add
+        doc.Undo.side_effect = undo
+        monkeypatch.setattr(feature_mgr, "_feature_names", lambda: list(state.features))
+        monkeypatch.setattr(feature_mgr, "_delete_features_added_since", lambda names: [])
+        return state
+
+    def test_a_round_takes_a_radius_per_edge_in_one_feature(self, feature_mgr, part):
+        result = feature_mgr.create_round_on_edges(0.002, [5, 6, 5])
+        part.model.Rounds.Add.assert_called_once_with(2, ["edge5", "edge6"], [0.002, 0.002])
+        assert result["edges_changed"] == 2 and result["feature_name"] == "New_1"
+
+    def test_a_chamfer_takes_one_setback(self, feature_mgr, part):
+        result = feature_mgr.create_chamfer_on_edges(0.001, [6])
+        part.model.Chamfers.AddEqualSetback.assert_called_once_with(1, ["edge6"], 0.001)
+        assert result["status"] == "created" and result["distance"] == 0.001
+
+    @pytest.mark.parametrize(
+        ("ids", "words"), [([5, 99], "Edge 99"), ([7, 5], "Edge 7"), ([], "edge_ids")]
+    )
+    def test_wrong_edges_are_refused_before_any_change(self, feature_mgr, part, ids, words):
+        assert words in feature_mgr.create_round_on_edges(0.002, ids)["error"]
+        assert "radius" in feature_mgr.create_round_on_edges(0, [5])["error"]
+        part.model.Rounds.Add.assert_not_called()
+
+    @pytest.mark.parametrize("raises", [True, False])
+    def test_the_edge_that_fails_is_named_and_nothing_stays(self, feature_mgr, part, raises):
+        part.works, part.raises = lambda ids: 6 not in ids, raises
+        result = feature_mgr.create_round_on_edges(0.05, [5, 6])
+        assert result["edge_ids"] == [6] and "Edge 6 failed" in result["error"]
+        assert "unchanged" in result["error"] and part.features == ["Body"]
+
+    def test_an_undo_is_never_made_for_a_call_that_recorded_nothing(
+        self, managers, feature_mgr, part
+    ):
+        part.works, part.raises = lambda ids: False, True
+        feature_mgr.create_round_on_edges(0.05, [5])
+        managers[2].Undo.assert_not_called()  # it would take the user's own last edit back
+
+    def test_the_tools_pass_the_numbers(self):
+        from solidedge_mcp.tools.features import _rounds_chamfers as tools
+
+        with patch.object(tools, "feature_manager") as manager:
+            tools.create_round(method="on_edges", radius=0.002, edge_ids=[5])
+            tools.create_chamfer(method="on_edges", distance=0.001, edge_ids=[6])
+        manager.create_round_on_edges.assert_called_once_with(radius=0.002, edge_ids=[5])
+        manager.create_chamfer_on_edges.assert_called_once_with(distance=0.001, edge_ids=[6])
+
+    def test_edges_that_only_fail_together(self, feature_mgr, part):
+        part.works = lambda ids: len(ids) == 1
+        result = feature_mgr.create_round_on_edges(0.05, [5, 6])
+        assert "not together" in result["error"] and part.features == ["Body"]
+
+    def test_a_damaged_solid_is_taken_away(self, feature_mgr, part):
+        part.sound = False
+        assert "damaged" in feature_mgr.create_chamfer_on_edges(0.001, [5])["error"]
+        assert part.features == ["Body"]
+
+    def test_a_chamfer_that_cuts_far_too_much_is_taken_back(self, feature_mgr, part):
+        part.takes = 787e-9  # what Solid Edge did to a sheet metal edge at 0.2 mm
+        result = feature_mgr.create_chamfer_on_edges(0.0002, [5])
+        assert "far more" in result["error"] and part.features == ["Body"]
+
+    def test_sheet_metal_goes_to_ordered_and_back_when_refused(self, managers, feature_mgr, part):
+        doc = managers[2]
+        doc.Type, doc.ModelingMode = 4, 1
+        assert "error" not in feature_mgr.create_round_on_edges(0.002, [5])
+        assert doc.ModelingMode == 2
+        doc.Undo()
+        doc.ModelingMode, part.works = 1, lambda ids: False
+        assert "error" in feature_mgr.create_round_on_edges(0.002, [5])
+        assert doc.ModelingMode == 1
 
 
 # ============================================================================

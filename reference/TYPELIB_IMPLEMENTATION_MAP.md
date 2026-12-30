@@ -512,7 +512,7 @@ Key Properties NOT exposed:
 ### 3.2 DrawingView Interface (59 methods, 155 properties)
 
 Key methods:
-- [x] `CuttingPlanes.Add` + `CuttingPlane.CreateView` - via `add_section_view`, `get_section_cuts`
+- [x] `CuttingPlanes.Add` + `CuttingPlane.CreateView` - via `add_section_view`, `get_section_cuts`; stepped lines through holes, `CuttingPlane.SectionView`, `DVLine2d.ShowHideEdgeOverride`
 - [x] `BrokenOutSectionProfiles.Add` - via `add_broken_out_section`
 - [x] `BreakLinePairs.Add`, `SetBrokenState` - via `break_drawing_view`, `unbreak_drawing_view`
 - [x] `Update` - via `update_drawing_view`
@@ -560,7 +560,7 @@ Key properties:
 - [x] `add_weld_symbol` - Welding annotations
 - [x] `add_geometric_tolerance` - Geometric tolerance (FCF)
 - [x] **Parts list** - via `create_parts_list` (BOM table on drawing)
-- [x] **Hole table** - via `create_hole_table` (HoleTables2.Add by user selection, AddNewXYoriginEx, AddHole)
+- [x] **Hole table** - via `create_hole_table` (HoleTables2.Add by user selection, AddNewXYoriginEx, AddHole; Columns.Add and Cell.value for Type and Callout, GetHoles)
 - [x] **Bend table** - via `create_bend_table` (DraftBendTables.Add)
 
 ### 3.5 DraftPrintUtility (10 methods)

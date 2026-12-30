@@ -14,13 +14,26 @@ from ..logging import get_logger
 from ..validation import guard_overwrite
 from ..volume_report import active_body_box, assembly_box
 from ._drawing import out_of_date, working_sheets
-from ._sheet_layout import views_on
+from ._sheet_layout import sheet_size, views_on
 from ._stl_units import stl_to_millimetres
 
 _logger = get_logger(__name__)
 
 _ALL_SHEETS = 1  # of seApplicationGlobalDraftSaveAsPDFSheetOptions; 0 is the active sheet
 _NOT_IN_A_NAME = re.compile(r'[<>:"/\\|?*]')
+
+
+def _fill_picture(window: Any, sheet: tuple[float, float], shape: float) -> None:
+    """Zoom a fitted sheet so that it fills a picture of ``shape`` (its height for its width).
+
+    Solid Edge fits the sheet to its window, and lays the width of the window over the width of
+    the picture: in a wide low window the sheet came out 57% as wide as the picture.
+    """
+    wide, high = com_get(window, "UsableWidth"), com_get(window, "UsableHeight")
+    if not wide or not high:
+        return
+    fitted = min(wide / sheet[0], high / sheet[1])
+    window.Zoom = window.Zoom * min(wide / sheet[0], wide * shape / sheet[1]) / fitted
 
 
 class FileExportMixin:
@@ -430,7 +443,12 @@ class FileExportMixin:
             if err:
                 return err
 
+            draft = com_get(doc, "Type") == DocumentTypeConstants.igDraftDocument
+            if draft:
+                _fill_picture(view, sheet_size(doc.ActiveSheet), height / width)
             view.SaveAsImage(file_path, width, height)
+            if draft:
+                view.FitEx(SheetFitConstants.igFitAll)
 
             return {
                 "status": "captured",

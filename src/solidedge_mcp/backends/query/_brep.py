@@ -8,6 +8,7 @@ from solidedge_mcp.backends.errors import error_result
 
 from .. import body_check, sync_edits
 from ..comutil import OWNED_STYLE_PREFIX, com_get, face_style_named
+from ..edges import describe_edge, edge_by_id
 from ..logging import get_logger
 from ..turned import Turn
 from ._base import (
@@ -714,6 +715,27 @@ class BRepMixin:
                 "face_index": face_index,
                 "edge_index": edge_index,
             }
+        except Exception as e:
+            return error_result(e)
+
+    def get_edges_by_id(self, edge_ids: list[int] | None) -> dict[str, Any]:
+        """What the edges with these numbers are: kind, length, radius and box (metres)."""
+        try:
+            if not edge_ids:
+                return {"error": "Give edge_ids, the numbers of the edges."}
+            _, model = self._get_first_model()
+            body = body_of(model)
+            found = {each: edge_by_id(body, each) for each in dict.fromkeys(edge_ids)}
+            missing = [each for each, edge in found.items() if edge is None]
+            reply: dict[str, Any] = {
+                "status": "ok",
+                "edges": [
+                    describe_edge(edge, each) for each, edge in found.items() if edge is not None
+                ],
+            }
+            if missing:
+                reply["not_found"] = missing
+            return reply
         except Exception as e:
             return error_result(e)
 

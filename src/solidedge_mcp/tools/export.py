@@ -44,6 +44,7 @@ def export_file(
     height: int = 600,
     overwrite: bool = False,
     part_keys: list[str] | None = None,
+    edges_path: str = "",
 ) -> dict[str, Any]:
     """Export the active document to file_path.
 
@@ -61,10 +62,16 @@ def export_file(
     those parts' files again and return their matrices, after an edit or move.
     face_mesh (assembly): one placed part (part_keys: its key) as a mm STL in the
     part's own coordinates; the 2 attribute bytes of a triangle are the index of
-    its face in the reply's face_ids (for face_operation), 65535 for none.
+    its face in the reply's face_ids (for face_operation), 65535 for none. edges_path: also a
+    JSON file there with every edge of the part as points in mm, with its id for create_round
+    and create_chamfer (on_edges); edges_error in the reply when that could not be made.
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=False)
+        if err:
+            return err
+    if edges_path:
+        edges_path, err = validate_path(edges_path, must_exist=False)
         if err:
             return err
     match format:
@@ -98,7 +105,10 @@ def export_file(
             )
         case "face_mesh":
             return export_manager.export_face_mesh(
-                file_path=file_path, part_keys=part_keys, overwrite=overwrite
+                file_path=file_path,
+                part_keys=part_keys,
+                overwrite=overwrite,
+                edges_path=edges_path,
             )
         case "image":
             return export_manager.capture_screenshot(
@@ -146,6 +156,7 @@ def add_drawing_view(
     target_view_index: int | None = None,
     source_view_index: int = 0,
     section_type: int = 0,
+    holes: list[int] | None = None,
 ) -> dict[str, Any]:
     """Add a view to the active drawing. All positions are mm on the SHEET.
 
@@ -156,7 +167,10 @@ def add_drawing_view(
     configuration names one of its configurations.
     projected: folded from 0-based parent_view_index in fold_direction.
     section: cuts the parent right across, vertical or horizontal, through its
-    middle or through center_x (vertical) / center_y (horizontal).
+    middle or through center_x (vertical) / center_y (horizontal). holes: a
+    stepped cut through the middle of each of these holes instead, by number
+    from query_sheet(property='holes'); pick one hole of each kind. The section
+    stays in line with its parent: of a vertical cut only x counts.
     broken_out: opens a round hole in a view to show the inside: circle
     center_x/center_y/radius on the parent (default its middle), depth in mm of
     the model from the front (default half way), shown in target_view_index
@@ -195,6 +209,7 @@ def add_drawing_view(
                 y=y,
                 scale=scale,
                 section_type=section_type,
+                holes=holes,
             )
         case "broken_out":
             return export_manager.add_broken_out_section(
@@ -253,6 +268,7 @@ def manage_drawing_view(
         "update_all",
         "break",
         "unbreak",
+        "set_caption",
     ],
     view_index: int = 0,
     view_index2: int = 0,
@@ -267,12 +283,15 @@ def manage_drawing_view(
     direction: Literal["vertical", "horizontal"] | None = None,
     break_from: float | None = None,
     break_to: float | None = None,
+    caption: str = "",
 ) -> dict[str, Any]:
     """Manage an existing drawing view (0-based view_index). Lengths in mm.
 
     show_tangent_edges/show_hidden_edges: show. set_scale: scale.
     move: the middle of the view to x,y on the sheet; views in line follow.
     set_display_mode: mode. set_orientation: orientation.
+    set_caption: name the view on the sheet, such as FRONT; x,y the middle of the words
+    (default under the view and its sizes, so after them); an empty caption takes it away.
     align: second view via 0-based view_index2 + align flag.
     break: shorten a long view with two break lines, vertical ones (width) or
     horizontal ones (height), leaving out break_from to break_to on the sheet
@@ -323,6 +342,8 @@ def manage_drawing_view(
             )
         case "unbreak":
             return export_manager.unbreak_drawing_view(view_index=view_index)
+        case "set_caption":
+            return export_manager.set_view_caption(view_index=view_index, caption=caption, x=x, y=y)
         case _:
             return {"error": f"Unknown action: {action}"}
 
@@ -721,7 +742,7 @@ def display_control(
 
 
 def manage_sheet(
-    action: Literal["activate", "rename", "delete", "create_drawing", "add"],
+    action: Literal["activate", "rename", "delete", "create_drawing", "add", "fill_title_block"],
     sheet_index: int = 0,
     new_name: str = "",
     template: str | None = None,
@@ -735,6 +756,9 @@ def manage_sheet(
     line with the first, at the largest standard scale that fits the sheet;
     optional template path. Save it as .dft next, then add to it.
     add appends an empty sheet and ignores sheet_index.
+    fill_title_block: draws the first or third angle symbol, as the views really
+    stand, and writes their scale in the title block of the active sheet. Call it
+    when the views are final; again after a change replaces both.
     """
     match action:
         case "activate":
@@ -747,6 +771,8 @@ def manage_sheet(
             return export_manager.create_drawing(template=template, views=views)
         case "add":
             return export_manager.add_draft_sheet()
+        case "fill_title_block":
+            return export_manager.fill_title_block()
         case _:
             return {"error": f"Unknown action: {action}"}
 

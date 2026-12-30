@@ -23,6 +23,11 @@ class Items:
         return self.items[index - 1]
 
 
+class Straight:
+    def __init__(self, start, end):
+        self.GetStartPoint, self.GetEndPoint = lambda: start, lambda: end
+
+
 class Shown:
     """GetDisplayData: lines, and texts from their upper left corner."""
 
@@ -280,8 +285,8 @@ def test_a_size_on_the_arrow_of_a_section_is_named():
     class Cut:
         TextHeight = 0.007
 
-        def GetFoldLineWithViewDirection(self):
-            return 0.16, 0.09, 0.16, 0.17, -1.0, 0.0
+        class Profile:
+            Lines2d = Items(Straight((0.16, 0.09), (0.16, 0.17)))
 
         def GetCaptionPosition(self, at_start):
             return 0.146, 0.09 if at_start else 0.17
@@ -444,3 +449,33 @@ def test_query_sheet_says_where_every_size_stands(manager):
     size = Linear(0.1, 0.2, 0.1)
     listed = manager(Sheet(size)).get_sheet_dimensions()["dimensions"][0]
     assert listed["touches"] == ["size line on an edge of view 0"]
+
+
+class ZeroMark:
+    """Where X starts: its line runs up an edge of the view, with its name on it."""
+
+    DimensionType, Value = 8, 0.0
+
+    def __init__(self, along=(0.0, 1.0)):
+        self.along, self.offsets = along, None
+
+    def SetTextOffsets(self, up, aside):
+        self.offsets = (up, aside)
+
+    def GetDisplayData(self):
+        middle, along = (
+            ((0.1, 0.106), self.along) if not self.offsets else ((0.0956, 0.103), (1.0, 0.0))
+        )
+        return Shown([((0.1, 0.1), (0.1, 0.112))], "X1", middle, along)
+
+
+def test_the_zero_mark_stands_beside_its_edge_and_its_line_may_run_on_it():
+    mark = ZeroMark()
+    on = Sheet(mark)
+    assert "text on a line of view 0" in places.Sheet(on).about(0)["touches"]
+    places.clear_zero_mark(mark)
+    assert mark.offsets == (0.003, 0.0)
+    assert places.Sheet(on).about(0)["touches"] == []
+    level = ZeroMark((1.0, 0.0))
+    places.clear_zero_mark(level)
+    assert level.offsets is None

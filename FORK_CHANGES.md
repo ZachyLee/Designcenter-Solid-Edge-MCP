@@ -4,6 +4,62 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-30
+
+### Rounds and chamfers on picked edges
+
+For picking an edge in a 3D view. The tool count stays 122.
+
+- `export_file` `face_mesh` takes `edges_path`: a JSON file with every edge of the part as points in mm, its number, kind,
+  length, radius, and `smooth` when the faces beside it meet without a corner. 0.1 s for 27 edges, 0.9 s for 253, 1.3 s for 530. After 3 s
+  it stops: the faces still come, with `edges_error`. `smooth` is read from the triangles in one call, 0.03 s where asking
+  edge by edge took 4 s, with the same answer on 490 edges of five parts.
+- `create_round` and `create_chamfer` take method `on_edges` with `edge_ids`: all in one feature, on imported parts and parts
+  with history. A smooth edge is refused before any change, as Solid Edge answers it with a bare E_FAIL. The feature stays
+  only when the volume moved, by an amount that fits the size, and the solid is sound; else it is taken away and the reply
+  names the edge that fails. A 0.2 mm chamfer on a sheet metal edge once took 787 mm3 off and left a sound solid.
+- A sheet metal part refuses every edge in synchronous mode and takes them in ordered mode, so it is switched there first
+  (and back when nothing was made).
+- `query_edge` `by_id` gives kind, length, radius and box of the edges with those numbers.
+- An edge keeps its number over a save, a move of another face and an undo. After `manage_feature` `delete_last` in a part in
+  synchronous mode it comes back with another one, and the volume was 0.001 mm3 off on one part; an undo was exact. The reply
+  names the way back that fits. Read the edges again after each change.
+
+### Drawings: stepped sections, the type of each hole, the projection symbol
+
+Presales asked for these on the first drawing of a base plate. The tool count stays 122.
+
+- `add_drawing_view` `section` takes `holes`: the numbers of holes in the parent view (`query_sheet` holes now numbers
+  them). The line goes through the middle of each with square steps between them. A line that would cut another hole beside
+  its middle, or has no room for a step, is refused with the reason and nothing is drawn. The edges a step leaves in the
+  section are hidden, as a drawing does not show them. `query_sheet` section_cuts gives every corner of such a line.
+- A section stays level with its parent. The range of a view counts its caption in, so "put its middle at the same y" set a
+  section 9 mm too high, and a given y had already released it from its parent. A view is now placed and moved by its middle
+  without the caption, and a y that falls beside the parent leaves the section in line. The reply says `off_level` when a
+  section beside its parent does not line up, and `box_holds_caption` when the box of a view is larger than its lines.
+- `create_table` `hole_table` has the columns Type (THRU, BLIND, CSK, C-BORE, TAPPED) and Callout (diameter, depth,
+  countersink with angle, counterbore with depth, FAR SIDE for what is cut from the back). Both are read from the round faces
+  of the solid, so they work for an imported part, where Solid Edge's own codes give "Other" or nothing. `update_all` follows
+  the model; a cell that still holds what is true is left alone, so a line somebody added to it stays.
+- A thread is named only when a hole or thread feature of the part holds one (`HoleData.ThreadDescription`). An imported part
+  holds none, so its table never says M6.
+- `manage_sheet` `fill_title_block` draws the first or third angle symbol (ISO 5456-2) in a free place of the title block and
+  writes the scale in its SCALE cell. The angle comes from where the views stand. An enlarged detail does not
+  count for either. It is refused when they do not say, or when there is no free place. A second call replaces the marks.
+  A property text that runs out of its cell, such as the author, is made smaller on that drawing; the template file is not touched.
+- `manage_drawing_view` `set_caption` names a view on the sheet (FRONT, BACK), under the view and the sizes below it.
+  Solid Edge draws the name of a detail away from the point it is given, and answers with that point: corrected for.
+- The X zero mark of a hole table has its name beside the edge of the view, not on it.
+- `export_file` `image` of a drawing fills the picture with the sheet. The border depended on the shape of the window.
+
+Limits: the columns are for round holes seen from the front. A hole with a shoulder inside, or a cone alone, says
+"SEE SECTION". A cone less than 1.25 times as wide as its hole is called a chamfer. The title block is read from the straight
+lines and texts of the template's background; one that is a picture has no cells to find.
+
+Files: `backends/export/_section_path.py`, `_hole_types.py`, `_title_marks.py` (new), `_views.py`, `_tables.py`, `_drawing.py`,
+`_sheet_layout.py`, `_size_places.py`, `tools/export.py`, `tools/_units.py`. Tests: `test_section_path.py`,
+`test_hole_types.py`, `test_title_marks.py`, `test_drawing_layout.py`.
+
 ## 2026-12-29
 
 ### Sizes on a drawing: put them anywhere, move and delete them, and know what they cover
@@ -294,7 +350,8 @@ Wrong before, on Solid Edge 2026:
 - The sheet count and sheet index counted the background sheets.
 - A picture of a drawing was an error: the window of a drawing has no `View`.
 
-Limits: a hole table is made for a part, not for an assembly. A section is one straight line right across. The
+Limits: a hole table is made for a part, not for an assembly. A section was one straight line right across
+until 30 Dec 2026. The
 drawing has to be saved before a PDF, because the title block prints an error until then. Solid Edge can not
 open a SolidWorks drawing (.slddrw).
 

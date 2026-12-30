@@ -96,8 +96,10 @@ class TestExportFile:
         mock_export.export_face_mesh.return_value = {"status": "ok"}
         export_file(format="face_mesh", file_path="p.stl", part_keys=["1/0"])
         mock_export.export_face_mesh.assert_called_once_with(
-            file_path="p.stl", part_keys=["1/0"], overwrite=False
+            file_path="p.stl", part_keys=["1/0"], overwrite=False, edges_path=""
         )
+        export_file(format="face_mesh", file_path="p.stl", part_keys=["1/0"], edges_path="e.json")
+        assert mock_export.export_face_mesh.call_args.kwargs["edges_path"] == "e.json"
 
     def test_unknown(self, mock_export, mock_view):
         result = export_file(format="bogus")
@@ -133,6 +135,10 @@ class TestAddDrawingView:
         result = add_drawing_view(type="bogus")
         assert "error" in result
 
+    def test_the_holes_of_a_stepped_section_arrive(self, mock_export, mock_view):
+        add_drawing_view(type="section", holes=[4, 6])
+        assert mock_export.add_section_view.call_args.kwargs["holes"] == [4, 6]
+
 
 # === manage_drawing_view ===
 
@@ -154,6 +160,7 @@ class TestManageDrawingView:
             ("deactivate", "deactivate_drawing_view"),
             ("get_dimensions", "get_drawing_view_dimensions"),
             ("align", "align_drawing_views"),
+            ("set_caption", "set_view_caption"),
             ("update_all", "update_all_views"),
             ("break", "break_drawing_view"),
             ("unbreak", "unbreak_drawing_view"),
@@ -402,6 +409,7 @@ class TestManageSheet:
             ("delete", "delete_sheet"),
             ("create_drawing", "create_drawing"),
             ("add", "add_draft_sheet"),
+            ("fill_title_block", "fill_title_block"),
         ],
     )
     def test_dispatch(self, mock_export, mock_view, disc, method):

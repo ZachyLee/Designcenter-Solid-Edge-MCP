@@ -7,16 +7,21 @@ from solidedge_mcp.managers import feature_manager
 
 
 def create_round(
-    method: Literal["all_edges", "on_face", "variable", "blend", "surface_blend"] = "all_edges",
+    method: Literal[
+        "all_edges", "on_edges", "on_face", "variable", "blend", "surface_blend"
+    ] = "all_edges",
     radius: float = 0.0,
     face_index: int | None = None,
     radii: list[float] | None = None,
     face_index1: int = 0,
     face_index2: int = 0,
+    edge_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Round (fillet) edges of the active solid body.
 
     radius and radii in mm; all face indices are 0-based.
+    on_edges: radius on the edges with the numbers edge_ids, in one feature;
+    query_edge property by_id says first what they are.
     all_edges: radius on every edge. on_face: radius on the edges of
     face_index. blend / surface_blend: radius between face_index1 and
     face_index2. 'variable' (unsupported: Rounds.AddVariable needs a
@@ -29,6 +34,8 @@ def create_round(
     match method:
         case "all_edges":
             return feature_manager.create_round(radius=radius)
+        case "on_edges":
+            return feature_manager.create_round_on_edges(radius=radius, edge_ids=edge_ids)
         case "on_face":
             return feature_manager.create_round_on_face(radius=radius, face_index=face_index or 0)
         case "variable":
@@ -46,12 +53,15 @@ def create_round(
 
 
 def create_chamfer(
-    method: Literal["equal", "on_face", "unequal", "unequal_on_face", "angle"] = "equal",
+    method: Literal[
+        "equal", "on_edges", "on_face", "unequal", "unequal_on_face", "angle"
+    ] = "equal",
     distance: float = 0.0,
     face_index: int = 0,
     distance1: float = 0.0,
     distance2: float = 0.0,
     angle: float = 0.0,
+    edge_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Chamfer edges of the active solid body.
 
@@ -59,6 +69,7 @@ def create_chamfer(
     the face whose edges are chamfered (ignored by 'equal', which chamfers all
     edges). distance: equal / on_face / angle. distance1 and distance2:
     unequal / unequal_on_face. angle: 'angle' method only.
+    on_edges: distance on the edges with the numbers edge_ids, in one feature.
     """
     err = validate_numerics(
         distance=distance,
@@ -71,6 +82,8 @@ def create_chamfer(
     match method:
         case "equal":
             return feature_manager.create_chamfer(distance=distance)
+        case "on_edges":
+            return feature_manager.create_chamfer_on_edges(distance=distance, edge_ids=edge_ids)
         case "on_face":
             return feature_manager.create_chamfer_on_face(distance=distance, face_index=face_index)
         case "unequal":
