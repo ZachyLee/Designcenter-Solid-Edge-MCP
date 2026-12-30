@@ -209,6 +209,50 @@ def test_the_arrow_of_a_radius_stays_on_its_arc(sweep, way, out):
     assert stands(size) == pytest.approx(at, abs=0.002)
 
 
+class Diameter(Radius):
+    """The same with its line right across."""
+
+    DimensionType = 4
+
+    def GetDisplayData(self):
+        a, r, half = self.arrow(), self.long, 0.24 * HIGH * 4
+        out = r + self.BreakDistance + half
+        text = {1: out, 2: (2 * self.BreakDistance - 1) * r, 3: -out}[self.BreakPosition]
+        u, v = math.cos(a), math.sin(a)
+        line = tuple(
+            (0.2 + d * u, 0.2 + d * v) for d in (min(-r, text - half), max(r, text + half))
+        )
+        if u < 0:
+            u, v = -u, -v
+        x, y = 0.2 + text * math.cos(a), 0.2 + text * math.sin(a)
+        return Shown([line], "O 48", (x - 0.0026 * v, y + 0.0026 * u), (u, v))
+
+
+@pytest.mark.parametrize("way", [-25, 0, 20, 60, 160, 200, -100])
+@pytest.mark.parametrize("out", [0.03, 0.07])
+def test_the_line_of_a_diameter_goes_through_its_arc(way, out):
+    size = Diameter(0.048, 30.43, -60.86)
+    at = 0.2 + out * math.cos(math.radians(way)), 0.2 + out * math.sin(math.radians(way))
+    places.put(size, at)
+    assert abs(math.degrees(size.arrow())) <= 30.5
+    if way not in (60, -100):
+        assert stands(size) == pytest.approx(at, abs=0.002)
+
+
+def test_a_balloon_on_the_part_says_so(manager):
+    class Balloon(Linear):
+        VertexCount = 1
+
+        def SetVertex(self, _index, x, y, _z):
+            self.x1, self.x2, self.y = x - 0.01, x + 0.01, y
+
+    sheet = Sheet()
+    sheet.Balloons.items.append(Balloon(0.19, 0.21, 0.13, "SPOTFACE"))
+    em = manager(sheet)
+    assert places.report_balloon(sheet)["touches"] == ["text on a line of view 0"]
+    assert em.edit_annotation("move", "balloon", 0, 0.25, 0.13)["touches"] == []
+
+
 @pytest.mark.parametrize(("way", "end"), [(60, 1), (-60, -1), (-120, 1), (120, -1)])
 def test_a_radius_asked_beside_its_arc_goes_to_the_nearer_end(way, end):
     size = Radius(0.048, 30.43, -60.86)
@@ -248,6 +292,10 @@ def test_a_size_on_the_arrow_of_a_section_is_named():
     assert places.report(sheet)["touches"] == []
     sheet.DrawingViews.items[0].CuttingPlanes = Items(Cut())
     assert places.report(sheet)["touches"] == ["text on the section arrow of view 0"]
+    size.words, size.x2 = "7", 0.26  # its text is beside the arrow now, its line still runs through
+    assert places.report(sheet)["touches"] == ["size line through the section arrow of view 0"]
+    size.words, size.x2, size.TrackDistance = "117,48", 0.22, 0.03
+    assert places.report(sheet)["touches"] == ["text on the section line of view 0"]
 
 
 def test_an_angle_is_the_one_that_is_meant_and_the_nearer_of_the_two():
@@ -302,6 +350,23 @@ def test_sizes_beside_a_view_get_a_row_of_their_own():
     places.beside_the_view(second, sheet, 0, False, 0.06)
     lines = [0.1 + each.TrackDistance for each in (first, second)]
     assert lines == pytest.approx([0.0904, 0.0824], abs=0.0002)
+
+
+def test_two_size_lines_right_beside_each_other_are_named():
+    first, second = Linear(0.1, 0.2, 0.1, "5"), Linear(0.1, 0.16, 0.1, "7")
+    first.TrackDistance, second.TrackDistance = -0.02, -0.0207
+    assert places.report(Sheet(first, second))["touches"] == [
+        "size line on the line of dimension 0"
+    ]
+
+
+def test_when_one_side_is_full_a_size_goes_to_the_other():
+    full = [Linear(0.1, 0.2, 0.1) for _ in range(8)]
+    for row, each in enumerate(full):
+        each.TrackDistance = -0.0096 - 0.008 * row
+    size = Linear(0.12, 0.18, 0.1)
+    places.beside_the_view(size, Sheet(*full, size), 0, False, 0.06)
+    assert stands(size)[1] > 0.16
 
 
 def test_a_short_size_has_its_text_beside_its_arrows():

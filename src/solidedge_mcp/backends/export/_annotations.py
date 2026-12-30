@@ -368,6 +368,11 @@ class AnnotationsMixin:
                 result[key] = _dimension_value(dimension)
                 covered = places.report(sheet).get("touches")
                 if covered:
+                    upright = direction == "vertical"
+                    room = box[3] - box[1] if upright else box[2] - box[0]
+                    places.beside_the_view(dimension, sheet, view_index, upright, room)
+                    covered = places.report(sheet).get("touches")
+                if covered:
                     result.setdefault("touches", {})[key] = covered
             return result
         except Exception as e:
@@ -560,7 +565,13 @@ class AnnotationsMixin:
                     # the lines touch each other (seen on Solid Edge 2026).
                     balloon.BalloonText = "\r\r".join(text.splitlines())
 
-            return {"status": "added", "type": "balloon", "position": [x, y], "text": text}
+            return {
+                "status": "added",
+                "type": "balloon",
+                "position": [x, y],
+                "text": text,
+                **places.report_balloon(sheet),
+            }
         except Exception as e:
             return error_result(e)
 
@@ -670,7 +681,11 @@ class AnnotationsMixin:
                 now = one.GetFreeSpacePoint()
                 one.Move(float(now[0]), float(now[1]), *to)
             result = {"status": "moved", "item": item, "index": index, "position": list(to)}
-            return {**result, **(places.report(sheet, index) if item == "dimension" else {})}
+            if item == "dimension":
+                result.update(places.report(sheet, index))
+            elif item == "balloon":
+                result.update(places.report_balloon(sheet, index))
+            return result
         except Exception as e:
             return error_result(e)
 

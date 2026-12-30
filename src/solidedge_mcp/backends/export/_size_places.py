@@ -4,8 +4,8 @@ Solid Edge says nowhere what its placing properties mean. Measured on Solid Edge
 
 * ``TrackDistance`` of a linear size is how far its line stands from the measured points, and which
   way is plus differs from size to size. Of an angle it is the radius of the arc. Of the radius
-  of a circle, and of a diameter made with ``AddRadialDiameter``, it is the angle of the line in
-  radians. Of the radius of an arc it is how far along the arc the arrow stands, 0 at the one end
+  of a circle, and of its diameter made with ``AddRadialDiameter``, it is the angle of the line in
+  radians. On an arc it is, for both, how far along the arc the arrow stands, 0 at the one end
   and 1 at the other, and the sign does not count.
 * ``BreakPosition`` 2 puts the text between the arrows, ``BreakDistance`` being the share of the
   way; 1 and 3 put it past one end or the other, ``BreakDistance`` being how far.
@@ -39,6 +39,7 @@ _LETTER = 0.48
 _SYMBOL = 1.7  # the diameter sign, with the room after it
 _NEAR = 0.0005
 _ON_EDGE = 0.0002
+_TOO_CLOSE = 0.003  # two size lines side by side nearer than this read as one
 # From the drawn view to the middle of the first text beside it, so that the size line stands
 # 10 mm off: the text is below a line on the right or below a view, else on its far side.
 _CLEAR = (0.007, 0.0125)
@@ -122,19 +123,17 @@ def _at(size: Any) -> Text:
 
 def _along(size: Any, wanted: Callable[[Text], float], share: float | None, past: float) -> None:
     """Slide the text on its line. ``wanted`` gives how far it still has to go."""
-    if share is not None:
-        for each in (share, 1 - share):  # counted from the one end or from the other
-            size.BreakPosition, size.BreakDistance = _BETWEEN, each
-            if abs(wanted(_at(size))) < 0.001:
-                return
-        return
-    best = None
-    for end in _PAST_AN_END:
-        size.BreakPosition, size.BreakDistance = end, past
-        off = abs(wanted(_at(size)))
-        if best is None or off < best[0]:
-            best = (off, end)
-    size.BreakPosition = best[1] if best else _PAST_AN_END[0]
+    # Counted from the one end or from the other: Solid Edge does not say which, so try both.
+    if share is None:
+        places = [(end, past) for end in _PAST_AN_END]
+    else:
+        places = [(_BETWEEN, share), (_BETWEEN, 1 - share)]
+
+    def off(place: tuple[int, float]) -> float:
+        size.BreakPosition, size.BreakDistance = place
+        return abs(wanted(_at(size)))
+
+    size.BreakPosition, size.BreakDistance = min(places, key=off)
 
 
 def _put_linear(size: Any, at: Point) -> None:
@@ -182,11 +181,12 @@ def _put_round(size: Any, at: Point, kind: int) -> None:
     start, end = max(lines, key=lambda each: math.dist(*each))
     centre = start if kind == RADIAL else layout.middle((*start, *end))
     radius = math.dist(centre, end)
-    arc = _arc_of(size, centre) if kind == RADIAL else None
+    arc = _arc_of(size, centre)
     # The arrow of a radius has to stay on its arc: a text on the hollow side goes past the centre.
     turned = 0.0
     if arc:
         turned = min(0.0, math.pi, key=lambda more: _share(arc, _way(centre, at) + more)[1])
+    edge = 0.0 if turned and kind == RADIAL else radius  # a diameter goes on to the other side
     aim = at
     for _ in range(2):  # the text stands above its line, so the second time by what was missed
         way, off = _way(centre, aim) + turned, 0.0
@@ -206,7 +206,7 @@ def _put_round(size: Any, at: Point, kind: int) -> None:
         elif kind == RADIAL and far < radius and not turned:
             _along(size, still, far / radius, 0.0)
         else:
-            _along(size, still, None, max(far - (0.0 if turned else radius) - text.half[0], 0.001))
+            _along(size, still, None, max(far - edge - text.half[0], 0.001))
         got = _at(size).middle
         if off or math.dist(got, at) < _NEAR:
             return
@@ -218,7 +218,7 @@ def _way(centre: Point, p: Point) -> float:
 
 
 def _arc_of(size: Any, centre: Point) -> tuple[float, float] | None:
-    """Where the arc under a radius starts and how far it turns, None under a full circle."""
+    """Where the arc under a size starts and how far it turns, None under a full circle."""
 
     def arrow(track: float) -> float:
         size.TrackDistance = track
@@ -305,31 +305,34 @@ def _parallel(line: Line, along: Point) -> bool:
     return long > 1e-6 and abs((x2 - x1) * along[1] - (y2 - y1) * along[0]) < 0.01 * long
 
 
-def _on_one_line(a: Line, b: Line) -> float:
-    """How far two lines run on top of each other."""
+def _on_one_line(a: Line, b: Line, near: float = _ON_EDGE) -> float:
+    """How far two lines run on top of each other, or nearer to each other than ``near``."""
     (x, y), end = a
     long = math.dist(*a)
     if long < 1e-6:
         return 0.0
     u, v = (end[0] - x) / long, (end[1] - y) / long
-    if any(abs((q[1] - y) * u - (q[0] - x) * v) > _ON_EDGE for q in b):
+    if any(abs((q[1] - y) * u - (q[0] - x) * v) > near for q in b):
         return 0.0
     ends = sorted((q[0] - x) * u + (q[1] - y) * v for q in b)
     return min(long, ends[1]) - max(0.0, ends[0])
 
 
-def _section_arrows(view: Any) -> Iterator[Box]:
-    """Where the letters of a section line stand, each with its arrow to the line."""
+def _section_marks(view: Any) -> Iterator[tuple[str, Box]]:
+    """Where a section line runs, and its letters, each with its arrow to the line."""
     cuts = com_get(view, "CuttingPlanes")
     for i in range(1, int(com_get(cuts, "Count", 0) or 0) + 1):
         with contextlib.suppress(Exception):
             cut = cuts.Item(i)
             x1, y1, x2, y2 = cut.GetFoldLineWithViewDirection()[:4]
+            if min(abs(x2 - x1), abs(y2 - y1)) < 1e-6:  # the box of a slanting one is not the line
+                yield "line", (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
             half = float(cut.TextHeight) / 2
             for at_start in (True, False):
                 x, y = cut.GetCaptionPosition(at_start)
                 ex, ey = min(((x1, y1), (x2, y2)), key=lambda end: math.dist(end, (x, y)))
-                yield min(x, ex) - half, min(y, ey) - half, max(x, ex) + half, max(y, ey) + half
+                low, high = (min(x, ex) - half, min(y, ey) - half), (max(x, ex), max(y, ey))
+                yield "arrow", (*low, high[0] + half, high[1] + half)
 
 
 def _pieces(view: Any) -> list[Line]:
@@ -368,8 +371,8 @@ class Sheet:
         wide, high = layout._TITLE_BLOCK
         yield "the title block", (width - wide, 0.0, width, high)
         for index, _, view in self.views:
-            for arrow in _section_arrows(view):
-                yield f"the section arrow of view {index}", arrow
+            for name, there in _section_marks(view):
+                yield f"the section {name} of view {index}", there
         for label, name in (("text_box", "TextBoxes"), ("balloon", "Balloons")):
             items = com_get(self.sheet, name)
             for i in range(1, int(com_get(items, "Count", 0) or 0) + 1):
@@ -392,10 +395,25 @@ class Sheet:
         text, lines = self.sizes[index]
         if text is None:
             return {}
-        box = _box(text)
         own = [each for each in lines if _parallel(each, text.along)]
         # Of an ordinate or a leader every line is its own; of a linear size the longest is it.
         line = max(own, key=lambda each: math.dist(*each), default=None)
+        return self._stands(text, lines, line, index)
+
+    def about_balloon(self, index: int) -> dict[str, Any]:
+        """The same for the text of a balloon. Its leader is meant to run over the part."""
+        text, _ = read(com_get(self.sheet, "Balloons").Item(index + 1))
+        return self._stands(text, [], None, None, f"balloon {index}") if text else {}
+
+    def _stands(
+        self,
+        text: Text,
+        lines: list[Line],
+        line: Line | None,
+        index: int | None,
+        itself: str = "",
+    ) -> dict[str, Any]:
+        box = _box(text)
         touches: list[str] = []
         on_part = False
         for at, drawn, view in self.views:
@@ -416,9 +434,15 @@ class Sheet:
                 touches.append(f"text on a line of dimension {other}")
             elif any(words.crossed_by(each) for each in lines):
                 touches.append(f"line through the text of dimension {other}")
-            elif line and any(_on_one_line(line, each) > 0.001 for each in drawn_lines):
+            elif line and any(_on_one_line(line, each, _TOO_CLOSE) > 0.001 for each in drawn_lines):
                 touches.append(f"size line on the line of dimension {other}")
-        touches += [f"text on {name}" for name, there in self.others if layout.overlap(box, there)]
+        for name, there in self.others:
+            if name == itself:
+                continue
+            if layout.overlap(box, there):
+                touches.append(f"text on {name}")
+            elif line and _crosses(line, there):
+                touches.append(f"size line through {name}")
         if not layout.inside_frame(box, self.sheet):
             touches.append("text outside the frame of the sheet")
         return {"text_at": list(text.middle), "on_part": on_part, "touches": touches}
@@ -432,6 +456,11 @@ def _box_of(text: Text, line: Line | None) -> Box:
     points = [p for side in text.sides() for p in side] + list(line or ())
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def _crosses(line: Line, box: Box) -> bool:
+    half = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+    return Text(layout.middle(box), (1.0, 0.0), half).crossed_by(line)
 
 
 def _grown(box: Box) -> Box:
@@ -454,10 +483,19 @@ def report(sheet: Any, index: int | None = None) -> dict[str, Any]:
     return {}
 
 
-def beside_the_view(size: Any, sheet: Any, view_index: int, upright: bool, room: float) -> None:
-    """A size across or up a view goes outside it, on the nearer side, in the first free row.
+def report_balloon(sheet: Any, index: int | None = None) -> dict[str, Any]:
+    """``Sheet.about_balloon``, the last made by default. Never the reason a balloon fails."""
+    with contextlib.suppress(Exception):
+        count = int(com_get(com_get(sheet, "Balloons"), "Count", 0) or 0)
+        return Sheet(sheet).about_balloon(count - 1 if index is None else index)
+    return {}
 
-    ``room``: how far apart the measured points are on the sheet, in the direction of the size.
+
+def beside_the_view(size: Any, sheet: Any, view_index: int, upright: bool, room: float) -> None:
+    """A size across or up a view goes outside it, in the first free row, the nearer side first.
+
+    Without a free row it goes where it covers least. ``room``: how far apart the measured points
+    are on the sheet, in the direction of the size.
     """
     now = Sheet(sheet)
     drawn = next((box for index, box, _ in now.views if index == view_index), None)
@@ -466,24 +504,28 @@ def beside_the_view(size: Any, sheet: Any, view_index: int, upright: bool, room:
         return
     side = 0 if upright else 1
     low, high, here = drawn[side], drawn[side + 2], text.middle[side]
-    sign, edge = (-1, low) if here - low <= high - here else (1, high)
-    clear = _CLEAR[(sign < 0) == upright]
+    ways = [(-1, low), (1, high)]
+    if here - low > high - here:
+        ways.reverse()
     along = text.middle[1 - side]
     if room < 2 * text.half[0] + 0.001:
         along += room / 2 + text.half[0] + _ASIDE
-    for row in range(_ROWS):
-        out = edge + sign * (clear + row * _NEXT)
-        _put_linear(size, (out, along) if upright else (along, out))
-        now.sizes[-1] = read(size)
-        if not now.about(len(now.sizes) - 1).get("touches"):
-            return
+    spots = [
+        edge + sign * (_CLEAR[(sign < 0) == upright] + row * _NEXT)
+        for sign, edge in ways
+        for row in range(_ROWS)
+    ]
+    _first_clear(size, [(out, along) if upright else (along, out) for out in spots], now)
 
 
 def clear_of_all(size: Any, sheet: Any, spots: list[Point]) -> None:
     """The first of these places where a size covers nothing, else the one where it covers least."""
     now = Sheet(sheet)
-    if not now.sizes or now.sizes[-1][0] is None:
-        return
+    if now.sizes and now.sizes[-1][0] is not None:
+        _first_clear(size, spots, now)
+
+
+def _first_clear(size: Any, spots: list[Point], now: Sheet) -> None:
     best: tuple[int, Point] | None = None
     for spot in spots:
         put(size, spot)
