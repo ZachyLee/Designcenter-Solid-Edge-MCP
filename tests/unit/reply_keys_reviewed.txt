@@ -259,6 +259,7 @@ delay_compute
 delay_compute_error
 deleted
 density
+depth_per_diameter
 description
 destructiveHint
 dialog
@@ -392,6 +393,8 @@ formula
 found_on_part
 frame
 frames
+free_in_front_of_head
+free_past_last_part
 from
 from_plane_index
 front
@@ -406,6 +409,7 @@ geometry_type
 goes_with
 green
 groove
+groups
 has_active_command
 has_data
 has_model_link
@@ -418,6 +422,7 @@ hidden lines outside every view
 hidden_components
 hidden_edges_not_drawn
 hidden_lines
+hole
 hole_count
 hole_positions
 hole_type
@@ -463,6 +468,7 @@ jog_angle
 key
 keypoint_type
 kind
+last_part
 last_saved
 layers
 layout
@@ -520,7 +526,11 @@ models_before
 models_methods
 modified
 more
+more_groups
 moved
+moved_along
+moved_along_count
+moved_along_note
 moving_side
 multi_body_cut
 name
@@ -543,9 +553,11 @@ normals_aligned
 not_checked
 not_found
 not_in_drawing
+not_known
 not_made
 not_on_part
 not_part_of_the_part
+not_put_back
 not_rebuilt
 not_supported_by_this_view
 note
@@ -565,6 +577,7 @@ num_segments
 num_trace_curves
 num_wires
 number
+nut
 object_index
 object_type
 occurrence1
@@ -628,6 +641,7 @@ partial_failures
 parts
 parts_inside
 parts_placed
+passes_through
 path
 path_a
 path_b
@@ -730,6 +744,7 @@ screen_y
 screw
 screw_access
 screws_checked
+screws_measured
 seam
 searched
 seconds
@@ -831,6 +846,7 @@ through
 through_all
 timed_out
 tiny_faces
+tip
 title
 to
 to_face_offset_side
@@ -899,6 +915,8 @@ views_requested
 visible
 volume_warning
 walk_seconds
+wall_beside_head
+wall_beside_washer
 wall_face_id
 wall_type
 want_end_caps
@@ -915,6 +933,7 @@ watches_ended
 weld_symbols
 weld_type
 weldment
+went_along_not_checked
 what
 where
 which

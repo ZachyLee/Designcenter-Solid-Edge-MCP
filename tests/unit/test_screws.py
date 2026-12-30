@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from solidedge_mcp.backends import arrange, placement_undo, screws
+from solidedge_mcp.backends import placement_undo, screws
 from solidedge_mcp.backends.constants import FaceQueryConstants
 from solidedge_mcp.backends.invoke import FILLED, Member, Quick
 from solidedge_mcp.managers import assembly_manager
@@ -274,7 +274,7 @@ def test_a_failed_move_and_a_move_of_nothing_have_no_check(machine, monkeypatch)
 
 
 def test_a_turn_and_a_new_place_are_checked_like_a_move(machine, monkeypatch):
-    monkeypatch.setattr(arrange, "is_linked", lambda _: False)
+    monkeypatch.setattr(placement_undo, "is_linked", lambda _: False)
     block = machine.Occurrences[2]
     block.Rotate = lambda *_: block.PutMatrix(
         [-1.0, 0, 0, 0, 0, -1.0, *SAME[6:12], 0, 0, 0.03, 1], 1

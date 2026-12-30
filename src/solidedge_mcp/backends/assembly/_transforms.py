@@ -11,6 +11,17 @@ from ..logging import get_logger
 
 _logger = get_logger(__name__)
 
+_NAMED = 20
+_HELD = (
+    "The part did not move: it is there already, or its relations (mates) to other parts hold "
+    "it. manage_relation 'list' shows them."
+)
+_ALONG = (
+    "These parts are linked to it by relations (mates), so Solid Edge moved them too. Tell the "
+    "user. One undo puts them all back. Not checked: whether they now run into others "
+    "(query_component, property interference, with no component_index)."
+)
+
 
 class TransformsMixin:
     """Mixin providing component transform/move/rotate methods."""
@@ -18,6 +29,31 @@ class TransformsMixin:
     def screw_access(self, places: Any, moved: dict[str, Any]) -> dict[str, Any]:
         """For the reply of a move: the screws it blocked. ``places``: its undo record."""
         return screws.after_move(self.doc_manager.get_active_document(), places, moved)
+
+    def moved_along(self, moved: dict[str, Any]) -> dict[str, Any]:
+        """For the reply of a move: the other parts that Solid Edge moved with this one."""
+        path = moved.get("path") or [moved.get("component_index", moved.get("component"))]
+        others = _placement_undo.went_along(path[-1])
+        if others is None:
+            return {"error": _HELD}
+        if not others:
+            return {}
+        reply: dict[str, Any] = {}
+        if above := path[:-1]:  # there a part has another number than in its own file
+            seen = gaps._chain(self.doc_manager.get_active_document(), above)[-1].SubOccurrences
+            numbers = {str(seen.Item(at + 1).Name): at for at in range(seen.Count)}
+            others = [(numbers[name], name, way) for _, name, way in others]
+        else:
+            reply["changed_components"] = [path[0], *(at for at, _, _ in others)]
+        return {
+            **reply,
+            "moved_along": [
+                {"name": name, "path": [*above, at], "distance": way}
+                for at, name, way in others[:_NAMED]
+            ],
+            "moved_along_count": len(others),
+            "moved_along_note": _ALONG,
+        }
 
     def update_component_position(
         self, component_index: int, x: float, y: float, z: float
@@ -188,7 +224,7 @@ class TransformsMixin:
                 return gaps.turn_until_hit(
                     doc, component_index, start, axis, math.radians(angle), ignore
                 )
-            if arrange.is_linked(occurrence):
+            if _placement_undo.is_linked(occurrence):
                 return arrange.turn_linked(doc, component_index, start, axis, math.radians(angle))
             _placement_undo.remember(doc, occurrence)
             occurrence.Rotate(*start, *end, math.radians(angle))
