@@ -24,7 +24,7 @@ AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotoco
 - **Documents**: create, open, save, close parts, sheet metal, assemblies, drafts
 - **Sketch** 2D profiles: lines, circles, arcs, rectangles, polygons, splines, constraints
 - **Features**: extrude, revolve, sweep, loft, helix, cutouts, holes, rounds, chamfers, patterns, mirrors, ref planes, surfaces, sheet metal
-- **Assemblies**: place, move, swap, mirror and repeat components, relations, BOM, interference
+- **Assemblies**: place, move, swap, mirror and repeat components, relations, BOM, interference, bolted joints
 - **Drafts**: drawing views, sections, annotations, dimensions, parts lists, hole tables
 - **Query**: geometry, mass properties, feature tree, variables, materials
 - **Import**: STEP, IGES, Parasolid, JT, ACIS, STL, DXF, DWG, SolidWorks parts and assemblies

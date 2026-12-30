@@ -9,7 +9,7 @@ import tempfile
 import time
 from typing import Any
 
-from solidedge_mcp.backends import arrange, find_parts
+from solidedge_mcp.backends import arrange, find_parts, joints
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import body_size, describe_document_type, document_name
@@ -979,6 +979,14 @@ class QueryMixin:
                 pass
 
             return info
+        except Exception as e:
+            return error_result(e)
+
+    def bolted_joints(self, path: list[int] | None = None) -> dict[str, Any]:
+        """How the screws sit in their holes: all of them, or those at or under ``path``."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return self._require_assembly(doc) or joints.bolted_joints(doc, path)
         except Exception as e:
             return error_result(e)
 

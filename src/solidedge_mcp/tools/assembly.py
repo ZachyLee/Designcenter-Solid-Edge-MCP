@@ -259,6 +259,7 @@ def query_component(
         "face_style",
         "occurrence",
         "interference",
+        "bolted_joints",
         "tube",
         "face",
         "missing_files",
@@ -296,6 +297,10 @@ def query_component(
     path_a/path_b: where each sits, also inside a subassembly (null when
     unclear). Give such a path to select_set (add, object_type 'occurrence')
     to highlight that part.
+    'bolted_joints' measures how screws sit: size, the parts each goes through in order, the
+    hole in the last part and the depth in it, the tip (short of or PAST the hole bottom, or
+    past the nut), and the wall beside the head. All screws, or those of a component_index or
+    path; equal ones in one group. Numbers only: it does not judge strength.
     """
     idx = component_index if component_index is not None else 0
     match property:
@@ -344,6 +349,10 @@ def query_component(
             return assembly_manager.check_interference(
                 component_index=component_index if component_index is not None else None
             )
+        case "bolted_joints":
+            if path is None and component_index is not None:
+                path = [component_index]
+            return assembly_manager.bolted_joints(path=path)
         case "tube":
             return assembly_manager.get_tube(component_index=idx)
         case "missing_files":

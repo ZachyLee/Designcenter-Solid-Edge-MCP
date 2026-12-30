@@ -192,6 +192,16 @@ class TestQueryComponent:
         query_component(property="interference", component_index=5)
         mock_mgr.check_interference.assert_called_once_with(component_index=5)
 
+    def test_bolted_joints_take_all_screws_one_component_or_a_path(self, mock_mgr):
+        mock_mgr.bolted_joints.return_value = {"screws_measured": 1}
+        for given, path in (
+            ({}, None),
+            ({"component_index": 0}, [0]),
+            ({"path": [2, 1]}, [2, 1]),
+        ):
+            query_component(property="bolted_joints", **given)
+            mock_mgr.bolted_joints.assert_called_with(path=path)
+
     def test_unknown(self, mock_mgr):
         result = query_component(property="bogus")
         assert "error" in result

@@ -39,11 +39,18 @@ _MOST_NAMED = 20
 
 
 class Head(NamedTuple):
-    """The middle of the top of a screw head, the way out of the hole, and half its width."""
+    """The middle of the top of a screw head, the way out of the hole, and half its width.
+
+    Of a whole screw also: how far under the top the shank begins, half the width of the shank,
+    its length, and whether the head is countersunk."""
 
     top: Vector
     out: Vector
     radius: float
+    under: float = 0.0
+    shank: float = 0.0
+    length: float = 0.0
+    sunk: bool = False
 
 
 class Move(NamedTuple):
@@ -57,6 +64,22 @@ class Move(NamedTuple):
 # ---------------------------------------------------------------------------
 # Is it a screw?
 # ---------------------------------------------------------------------------
+
+
+def _normal(a: Any, b: Any, c: Any) -> Vector:
+    """Square to a triangle, out of its solid, as long as twice the triangle is large."""
+    e, f = ([q[k] - a[k] for k in range(3)] for q in (b, c))
+    return e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]
+
+
+def _turns(a: Any, b: Any, c: Any) -> bool:
+    """Whether a key can turn the part by this triangle. The third axis is that of the part: on
+    a face that is round about it no normal points past it."""
+    n = _normal(a, b, c)
+    size = math.hypot(*n)
+    return size > 0 and any(
+        abs(p[0] * n[1] - p[1] * n[0]) > 0.4 * size * math.hypot(p[0], p[1]) for p in (a, b, c)
+    )
 
 
 def head_of(points: list[float], faces: list[int], base: Any, axis: Any) -> Head | None:
@@ -113,6 +136,17 @@ def head_of(points: list[float], faces: list[int], base: Any, axis: Any) -> Head
         default=edge,
     )
 
+    # The flat under the head is not always at its rim: a hexagon has a washer face. Closer to
+    # the shank there is only a rounding.
+    seat = max(d for r, d in zip(widths, depths, strict=True) if r > 1.24 * shank)
+    start = min(
+        d
+        for r, d in zip(widths, depths, strict=True)
+        if d > seat - _GRAZE and 0.95 * shank < r < 1.1 * shank
+    )
+    sunk = start - edge > (radius - shank) / 3
+    under = start if sunk else seat
+
     turned_by: set[int] = set()
     bored = True
     # Next to the axis: a ray on it would run along the edges of triangles that meet there.
@@ -129,13 +163,7 @@ def head_of(points: list[float], faces: list[int], base: Any, axis: Any) -> Head
         # From the upper half of the head on: the square neck of a carriage bolt turns nothing.
         if face in turned_by or min(deep) > edge / 2 + _GRAZE or max(deep) > head + shank / 2:
             continue
-        e, f = ([q[k] - a[k] for k in range(3)] for q in (b, c))
-        n = (e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0])
-        size = math.hypot(*n)
-        # On a face that is round about the axis no normal points past the axis.
-        if size and any(
-            abs(p[0] * n[1] - p[1] * n[0]) > 0.4 * size * math.hypot(p[0], p[1]) for p in (a, b, c)
-        ):
+        if _turns(a, b, c):
             turned_by.add(face)
     if bored or len(turned_by) < 2:
         return None
@@ -143,6 +171,10 @@ def head_of(points: list[float], faces: list[int], base: Any, axis: Any) -> Head
         tuple(base[k] + top * axis[k] for k in range(3)),
         tuple(up * axis[k] for k in range(3)),
         radius,
+        under,
+        shank,
+        length - under,
+        sunk,
     )
 
 
@@ -164,17 +196,16 @@ def _cut(shape: list[Vector], height: float, keep: float) -> list[Vector]:
     return kept
 
 
-def _reaches(shape: list[Vector], radius: float) -> bool:
-    """Whether a flat shape, seen from above, comes closer to the axis than ``radius``."""
-    sides = set()
+def _nearest(shape: list[Vector]) -> float:
+    """How close a flat shape, seen from above, comes to the axis."""
+    sides, best = set(), math.inf
     for p, q in zip(shape, shape[1:] + shape[:1], strict=True):
         dx, dy = q[0] - p[0], q[1] - p[1]
         size = dx * dx + dy * dy
         t = min(1.0, max(0.0, -(p[0] * dx + p[1] * dy) / size)) if size else 0.0
-        if math.hypot(p[0] + t * dx, p[1] + t * dy) < radius:
-            return True
+        best = min(best, math.hypot(p[0] + t * dx, p[1] + t * dy))
         sides.add(p[0] * q[1] - p[1] * q[0] > 0)
-    return len(sides) == 1
+    return 0.0 if len(sides) == 1 else best
 
 
 def _way(head: Head) -> tuple[Vector, Vector]:
@@ -186,12 +217,8 @@ def _way(head: Head) -> tuple[Vector, Vector]:
     return (a, b, c), (d, e, f)
 
 
-def room_to(head: Head, points: list[float]) -> float | None:
-    """How far a key as wide as the head can go out before it meets this solid; None: all free."""
-    u, v = _across(head.out)
-    radius = head.radius - _GRAZE
-    low, high = _way(head)
-    best: float | None = None
+def _in_box(points: list[float], low: Vector, high: Vector) -> Iterable[int]:
+    """Where the triangles start that may lie in a box."""
     near: Iterable[int] = range(0, len(points), 9)
     for k in range(3):  # a big part has 10,000 triangles, and one or two are in the way
         least, most = low[k], high[k]
@@ -201,20 +228,29 @@ def room_to(head: Head, points: list[float]) -> float | None:
             if (points[at + k] > least or points[at + k + 3] > least or points[at + k + 6] > least)
             and (points[at + k] < most or points[at + k + 3] < most or points[at + k + 6] < most)
         ]
-    for at in near:
+    return near
+
+
+def room_to(head: Head, points: list[float]) -> float | None:
+    """How far a key as wide as the head can go out before it meets this solid; None: all free."""
+    u, v = _across(head.out)
+    radius = head.radius - _GRAZE
+    low, high = _way(head)
+    best: float | None = None
+    for at in _in_box(points, low, high):
         nine = points[at : at + 9]
         seen = [[nine[n + k] - head.top[k] for k in range(3)] for n in (0, 3, 6)]
         shape = [(_dot(p, u), _dot(p, v), _dot(p, head.out)) for p in seen]
         shape = _cut(shape, _GRAZE, 1.0)
         shape = shape and _cut(shape, KEY if best is None else best, -1.0)
-        if not shape or not _reaches(shape, radius):
+        if not shape or _nearest(shape) >= radius:
             continue
         # The lowest point of the shape inside the key: halve the height it is cut at.
         free, met = min(p[2] for p in shape), max(p[2] for p in shape)
         while met - free > _GRAZE:
             middle = (free + met) / 2
             lower = _cut(shape, middle, -1.0)
-            if lower and _reaches(lower, radius):
+            if lower and _nearest(lower) < radius:
                 met = middle
             else:
                 free = middle
@@ -294,7 +330,7 @@ class _Assembly:
     def __init__(self, doc: Any, moves: list[Move]) -> None:
         self.doc, self.moves = doc, moves
         self.ends_at = time.monotonic() + MAX_SECONDS
-        self.solids: dict[str, tuple[list[float], Head | None]] = {}
+        self.solids: dict[str, tuple[list[float], Head | None, list[int]]] = {}
         self.places: dict[tuple[int, ...], list[float]] = {}
         self.unread: dict[str, None] = {}
 
@@ -313,17 +349,20 @@ class _Assembly:
             return now
         return _times(_within(now, self.moves[group].now), self.moves[group].was)
 
-    def solid(self, part: Part) -> tuple[list[float], Head | None]:
-        """The triangles of a part in its own axes, and its head when it is a screw."""
+    def solid(self, part: Part) -> tuple[list[float], Head | None, list[int]]:
+        """The triangles of a part in its own axes, its head when it is a screw, and the face
+        of each triangle."""
         file = _file(part.shape, len(part.path))
         if file not in self.solids:
             points: list[float] = []
+            ids: list[int] = []
             head = None
             try:
                 bodies = [m.Body for _, m in solid_models(_document(part.shape, part.path))]
                 for body in bodies:
                     corners, faces = body_facets(body, _TOLERANCE)
                     points += corners
+                    ids += faces
                 if not points:
                     raise ValueError("no solid in it")
                 if len(bodies) == 1:
@@ -331,7 +370,7 @@ class _Assembly:
             except Exception as e:
                 _logger.warning(f"Screw check: {file} could not be read: {e}")
                 self.unread[part.name] = None
-            self.solids[file] = points, head
+            self.solids[file] = points, head, ids
         return self.solids[file]
 
     def key(self, screw: Part, before: bool) -> Head:
