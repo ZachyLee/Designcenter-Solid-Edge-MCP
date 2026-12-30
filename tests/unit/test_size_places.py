@@ -292,6 +292,10 @@ def test_a_size_on_the_arrow_of_a_section_is_named():
     assert places.report(sheet)["touches"] == []
     sheet.DrawingViews.items[0].CuttingPlanes = Items(Cut())
     assert places.report(sheet)["touches"] == ["text on the section arrow of view 0"]
+    size.words, size.x2 = "7", 0.26  # its text is beside the arrow now, its line still runs through
+    assert places.report(sheet)["touches"] == ["size line through the section arrow of view 0"]
+    size.words, size.x2, size.TrackDistance = "117,48", 0.22, 0.03
+    assert places.report(sheet)["touches"] == ["text on the section line of view 0"]
 
 
 def test_an_angle_is_the_one_that_is_meant_and_the_nearer_of_the_two():
@@ -346,6 +350,23 @@ def test_sizes_beside_a_view_get_a_row_of_their_own():
     places.beside_the_view(second, sheet, 0, False, 0.06)
     lines = [0.1 + each.TrackDistance for each in (first, second)]
     assert lines == pytest.approx([0.0904, 0.0824], abs=0.0002)
+
+
+def test_two_size_lines_right_beside_each_other_are_named():
+    first, second = Linear(0.1, 0.2, 0.1, "5"), Linear(0.1, 0.16, 0.1, "7")
+    first.TrackDistance, second.TrackDistance = -0.02, -0.0207
+    assert places.report(Sheet(first, second))["touches"] == [
+        "size line on the line of dimension 0"
+    ]
+
+
+def test_when_one_side_is_full_a_size_goes_to_the_other():
+    full = [Linear(0.1, 0.2, 0.1) for _ in range(8)]
+    for row, each in enumerate(full):
+        each.TrackDistance = -0.0096 - 0.008 * row
+    size = Linear(0.12, 0.18, 0.1)
+    places.beside_the_view(size, Sheet(*full, size), 0, False, 0.06)
+    assert stands(size)[1] > 0.16
 
 
 def test_a_short_size_has_its_text_beside_its_arrows():

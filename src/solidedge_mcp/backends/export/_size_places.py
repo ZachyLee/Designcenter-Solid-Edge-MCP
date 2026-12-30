@@ -39,6 +39,7 @@ _LETTER = 0.48
 _SYMBOL = 1.7  # the diameter sign, with the room after it
 _NEAR = 0.0005
 _ON_EDGE = 0.0002
+_TOO_CLOSE = 0.003  # two size lines side by side nearer than this read as one
 # From the drawn view to the middle of the first text beside it, so that the size line stands
 # 10 mm off: the text is below a line on the right or below a view, else on its far side.
 _CLEAR = (0.007, 0.0125)
@@ -304,31 +305,34 @@ def _parallel(line: Line, along: Point) -> bool:
     return long > 1e-6 and abs((x2 - x1) * along[1] - (y2 - y1) * along[0]) < 0.01 * long
 
 
-def _on_one_line(a: Line, b: Line) -> float:
-    """How far two lines run on top of each other."""
+def _on_one_line(a: Line, b: Line, near: float = _ON_EDGE) -> float:
+    """How far two lines run on top of each other, or nearer to each other than ``near``."""
     (x, y), end = a
     long = math.dist(*a)
     if long < 1e-6:
         return 0.0
     u, v = (end[0] - x) / long, (end[1] - y) / long
-    if any(abs((q[1] - y) * u - (q[0] - x) * v) > _ON_EDGE for q in b):
+    if any(abs((q[1] - y) * u - (q[0] - x) * v) > near for q in b):
         return 0.0
     ends = sorted((q[0] - x) * u + (q[1] - y) * v for q in b)
     return min(long, ends[1]) - max(0.0, ends[0])
 
 
-def _section_arrows(view: Any) -> Iterator[Box]:
-    """Where the letters of a section line stand, each with its arrow to the line."""
+def _section_marks(view: Any) -> Iterator[tuple[str, Box]]:
+    """Where a section line runs, and its letters, each with its arrow to the line."""
     cuts = com_get(view, "CuttingPlanes")
     for i in range(1, int(com_get(cuts, "Count", 0) or 0) + 1):
         with contextlib.suppress(Exception):
             cut = cuts.Item(i)
             x1, y1, x2, y2 = cut.GetFoldLineWithViewDirection()[:4]
+            if min(abs(x2 - x1), abs(y2 - y1)) < 1e-6:  # the box of a slanting one is not the line
+                yield "line", (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
             half = float(cut.TextHeight) / 2
             for at_start in (True, False):
                 x, y = cut.GetCaptionPosition(at_start)
                 ex, ey = min(((x1, y1), (x2, y2)), key=lambda end: math.dist(end, (x, y)))
-                yield min(x, ex) - half, min(y, ey) - half, max(x, ex) + half, max(y, ey) + half
+                low, high = (min(x, ex) - half, min(y, ey) - half), (max(x, ex), max(y, ey))
+                yield "arrow", (*low, high[0] + half, high[1] + half)
 
 
 def _pieces(view: Any) -> list[Line]:
@@ -367,8 +371,8 @@ class Sheet:
         wide, high = layout._TITLE_BLOCK
         yield "the title block", (width - wide, 0.0, width, high)
         for index, _, view in self.views:
-            for arrow in _section_arrows(view):
-                yield f"the section arrow of view {index}", arrow
+            for name, there in _section_marks(view):
+                yield f"the section {name} of view {index}", there
         for label, name in (("text_box", "TextBoxes"), ("balloon", "Balloons")):
             items = com_get(self.sheet, name)
             for i in range(1, int(com_get(items, "Count", 0) or 0) + 1):
@@ -430,13 +434,15 @@ class Sheet:
                 touches.append(f"text on a line of dimension {other}")
             elif any(words.crossed_by(each) for each in lines):
                 touches.append(f"line through the text of dimension {other}")
-            elif line and any(_on_one_line(line, each) > 0.001 for each in drawn_lines):
+            elif line and any(_on_one_line(line, each, _TOO_CLOSE) > 0.001 for each in drawn_lines):
                 touches.append(f"size line on the line of dimension {other}")
-        touches += [
-            f"text on {name}"
-            for name, there in self.others
-            if name != itself and layout.overlap(box, there)
-        ]
+        for name, there in self.others:
+            if name == itself:
+                continue
+            if layout.overlap(box, there):
+                touches.append(f"text on {name}")
+            elif line and _crosses(line, there):
+                touches.append(f"size line through {name}")
         if not layout.inside_frame(box, self.sheet):
             touches.append("text outside the frame of the sheet")
         return {"text_at": list(text.middle), "on_part": on_part, "touches": touches}
@@ -450,6 +456,11 @@ def _box_of(text: Text, line: Line | None) -> Box:
     points = [p for side in text.sides() for p in side] + list(line or ())
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def _crosses(line: Line, box: Box) -> bool:
+    half = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+    return Text(layout.middle(box), (1.0, 0.0), half).crossed_by(line)
 
 
 def _grown(box: Box) -> Box:
@@ -481,9 +492,10 @@ def report_balloon(sheet: Any, index: int | None = None) -> dict[str, Any]:
 
 
 def beside_the_view(size: Any, sheet: Any, view_index: int, upright: bool, room: float) -> None:
-    """A size across or up a view goes outside it, on the nearer side, in the first free row.
+    """A size across or up a view goes outside it, in the first free row, the nearer side first.
 
-    ``room``: how far apart the measured points are on the sheet, in the direction of the size.
+    Without a free row it goes where it covers least. ``room``: how far apart the measured points
+    are on the sheet, in the direction of the size.
     """
     now = Sheet(sheet)
     drawn = next((box for index, box, _ in now.views if index == view_index), None)
@@ -492,24 +504,28 @@ def beside_the_view(size: Any, sheet: Any, view_index: int, upright: bool, room:
         return
     side = 0 if upright else 1
     low, high, here = drawn[side], drawn[side + 2], text.middle[side]
-    sign, edge = (-1, low) if here - low <= high - here else (1, high)
-    clear = _CLEAR[(sign < 0) == upright]
+    ways = [(-1, low), (1, high)]
+    if here - low > high - here:
+        ways.reverse()
     along = text.middle[1 - side]
     if room < 2 * text.half[0] + 0.001:
         along += room / 2 + text.half[0] + _ASIDE
-    for row in range(_ROWS):
-        out = edge + sign * (clear + row * _NEXT)
-        _put_linear(size, (out, along) if upright else (along, out))
-        now.sizes[-1] = read(size)
-        if not now.about(len(now.sizes) - 1).get("touches"):
-            return
+    spots = [
+        edge + sign * (_CLEAR[(sign < 0) == upright] + row * _NEXT)
+        for sign, edge in ways
+        for row in range(_ROWS)
+    ]
+    _first_clear(size, [(out, along) if upright else (along, out) for out in spots], now)
 
 
 def clear_of_all(size: Any, sheet: Any, spots: list[Point]) -> None:
     """The first of these places where a size covers nothing, else the one where it covers least."""
     now = Sheet(sheet)
-    if not now.sizes or now.sizes[-1][0] is None:
-        return
+    if now.sizes and now.sizes[-1][0] is not None:
+        _first_clear(size, spots, now)
+
+
+def _first_clear(size: Any, spots: list[Point], now: Sheet) -> None:
     best: tuple[int, Point] | None = None
     for spot in spots:
         put(size, spot)

@@ -368,6 +368,11 @@ class AnnotationsMixin:
                 result[key] = _dimension_value(dimension)
                 covered = places.report(sheet).get("touches")
                 if covered:
+                    upright = direction == "vertical"
+                    room = box[3] - box[1] if upright else box[2] - box[0]
+                    places.beside_the_view(dimension, sheet, view_index, upright, room)
+                    covered = places.report(sheet).get("touches")
+                if covered:
                     result.setdefault("touches", {})[key] = covered
             return result
         except Exception as e:
