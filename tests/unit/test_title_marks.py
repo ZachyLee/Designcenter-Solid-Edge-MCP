@@ -185,3 +185,21 @@ def test_nothing_to_go_by_is_an_error():
     on = sheet([FRONT])
     on.Background = SimpleNamespace()
     assert "No projection symbol" in fill(on)["error"]
+
+
+def test_a_name_too_long_for_its_cell_is_made_smaller_once():
+    on = sheet()
+    name = SimpleNamespace(
+        TextScale=1.0,
+        BalloonDisplayedText="Agent Switch",
+        Range=lambda: (0.505, 0.02, 0.5884, 0.024),
+    )
+    short = SimpleNamespace(
+        TextScale=1.0, BalloonDisplayedText="12/30/26", Range=lambda: (0.505, 0.02, 0.55, 0.024)
+    )
+    on.Background.Balloons = Items([name, short])
+    assert fill(on)["made_smaller_to_fit"] == ["Agent Switch"]
+    assert 0.505 + 0.0834 * name.TextScale < 0.584 and name.TextScale > 0.9
+    kept = name.TextScale
+    assert "made_smaller_to_fit" not in fill(on), "Solid Edge still tells the old box"
+    assert (name.TextScale, short.TextScale) == (kept, 1.0)

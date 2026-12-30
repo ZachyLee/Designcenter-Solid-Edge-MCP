@@ -17,6 +17,7 @@ from ..logging import get_logger
 from . import _sheet_layout as layout
 from ._drawing import orientation_name
 from ._hole_types import Reader
+from ._size_places import clear_zero_mark
 
 _logger = get_logger(__name__)
 
@@ -329,7 +330,11 @@ class TablesMixin:
                 table = doc.HoleTables2.Add("", HoleTableType.igByUserSelection)
                 try:
                     home.Activate()  # the origin mark lands on the active sheet
+                    marks_before = int(com_get(com_get(home, "Dimensions"), "Count", 0) or 0)
                     table.AddNewXYoriginEx(start.Reference, key)
+                    if corner:
+                        for mark in _items(com_get(home, "Dimensions"))[marks_before:]:
+                            clear_zero_mark(mark)
                     for hole in holes:
                         table.AddHole(hole["circle"].Reference, 1)
                     table.Update()

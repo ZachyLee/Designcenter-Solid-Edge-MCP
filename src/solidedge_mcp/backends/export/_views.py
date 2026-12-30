@@ -21,6 +21,8 @@ from ._drawing import (
     unalign,
 )
 from ._section_path import Ring, show_no_steps, stepped
+from ._sheet_layout import Box
+from ._size_places import section_marks
 from ._tables import _CALLOUT, _items, _table_rows, fill_hole_types
 
 _logger = get_logger(__name__)
@@ -132,6 +134,20 @@ def _cuts_of(section: Any, views: Any) -> list[Any]:
         for i in range(1, int(com_get(each, "Count", 0) or 0) + 1)
         if name and com_get(com_get(each.Item(i), "SectionView"), "Name") == name
     ]
+
+
+_CAPTION_BELOW = 0.007  # to the middle of letters 7 mm high
+
+
+def _under(box: Box, view: Any, sheet: Any) -> float:
+    """The lowest point of a view, its section marks and the sizes that hang below it."""
+    low = box[1]
+    sizes = com_get(sheet, "Dimensions")
+    below = [layout.range_of(sizes.Item(i + 1)) for i in range(com_get(sizes, "Count", 0) or 0)]
+    for size in [*below, *(there for _, there in section_marks(view))]:
+        if size and size[0] < box[2] and size[2] > box[0] and size[1] < box[1] <= size[3] + 0.02:
+            low = min(low, size[1])
+    return low
 
 
 class ViewsMixin:
@@ -328,6 +344,47 @@ class ViewsMixin:
                 "status": "moved",
                 "view_index": view_index,
                 **describe_sheet(doc, doc.ActiveSheet),
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def set_view_caption(
+        self, view_index: int, caption: str, x: float = 0.0, y: float = 0.0
+    ) -> dict[str, Any]:
+        """Write a name, such as FRONT, under a drawing view, in the lettering of a section's.
+
+        Args:
+            view_index: 0-based index of the view
+            caption: The words. Empty takes the caption away.
+            x: Middle of the words on the sheet (meters). x and y both 0: under the view
+                and the sizes that stand below it.
+            y: Middle of the words on the sheet (meters)
+
+        Returns:
+            Dict with status and where the caption stands
+        """
+        try:
+            doc, _, view, err = self._view_at(view_index)
+            if err:
+                return err
+            if not caption:
+                view.DisplayCaption = False
+                return {"status": "caption_removed", "view_index": view_index}
+            box = layout.bare_range(view)
+            if box is None:
+                return {"error": "The view has no lines yet.", "view_index": view_index}
+            if not x and not y:
+                x, y = (box[0] + box[2]) / 2, _under(box, view, doc.ActiveSheet) - _CAPTION_BELOW
+            view.CaptionDefinitionTextPrimary = caption
+            view.DisplayCaptionPrimary = True
+            view.DisplayCaption = True
+            view.SetCaptionPosition(x, y)
+            at = view.GetCaptionPosition()
+            return {
+                "status": "caption_set",
+                "view_index": view_index,
+                "caption": view.CaptionDisplayedTextPrimary,
+                "text_at": [float(at[0]), float(at[1])],
             }
         except Exception as e:
             return error_result(e)

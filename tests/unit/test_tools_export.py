@@ -158,6 +158,7 @@ class TestManageDrawingView:
             ("deactivate", "deactivate_drawing_view"),
             ("get_dimensions", "get_drawing_view_dimensions"),
             ("align", "align_drawing_views"),
+            ("set_caption", "set_view_caption"),
             ("update_all", "update_all_views"),
             ("break", "break_drawing_view"),
             ("unbreak", "unbreak_drawing_view"),

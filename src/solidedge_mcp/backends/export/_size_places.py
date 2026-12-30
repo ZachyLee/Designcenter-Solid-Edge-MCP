@@ -30,6 +30,8 @@ from ._sheet_layout import Box, Point
 Line = tuple[Point, Point]
 
 LINEAR, RADIAL, ANGULAR, DIAMETER = 1, 2, 3, 4  # DimTypeConstants
+_ORDINATE = 8
+_MARK_UP = 0.003
 _BETWEEN = 2
 _PAST_AN_END = (1, 3)
 _TEXT_HEIGHT = 0.0035
@@ -112,6 +114,22 @@ def read(size: Any) -> tuple[Text | None, list[Line]]:
         return None, []
     middle = (x + u * wide / 2 + v * high / 2, y + v * wide / 2 - u * high / 2)
     return Text(middle, (u, v), (wide / 2, high / 2)), lines
+
+
+def is_zero_mark(size: Any) -> bool:
+    """Whether this is the mark of where X or Y starts: an ordinate size of nothing."""
+    return com_get(size, "DimensionType") == _ORDINATE and com_get(size, "Value") == 0
+
+
+def clear_zero_mark(size: Any) -> None:
+    """Take the name of an upright zero mark off its line, which is an edge of the view.
+
+    Any text offset puts it beside the line, to the left; the first number is then how far it
+    stands along the line. The level mark has its name beside the line on its own.
+    """
+    text, _ = read(size)
+    if text is not None and abs(text.along[1]) > 0.5:
+        size.SetTextOffsets(_MARK_UP, 0.0)
 
 
 def _at(size: Any) -> Text:
@@ -318,7 +336,7 @@ def _on_one_line(a: Line, b: Line, near: float = _ON_EDGE) -> float:
     return min(long, ends[1]) - max(0.0, ends[0])
 
 
-def _section_marks(view: Any) -> Iterator[tuple[str, Box]]:
+def section_marks(view: Any) -> Iterator[tuple[str, Box]]:
     """Where a section line runs, and its letters, each with its arrow to the line."""
     cuts = com_get(view, "CuttingPlanes")
     for i in range(1, int(com_get(cuts, "Count", 0) or 0) + 1):
@@ -372,7 +390,7 @@ class Sheet:
         wide, high = layout._TITLE_BLOCK
         yield "the title block", (width - wide, 0.0, width, high)
         for index, _, view in self.views:
-            for name, there in _section_marks(view):
+            for name, there in section_marks(view):
                 yield f"the section {name} of view {index}", there
         for label, name in (("text_box", "TextBoxes"), ("balloon", "Balloons")):
             items = com_get(self.sheet, name)
@@ -399,7 +417,11 @@ class Sheet:
         own = [each for each in lines if _parallel(each, text.along)]
         # Of an ordinate or a leader every line is its own; of a linear size the longest is it.
         line = max(own, key=lambda each: math.dist(*each), default=None)
-        return self._stands(text, lines, line, index)
+        stands = self._stands(text, lines, line, index)
+        if is_zero_mark(com_get(self.sheet, "Dimensions").Item(index + 1)):
+            # It marks the edge it is measured from, so its line runs along that edge.
+            stands["touches"] = [t for t in stands["touches"] if "on an edge of view" not in t]
+        return stands
 
     def about_balloon(self, index: int) -> dict[str, Any]:
         """The same for the text of a balloon. Its leader is meant to run over the part."""

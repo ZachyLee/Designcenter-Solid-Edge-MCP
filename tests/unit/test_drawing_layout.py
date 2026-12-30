@@ -647,6 +647,23 @@ class TestSectionView:
         views[1].origin[1] = 0.1  # far off: somebody put it there
         assert "off_level" not in em.move_drawing_view(0, 0.15, 0.3)["views"][1]
 
+    def test_a_view_gets_its_name_under_its_sizes(self):
+        em, doc, views = drawing(None, "Front")
+        view = views[0]
+        x1, y1, x2, y2 = view.Range()
+        size = SimpleNamespace(Range=lambda: (x1, y1 - 0.02, x2, y1))
+        far = SimpleNamespace(Range=lambda: (x2 + 0.01, y1 - 0.09, x2 + 0.02, y1))
+        doc.ActiveSheet.Dimensions = Items([size, far])
+        view.SetCaptionPosition = lambda x, y: setattr(view, "caption_at", (x, y))
+        view.GetCaptionPosition = lambda: view.caption_at
+        view.CaptionDisplayedTextPrimary = "FRONT"
+        reply = em.set_view_caption(0, "FRONT")
+        assert reply["text_at"] == pytest.approx([(x1 + x2) / 2, y1 - 0.027]), reply
+        assert (view.CaptionDefinitionTextPrimary, view.DisplayCaption) == ("FRONT", True)
+        assert em.set_view_caption(0, "FRONT", 0.1, 0.2)["text_at"] == [0.1, 0.2]
+        assert em.set_view_caption(0, "")["status"] == "caption_removed"
+        assert view.DisplayCaption is False
+
     def test_a_view_moves_by_its_middle_without_the_caption(self):
         em, _, views = drawing(None, "Top")
         bare = type(views[0]).Range
@@ -1143,9 +1160,20 @@ class TestExportADrawing:
     def test_the_picture_of_a_drawing_shows_the_whole_sheet(self, tmp_path):
         """The window has no View, and plain Fit leaves the edges of the sheet out."""
         _, doc, _ = drawing()
-        window = MagicMock(spec=["Fit", "FitEx", "SaveAsImage"])
+        window = MagicMock(
+            spec=["Fit", "FitEx", "SaveAsImage", "Zoom", "UsableWidth", "UsableHeight"]
+        )
+        window.Zoom, window.UsableWidth, window.UsableHeight = 40.0, 1131, 492
+        window.SaveAsImage.side_effect = lambda *_: zooms.append(window.Zoom)
+        zooms: list[float] = []
         doc.Windows = Items([window])
         path = str(tmp_path / "a.png")
         assert manager(doc).capture_screenshot(path, 1200, 720)["dimensions"] == [1200, 720]
-        window.FitEx.assert_called_once_with(1)
+        window.FitEx.assert_called_with(1)
         window.SaveAsImage.assert_called_once_with(path, 1200, 720)
+        # A wide low window: the sheet was fitted to its height, the picture has room for more.
+        width, height = layout.sheet_size(doc.ActiveSheet)
+        assert zooms == [
+            pytest.approx(40 * min(1131 / width, 1131 * 0.6 / height) / (492 / height))
+        ]
+        assert window.FitEx.call_count == 2, "the window shows the whole sheet again"

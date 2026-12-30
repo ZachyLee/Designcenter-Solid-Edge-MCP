@@ -30,6 +30,8 @@ _SIZE = 4 * _R + _GAP + 2 * _PAST, 2 * _R + 2 * _PAST
 _THICK, _THIN = 0.0005, 0.00025  # ISO 128 line group 0.5
 _ROOM = 0.0008  # least distance to a line or a text
 _STEP = 0.0005
+_TO_LINE = 0.0008  # from the end of a text made smaller to the line of its cell
+_SMALLEST = 0.6  # of its own size: smaller than that nobody reads it
 #: Width of a letter for its height, with some room: 0.48 measured in the standard template.
 _LETTER = 0.55
 
@@ -162,6 +164,29 @@ def _marks(sheet: Any) -> Iterator[Any]:
                 yield item
 
 
+def _shrink_to_cell(sheet: Any, lines: list[Box]) -> list[str]:
+    """Make a property text, such as the author, smaller when it runs out of its cell.
+
+    Only on this drawing: the template file is not touched.
+    """
+    smaller = []
+    for item in _items(com_get(sheet.Background, "Balloons")):
+        words = str(com_get(item, "BalloonDisplayedText", "") or "")
+        box = layout.range_of(item) if words else None
+        # shortcut: a text made smaller once stays as it is, because Solid Edge keeps telling the
+        # old box until the file is opened again; measure anew when names change in one session.
+        if box is None or com_get(item, "TextScale") != 1.0:
+            continue
+        cell = cell_at((box[0] + 0.001, (box[1] + box[3]) / 2), lines)
+        if cell is None or box[2] <= cell[2]:
+            continue
+        scale = (cell[2] - _TO_LINE - box[0]) / (box[2] - box[0])
+        if scale >= _SMALLEST:
+            item.TextScale = round(scale, 3)
+            smaller.append(words)
+    return smaller
+
+
 class TitleMarksMixin:
     """Mixin that fills in what the title block of the template leaves empty."""
 
@@ -189,6 +214,8 @@ class TitleMarksMixin:
             lines, texts = _read_background(sheet)
             views = layout.views_on(sheet)
             result: dict[str, Any] = {"status": "filled"}
+            if smaller := _shrink_to_cell(sheet, lines):
+                result["made_smaller_to_fit"] = smaller
             notes = []
             for reason in (
                 self._draw_symbol(doc, sheet, views, lines, texts, result),

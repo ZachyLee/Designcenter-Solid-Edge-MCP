@@ -258,6 +258,7 @@ def manage_drawing_view(
         "update_all",
         "break",
         "unbreak",
+        "set_caption",
     ],
     view_index: int = 0,
     view_index2: int = 0,
@@ -272,12 +273,15 @@ def manage_drawing_view(
     direction: Literal["vertical", "horizontal"] | None = None,
     break_from: float | None = None,
     break_to: float | None = None,
+    caption: str = "",
 ) -> dict[str, Any]:
     """Manage an existing drawing view (0-based view_index). Lengths in mm.
 
     show_tangent_edges/show_hidden_edges: show. set_scale: scale.
     move: the middle of the view to x,y on the sheet; views in line follow.
     set_display_mode: mode. set_orientation: orientation.
+    set_caption: name the view on the sheet, such as FRONT; x,y the middle of the words
+    (default under the view and its sizes, so after them); an empty caption takes it away.
     align: second view via 0-based view_index2 + align flag.
     break: shorten a long view with two break lines, vertical ones (width) or
     horizontal ones (height), leaving out break_from to break_to on the sheet
@@ -328,6 +332,8 @@ def manage_drawing_view(
             )
         case "unbreak":
             return export_manager.unbreak_drawing_view(view_index=view_index)
+        case "set_caption":
+            return export_manager.set_view_caption(view_index=view_index, caption=caption, x=x, y=y)
         case _:
             return {"error": f"Unknown action: {action}"}
 
