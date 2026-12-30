@@ -6,7 +6,11 @@ from typing import Any
 import pytest
 
 from solidedge_mcp.backends import drawing_lines as dl
-from solidedge_mcp.backends.constants import DocumentTypeConstants, ViewOrientationConstants
+from solidedge_mcp.backends.constants import (
+    DocumentTypeConstants,
+    DrawingViewTypeConstants,
+    ViewOrientationConstants,
+)
 from solidedge_mcp.backends.export import ExportManager
 from solidedge_mcp.backends.export import _title_marks as marks
 
@@ -179,6 +183,14 @@ def test_a_full_title_block_and_mixed_scales_say_so():
     assert "no free place" in reply["note"] and "projection" not in reply
     views = FRONT, View(V.igRightView, 0.1, 0.3, 0.2)
     assert "do not share" in fill(sheet(views))["note"]
+
+
+def test_an_enlarged_detail_does_not_count():
+    detail = View(V.igRightView, 0.3, 0.3, 2.0)
+    assert "do not share" in fill(sheet((FRONT, RIGHT, detail)))["error"]
+    detail.DrawingViewType = DrawingViewTypeConstants.igDetailView
+    after = fill(sheet((FRONT, RIGHT, detail)))
+    assert after["projection"] == "first" and "note" not in after
 
 
 def test_nothing_to_go_by_is_an_error():

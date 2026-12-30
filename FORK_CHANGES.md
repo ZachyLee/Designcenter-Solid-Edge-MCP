@@ -44,9 +44,9 @@ Presales asked for these on the first drawing of a base plate. The tool count st
 - A thread is named only when a hole or thread feature of the part holds one (`HoleData.ThreadDescription`). An imported part
   holds none, so its table never says M6.
 - `manage_sheet` `fill_title_block` draws the first or third angle symbol (ISO 5456-2) in a free place of the title block and
-  writes the scale in its SCALE cell. The angle comes from where the views stand. It is refused when they do not say, or when
-  there is no free place. A second call replaces the marks. A property text that runs out of its cell, such as the author, is
-  made smaller on that drawing; the template file is not touched.
+  writes the scale in its SCALE cell. The angle comes from where the views stand. An enlarged detail does not
+  count for either. It is refused when they do not say, or when there is no free place. A second call replaces the marks.
+  A property text that runs out of its cell, such as the author, is made smaller on that drawing; the template file is not touched.
 - `manage_drawing_view` `set_caption` names a view on the sheet (FRONT, BACK), under the view and the sizes below it.
 - The X zero mark of a hole table has its name beside the edge of the view, not on it.
 - `export_file` `image` of a drawing fills the picture with the sheet. The border depended on the shape of the window.

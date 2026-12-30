@@ -14,7 +14,7 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import com_get
-from ..constants import TextHorizontalAlignmentConstants
+from ..constants import DrawingViewTypeConstants, TextHorizontalAlignmentConstants
 from . import _sheet_layout as layout
 from ._drawing import orientation_name
 from ._sheet_layout import Box, Point
@@ -212,7 +212,12 @@ class TitleMarksMixin:
             if LAYER not in [str(layer.Name) for layer in _items(sheet.Layers)]:
                 sheet.Layers.Add(LAYER)
             lines, texts = _read_background(sheet)
-            views = layout.views_on(sheet)
+            # A detail stands anywhere, and its own scale is in its caption.
+            views = [
+                view
+                for view in layout.views_on(sheet)
+                if com_get(view, "DrawingViewType") != DrawingViewTypeConstants.igDetailView
+            ]
             result: dict[str, Any] = {"status": "filled"}
             if smaller := _shrink_to_cell(sheet, lines):
                 result["made_smaller_to_fit"] = smaller
