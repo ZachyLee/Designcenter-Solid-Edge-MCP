@@ -12,7 +12,7 @@ from solidedge_mcp.managers import assembly_manager
 from solidedge_mcp.tools import assembly
 
 from .test_room import _List
-from .test_screws import _BOLT, _SHANK, _UP, _Placed, _prism, _solid
+from .test_screws import _BOLT, _HEX, _SHANK, _UP, _Placed, _prism, _solid
 
 
 def _outward(solid):
@@ -158,6 +158,67 @@ def test_a_through_bolt_with_its_nut_and_the_room_behind(measure):
     assert _one(measure(*parts, ("ring.par:1", ring)))["nut"] == "none found"
 
 
+def test_the_way_out_in_front_of_the_head(measure):
+    """The head of this bolt is 6 mm high, its shank 40 mm long."""
+    base = _ring(0.05, -0.05, -0.01, (0.005, -0.045))
+    parts = ("top.par:1", _TOP), ("base.par:1", base)
+    found = _one(measure(*parts))
+    assert found["free_in_front_of_head"] == "nothing within 75 mm"
+    assert found["screw_needs_to_come_out_mm"] == 40
+    assert "nut_needs_to_come_off_mm" not in found
+
+    wall = _ring(0.05, 0.031, 0.04)
+    assert _one(measure(*parts, ("wall.par:1", wall)))["free_in_front_of_head"] == (
+        "25 mm to wall.par:1"
+    )
+    # A hole in that wall that the head goes through, and one that it does not.
+    for wide, said in ((0.012, "nothing within 75 mm"), (0.008, "25 mm to wall.par:1")):
+        wall = _ring(0.05, 0.031, 0.04, (wide, 0.031))
+        found = _one(measure(*parts, ("wall.par:1", wall)))
+        assert found["free_in_front_of_head"] == said
+
+
+def test_a_head_in_a_recess_has_to_come_out_of_that_too(measure):
+    recess = _ring(0.05, 0.0, 0.01, (0.012, 0.0))
+    top = _solid(_TOP, (recess[0], [face + 200 for face in recess[1]]))
+    base = _ring(0.05, -0.05, -0.01, (0.005, -0.045))
+    found = _one(measure(("top.par:1", top), ("base.par:1", base)))
+    assert found["screw_needs_to_come_out_mm"] == 50
+
+
+def test_a_screw_longer_than_a_key_is_followed_all_the_way_out(measure):
+    bolt = _solid(_HEX, _prism(24, 0.005, -0.2, 0.0, 20, one_face=True))
+    assert _one(measure(("top.par:1", _TOP), bolt=bolt))["free_in_front_of_head"] == (
+        "nothing within 200 mm"
+    )
+    wall = ("wall.par:1", _ring(0.05, 0.196, 0.2))
+    for which in ({}, {"component_index": 0}):
+        found = _one(measure(("top.par:1", _TOP), wall, bolt=bolt, **which))
+        assert found["free_in_front_of_head"] == "190 mm to wall.par:1"
+        assert found["screw_needs_to_come_out_mm"] == 200
+
+
+def test_the_way_of_a_nut_is_as_wide_as_the_nut(measure):
+    plate = _ring(0.05, -0.022, -0.01, (0.0055, -0.022))
+    nut = _ring(0.013, -0.03, -0.022, (0.005, -0.03), sides=6)
+    # Its corner is 10.5 mm from the axis: beside the head, and in the way of this nut.
+    post = _ring(0.01, -0.06, -0.04, at=0.0205)
+    parts = ("top.par:1", _TOP), ("plate.par:1", plate), ("post.par:1", post)
+    found = _one(measure(*parts, ("nut.par:1", nut)))
+    assert found["free_past_last_part"] == "10 mm to post.par:1"
+    # From where it sits to past the tip: 8 mm of its own height and 10 mm of thread.
+    assert found["nut_needs_to_come_off_mm"] == 18
+
+
+def test_the_least_room_of_a_group_is_told_and_where(measure):
+    places = [(0.2 * n, 0.0, 0.0) for n in range(3)]
+    parts = [(f"top.par:{n + 1}", _TOP, at) for n, at in enumerate(places)]
+    wall = _ring(0.05, 0.031, 0.04)
+    found = measure(*parts, ("wall.par:1", wall, places[1]), bolts=places)["groups"]
+    assert [each["count"] for each in found] == [3]
+    assert found[0]["free_in_front_of_head"] == "25 mm to wall.par:1 (the least, at [1])"
+
+
 def test_the_wall_beside_the_head_is_never_the_surface_under_it(measure):
     base = _ring(0.05, -0.05, -0.01, (0.005, -0.045))
     parts = ("top.par:1", _TOP), ("base.par:1", base)
@@ -196,6 +257,7 @@ def test_a_countersunk_screw_says_what_is_not_known(measure):
     assert "40 mm long" in found["not_known"][0]
     assert "length_under_head_mm" not in found and "wall_beside_head" not in found
     assert found["tip"] == "5 mm short of the hole bottom"
+    assert found["screw_needs_to_come_out_mm"] == 45
 
 
 def test_a_slot_is_not_measured_as_a_round_hole(measure):

@@ -208,9 +208,9 @@ def _nearest(shape: list[Vector]) -> float:
     return 0.0 if len(sides) == 1 else best
 
 
-def _way(head: Head) -> tuple[Vector, Vector]:
+def _way(head: Head, far: float = KEY) -> tuple[Vector, Vector]:
     """The box around the way of the key."""
-    x, y, z = (t + KEY * o for t, o in zip(head.top, head.out, strict=True))
+    x, y, z = (t + far * o for t, o in zip(head.top, head.out, strict=True))
     low, high = _box([head.top, (x, y, z)])
     a, b, c = (value - head.radius for value in low)
     d, e, f = (value + head.radius for value in high)
@@ -231,18 +231,19 @@ def _in_box(points: list[float], low: Vector, high: Vector) -> Iterable[int]:
     return near
 
 
-def room_to(head: Head, points: list[float]) -> float | None:
-    """How far a key as wide as the head can go out before it meets this solid; None: all free."""
+def room_to(head: Head, points: list[float], far: float = KEY) -> float | None:
+    """How far a key as wide as the head can go out before it meets this solid; None: free as
+    ``far`` as was looked."""
     u, v = _across(head.out)
     radius = head.radius - _GRAZE
-    low, high = _way(head)
+    low, high = _way(head, far)
     best: float | None = None
     for at in _in_box(points, low, high):
         nine = points[at : at + 9]
         seen = [[nine[n + k] - head.top[k] for k in range(3)] for n in (0, 3, 6)]
         shape = [(_dot(p, u), _dot(p, v), _dot(p, head.out)) for p in seen]
         shape = _cut(shape, _GRAZE, 1.0)
-        shape = shape and _cut(shape, KEY if best is None else best, -1.0)
+        shape = shape and _cut(shape, far if best is None else best, -1.0)
         if not shape or _nearest(shape) >= radius:
             continue
         # The lowest point of the shape inside the key: halve the height it is cut at.
@@ -256,12 +257,12 @@ def room_to(head: Head, points: list[float]) -> float | None:
                 free = middle
         best = free
     # A solid that holds the whole key has no surface in it: then a line out of it ends inside.
-    return 0.0 if best is None and _inside(head, points) else best
+    return 0.0 if best is None and _inside(head, points, far) else best
 
 
-def _inside(head: Head, points: list[float]) -> bool:
+def _inside(head: Head, points: list[float], far: float) -> bool:
     """Whether the middle of the key lies in the solid: a line from there meets it unevenly."""
-    start = [head.top[k] + KEY / 2 * head.out[k] for k in range(3)]
+    start = [head.top[k] + far / 2 * head.out[k] for k in range(3)]
     met = False
     for at in range(0, len(points), 9):
         # Along the third axis, a hair beside round numbers so that no edge is hit.
@@ -380,17 +381,19 @@ class _Assembly:
         frame = [*head.out, *(0.0,) * 9, *head.top, 1.0]
         return _framed(_times(frame, self.place(screw, before)), head.radius)
 
-    def first(self, key: Head, others: Iterable[Part], before: bool) -> tuple[float, Part] | None:
+    def first(
+        self, key: Head, others: Iterable[Part], before: bool, far: float = KEY
+    ) -> tuple[float, Part] | None:
         """The first of ``others`` that a key meets on its way out of this head."""
         frame = [*key.out, *(0.0,) * 9, *key.top, 1.0]
-        way = Part((), "", None, *_way(key))
+        way = Part((), "", None, *_way(key, far))
         best: tuple[float, Part] | None = None
         for part in others:
             # The box is that of now: it says nothing of where a moved part was.
             if (not before or self.group(part) is None) and _box_gap(way, part) > 0:
                 continue
             seen = _framed(_within(frame, self.place(part, before)), key.radius)
-            room = room_to(seen, self.solid(part)[0])
+            room = room_to(seen, self.solid(part)[0], far)
             if room is not None and (best is None or room < best[0]):
                 best = room, part
         return best

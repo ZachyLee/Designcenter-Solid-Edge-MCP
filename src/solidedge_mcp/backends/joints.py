@@ -51,8 +51,10 @@ _MEASURED_WITH = (
     "Measured on the shapes in the part files. Threads are not in the model, so the whole shank "
     "counts, also where the real screw has no thread. A screw is known by its shape. The bottom "
     "of a hole is where its round wall ends, without the cone of the drill. Holes cut in the "
-    "assembly itself are not seen. free_past_last_part is for something as wide as the head. Not "
-    "judged: strength, torque or whether a joint is good."
+    "assembly itself are not seen. free_in_front_of_head and free_past_last_part are straight "
+    "along the screw, for something as wide as the head or the nut. Compare them with the mm the "
+    "screw needs to come out and the nut to come off (or go on) while the other stays in place. "
+    "Not checked: room to swing a key. Not judged: strength, torque or whether a joint is good."
 )
 
 
@@ -336,8 +338,13 @@ class _Screw:
                     best = max(room, 0.0), part
         return best
 
-    def past(self, last: Passed) -> tuple[float, Part] | None:
-        """The way on from where the hole comes out, for something as wide as the head."""
+    def out(self, far: float) -> tuple[float, Part | None]:
+        """The way out in front of the head, as wide as the head."""
+        key = self.look.key(self.part, before=False)
+        return self.look.first(key, self.others, before=False, far=far) or (far, None)
+
+    def past(self, last: Passed, radius: float, far: float) -> tuple[float, Part | None]:
+        """The way on from where the hole comes out, for something this wide."""
         away = tuple(-value for value in self.frame[:3])
         low = last.hole[-1].low
         ways = [(0.0, [each for each in self.others if each.path != last.part.path])]
@@ -345,10 +352,10 @@ class _Screw:
         ways.append((self.head.shank, [last.part]))
         met = []
         for step, parts in ways:
-            key = Head(self.at(low - step), away, self.head.radius)  # type: ignore[arg-type]
-            if hit := self.look.first(key, parts, before=False):
+            key = Head(self.at(low - step), away, radius)  # type: ignore[arg-type]
+            if hit := self.look.first(key, parts, before=False, far=far - step):
                 met.append((hit[0] + step, hit[1]))
-        return min(met, key=lambda each: each[0], default=None)
+        return min(met, key=lambda each: each[0], default=(far, None))
 
 
 def _width(each: Passed) -> float:
@@ -444,6 +451,11 @@ def joint(look: _Assembly, part: Part, parts: list[Part]) -> tuple[dict[str, Any
         )
     else:
         room["wall_beside_head"] = screw.beside(0.0, head.under, head.radius)
+    # Out of the parts it goes through, also out of a recess for the head.
+    rise = head.under if head.sunk else max([0.0, *(each.top for each in way)])
+    needs = head.length + rise
+    facts["screw_needs_to_come_out_mm"] = _mm(needs)
+    room["free_in_front_of_head"] = screw.out(max(KEY, needs))
     if not way:
         missed.append("hole, depth and tip: the shank goes through no part")
     else:
@@ -459,7 +471,11 @@ def joint(look: _Assembly, part: Part, parts: list[Part]) -> tuple[dict[str, Any
         facts |= _last(last, head)
         if last.hole and not last.blind:
             facts["nut"] = nut.part.name if nut else "none found"
-            room["free_past_last_part"] = screw.past(last)
+            needs = head.length + nut.top if nut else 0.0
+            if nut:
+                facts["nut_needs_to_come_off_mm"] = _mm(needs)
+            wide = max(head.radius, nut.reach if nut else 0.0)
+            room["free_past_last_part"] = screw.past(last, wide, max(KEY, needs))
     if missed:
         facts["not_known"] = missed
     return facts, room
@@ -497,11 +513,11 @@ def _grouped(found: list[tuple[Part, dict[str, Any], dict[str, Any]]]) -> list[d
             **(facts if len(group) == 1 else _shared(facts)),
         }
         for key in room:
-            near = [(*hit, part) for part, _, theirs in group if (hit := theirs.get(key))]
-            if not near:
-                one[key] = f"nothing within {1000 * KEY:g} mm"
-                continue
+            near = [(*(theirs.get(key) or (KEY, None)), part) for part, _, theirs in group]
             gap, other, part = min(near, key=lambda hit: hit[0])
+            if other is None:
+                one[key] = f"nothing within {_mm(gap):g} mm"
+                continue
             where = f" (the least, at {list(part.path)})" if len(group) > 1 else ""
             one[key] = f"{_mm(gap):g} mm to {other.name}{where}"
         said.append(one)
@@ -515,7 +531,10 @@ def bolted_joints(doc: Any, path: list[int] | None) -> dict[str, Any]:
     here = Part((), "", None, (-math.inf,) * 3, (math.inf,) * 3)
     if path is not None:
         low, high = _chain(doc, path)[-1].GetRangeBox([0.0] * 3, [0.0] * 3)
-        here = here._replace(low=tuple(low), high=tuple(high))
+        # A long screw needs its own length in front of it.
+        here = here._replace(
+            low=tuple(v - _LONGEST for v in low), high=tuple(v + _LONGEST for v in high)
+        )
     parts = _near(doc.Occurrences, (), [here], look.ends_at)
     small = [
         part

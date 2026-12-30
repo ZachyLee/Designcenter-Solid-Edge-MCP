@@ -299,7 +299,9 @@ def query_component(
     to highlight that part.
     'bolted_joints' measures how screws sit: size, the parts each goes through in order, the
     hole in the last part and the depth in it, the tip (short of or PAST the hole bottom, or
-    past the nut), and the wall beside the head. All screws, or those of a component_index or
+    past the nut), and the wall beside the head. Also whether there is room to put screws and
+    nuts in or take them out: the free way in front of the head and past the nut, and the mm
+    each needs. Move no parts to find that out. All screws, or those of a component_index or
     path; equal ones in one group. Numbers only: it does not judge strength.
     """
     idx = component_index if component_index is not None else 0

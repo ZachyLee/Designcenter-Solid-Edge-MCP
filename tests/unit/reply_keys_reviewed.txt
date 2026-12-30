@@ -393,6 +393,7 @@ formula
 found_on_part
 frame
 frames
+free_in_front_of_head
 free_past_last_part
 from
 from_plane_index
