@@ -553,6 +553,10 @@ class TestQueryEdge:
         query_edge(property="tangent", face_index=1, edge_index=2, param=0.75)
         mock_mgr.get_edge_tangent.assert_called_once_with(face_index=1, edge_index=2, param=0.75)
 
+    def test_by_id_passes_the_numbers(self, mock_mgr):
+        query_edge(property="by_id", edge_ids=[4, 9])
+        mock_mgr.get_edges_by_id.assert_called_once_with(edge_ids=[4, 9])
+
     def test_unknown(self, mock_mgr):
         result = query_edge(property="bogus")
         assert "error" in result

@@ -543,18 +543,22 @@ def manage_feature_tree(
 
 
 def query_edge(
-    property: Literal["endpoints", "length", "tangent", "geometry", "curvature", "vertex"],
+    property: Literal["endpoints", "length", "tangent", "geometry", "curvature", "vertex", "by_id"],
     face_index: int = 0,
     edge_index: int = 0,
     param: float = 0.5,
     which: Literal["start", "end"] = "start",
+    edge_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Read edge data (read-only). 0-based face_index and edge_index within that face.
 
     tangent/curvature: at param 0.0-1.0 along the edge. vertex: which start/end.
-    Lengths/points in mm.
+    Lengths/points in mm. by_id: kind, length, radius and box (min, max) of the edges
+    with the numbers edge_ids; smooth true means there is no corner to round.
     """
     match property:
+        case "by_id":
+            return query_manager.get_edges_by_id(edge_ids=edge_ids)
         case "endpoints":
             return query_manager.get_edge_endpoints(face_index=face_index, edge_index=edge_index)
         case "length":

@@ -44,6 +44,7 @@ def export_file(
     height: int = 600,
     overwrite: bool = False,
     part_keys: list[str] | None = None,
+    edges_path: str = "",
 ) -> dict[str, Any]:
     """Export the active document to file_path.
 
@@ -61,10 +62,16 @@ def export_file(
     those parts' files again and return their matrices, after an edit or move.
     face_mesh (assembly): one placed part (part_keys: its key) as a mm STL in the
     part's own coordinates; the 2 attribute bytes of a triangle are the index of
-    its face in the reply's face_ids (for face_operation), 65535 for none.
+    its face in the reply's face_ids (for face_operation), 65535 for none. edges_path: also a
+    JSON file there with every edge of the part as points in mm, with its id for create_round
+    and create_chamfer (on_edges); edges_error in the reply when that could not be made.
     """
     if file_path:
         file_path, err = validate_path(file_path, must_exist=False)
+        if err:
+            return err
+    if edges_path:
+        edges_path, err = validate_path(edges_path, must_exist=False)
         if err:
             return err
     match format:
@@ -98,7 +105,10 @@ def export_file(
             )
         case "face_mesh":
             return export_manager.export_face_mesh(
-                file_path=file_path, part_keys=part_keys, overwrite=overwrite
+                file_path=file_path,
+                part_keys=part_keys,
+                overwrite=overwrite,
+                edges_path=edges_path,
             )
         case "image":
             return export_manager.capture_screenshot(

@@ -298,7 +298,12 @@ drawing_views
 dx
 dy
 edge_count
+edge_ids
 edge_index
+edges
+edges_changed
+edges_error
+edges_file
 element1
 element2
 element_count
@@ -536,6 +541,7 @@ none
 normal_side
 normals_aligned
 not_checked
+not_found
 not_in_drawing
 not_made
 not_on_part
@@ -763,6 +769,7 @@ sketch_id
 sketch_lines
 sketch_x_axis
 sketch_y_axis
+smooth
 solid
 solid_warning
 solidworks

@@ -172,7 +172,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "export_file": _names("part_keys"),
     "camera_control": _names("angle", "axis_x", "axis_y", "axis_z", "factor"),
     "create_bend": _names("bend_angle"),
-    "create_chamfer": _names("angle"),
+    "create_chamfer": _names("angle", "edge_ids"),
     "create_draft_angle": _names("angle"),
     "create_extruded_surface": _names("draft_angle"),
     "create_flange": _names("bend_angle"),
@@ -182,6 +182,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "create_lofted_cutout": _names("profile_indices"),
     "create_pattern": _names("angle", "rectangle_angle"),
     "create_ref_plane": _names("angle"),
+    "create_round": _names("edge_ids"),
     "create_ref_plane_on_curve": _names("ratio"),
     "create_ref_plane_tangent": _names("angle"),
     "create_revolve": _names("angle"),
@@ -209,7 +210,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "transform_component": _names("ignore", "path"),  # 0-based component indexes
     "query_body": _names("direction_x", "direction_y", "direction_z"),
     "query_component": _names("path"),  # 0-based indexes down the assembly tree
-    "query_edge": _names("param"),
+    "query_edge": _names("param", "edge_ids"),
     "query_face": _names("u", "v"),
     "rotate_component": _names("angle", "ignore", "path"),  # 0-based component indexes
     "select_set": _names("path"),  # 0-based indexes down the assembly tree

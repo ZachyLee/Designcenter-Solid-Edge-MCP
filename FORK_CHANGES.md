@@ -6,6 +6,25 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-30
 
+### Rounds and chamfers on picked edges
+
+For picking an edge in a 3D view. The tool count stays 122.
+
+- `export_file` `face_mesh` takes `edges_path`: a JSON file with every edge of the part as points in mm, its number, kind,
+  length, radius, and `smooth` when the faces beside it meet without a corner. 0.3 s for 14 edges, 2.3 s for 253. After 3 s
+  it stops: the faces still come, with `edges_error`. `smooth` is read from the triangles in one call, 0.03 s where asking
+  edge by edge took 4 s, with the same answer on 490 edges of five parts.
+- `create_round` and `create_chamfer` take method `on_edges` with `edge_ids`: all in one feature, on imported parts and parts
+  with history. A smooth edge is refused before any change, as Solid Edge answers it with a bare E_FAIL. The feature stays
+  only when the volume moved, by an amount that fits the size, and the solid is sound; else it is taken away and the reply
+  names the edge that fails. A 0.2 mm chamfer on a sheet metal edge once took 787 mm3 off and left a sound solid.
+- A sheet metal part refuses every edge in synchronous mode and takes them in ordered mode, so it is switched there first
+  (and back when nothing was made).
+- `query_edge` `by_id` gives kind, length, radius and box of the edges with those numbers.
+- An edge keeps its number over a save, a move of another face and an undo. After `manage_feature` `delete_last` in a part in
+  synchronous mode it comes back with another one, and the volume was 0.001 mm3 off on one part; an undo was exact. The reply
+  names the way back that fits. Read the edges again after each change.
+
 ### Drawings: stepped sections, the type of each hole, the projection symbol
 
 Presales asked for these on the first drawing of a base plate. The tool count stays 122.

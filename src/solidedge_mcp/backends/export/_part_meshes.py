@@ -31,6 +31,7 @@ from typing import Any
 
 from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES, placed_document
 from ..comutil import com_get
+from ..edges import edges_for_picking
 from ..errors import error_result
 from ..facets import body_facets
 from ..validation import guard_overwrite
@@ -159,6 +160,17 @@ def _part_facets(document: Any) -> tuple[list[float], list[int]]:
         points += corners
         face_ids += ids if number == 1 else [0] * len(ids)
     return points, face_ids
+
+
+def _write_edges(document: Any, path: str) -> dict[str, Any]:
+    """The edges of the first solid as a JSON file; what the reply says about it."""
+    try:
+        edges = edges_for_picking(document.Models.Item(1).Body)
+        with open(path, "w", encoding="utf-8") as out:
+            json.dump({"units": "mm", "edges": edges}, out, separators=(",", ":"))
+        return {"edges_file": path, "edge_count": len(edges)}
+    except Exception as e:
+        return {"edges_error": str(e)}
 
 
 def _write_face_stl(path: str, points: list[float], places: list[int]) -> None:
@@ -395,7 +407,11 @@ class PartMeshesMixin:
             return error_result(e)
 
     def export_face_mesh(
-        self, file_path: str, part_keys: list[str] | None = None, overwrite: bool = False
+        self,
+        file_path: str,
+        part_keys: list[str] | None = None,
+        overwrite: bool = False,
+        edges_path: str = "",
     ) -> dict[str, Any]:
         """Write one placed part as an STL whose triangles say which face they lie on.
 
@@ -405,6 +421,9 @@ class PartMeshesMixin:
         reach. What kind of face each one is shows in the triangles: asking
         Solid Edge took 3 to 14 ms per face, too slow for a part of 600 faces
         (laptop, 24 Dec 2026). The STL is in the part's own coordinates.
+
+        edges_path: also write the edges of the first solid there, as JSON in
+        the same coordinates. The faces are given also when that fails.
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -415,9 +434,10 @@ class PartMeshesMixin:
             document = placed_document(doc, [int(step) for step in part_keys[0].split("/")])
             if com_get(com_get(document, "Models"), "Count", 0) == 0:
                 return {"error": "The part has no solid in it."}
-            refused = guard_overwrite(file_path, overwrite)
-            if refused:
-                return refused
+            for path in filter(None, (file_path, edges_path)):
+                refused = guard_overwrite(path, overwrite)
+                if refused:
+                    return refused
             points, face_ids = _part_facets(document)
             ids = [face_id for face_id in dict.fromkeys(face_ids) if face_id]
             if len(ids) >= _NO_FACE:
@@ -430,6 +450,7 @@ class PartMeshesMixin:
                 "part_key": part_keys[0],
                 "triangle_count": len(face_ids),
                 "face_ids": ids,
+                **(_write_edges(document, edges_path) if edges_path else {}),
             }
         except Exception as e:
             return error_result(e)
