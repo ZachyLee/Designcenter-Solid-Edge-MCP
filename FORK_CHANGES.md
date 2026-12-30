@@ -48,6 +48,7 @@ Presales asked for these on the first drawing of a base plate. The tool count st
   count for either. It is refused when they do not say, or when there is no free place. A second call replaces the marks.
   A property text that runs out of its cell, such as the author, is made smaller on that drawing; the template file is not touched.
 - `manage_drawing_view` `set_caption` names a view on the sheet (FRONT, BACK), under the view and the sizes below it.
+  Solid Edge draws the name of a detail away from the point it is given, and answers with that point: corrected for.
 - The X zero mark of a hole table has its name beside the edge of the view, not on it.
 - `export_file` `image` of a drawing fills the picture with the sheet. The border depended on the shape of the window.
 

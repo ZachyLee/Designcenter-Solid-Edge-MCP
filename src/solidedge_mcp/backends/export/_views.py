@@ -6,7 +6,7 @@ from typing import Any
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import late_bound
-from ..constants import BreakLinePairDirConstants, FoldTypeConstants
+from ..constants import BreakLinePairDirConstants, DrawingViewTypeConstants, FoldTypeConstants
 from ..logging import get_logger
 from ..value_units import dimension_units
 from . import _sheet_layout as layout
@@ -378,13 +378,19 @@ class ViewsMixin:
             view.CaptionDefinitionTextPrimary = caption
             view.DisplayCaptionPrimary = True
             view.DisplayCaption = True
-            view.SetCaptionPosition(x, y)
+            # Solid Edge draws the caption of a detail as far from the point it is given as the
+            # middle of the detail is from its origin, and reads the given point back (SE 2026).
+            dx = dy = 0.0
+            if com_get(view, "DrawingViewType") == DrawingViewTypeConstants.igDetailView:
+                origin = view.GetOrigin()
+                dx, dy = (box[0] + box[2]) / 2 - origin[0], (box[1] + box[3]) / 2 - origin[1]
+            view.SetCaptionPosition(x - dx, y - dy)
             at = view.GetCaptionPosition()
             return {
                 "status": "caption_set",
                 "view_index": view_index,
                 "caption": view.CaptionDisplayedTextPrimary,
-                "text_at": [float(at[0]), float(at[1])],
+                "text_at": [float(at[0]) + dx, float(at[1]) + dy],
             }
         except Exception as e:
             return error_result(e)

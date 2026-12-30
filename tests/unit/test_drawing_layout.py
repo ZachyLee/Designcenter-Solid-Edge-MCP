@@ -661,6 +661,11 @@ class TestSectionView:
         assert reply["text_at"] == pytest.approx([(x1 + x2) / 2, y1 - 0.027]), reply
         assert (view.CaptionDefinitionTextPrimary, view.DisplayCaption) == ("FRONT", True)
         assert em.set_view_caption(0, "FRONT", 0.1, 0.2)["text_at"] == [0.1, 0.2]
+        # A detail is drawn from another origin: the caption is asked that much further back.
+        view.DrawingViewType = 5
+        view.GetOrigin = lambda: ((x1 + x2) / 2 - 0.0128, (y1 + y2) / 2 - 0.0955)
+        assert em.set_view_caption(0, "DETAIL B", 0.1, 0.2)["text_at"] == pytest.approx([0.1, 0.2])
+        assert view.caption_at == pytest.approx((0.1 - 0.0128, 0.2 - 0.0955))
         assert em.set_view_caption(0, "")["status"] == "caption_removed"
         assert view.DisplayCaption is False
 
