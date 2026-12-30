@@ -23,6 +23,11 @@ class Items:
         return self.items[index - 1]
 
 
+class Straight:
+    def __init__(self, start, end):
+        self.GetStartPoint, self.GetEndPoint = lambda: start, lambda: end
+
+
 class Shown:
     """GetDisplayData: lines, and texts from their upper left corner."""
 
@@ -280,8 +285,8 @@ def test_a_size_on_the_arrow_of_a_section_is_named():
     class Cut:
         TextHeight = 0.007
 
-        def GetFoldLineWithViewDirection(self):
-            return 0.16, 0.09, 0.16, 0.17, -1.0, 0.0
+        class Profile:
+            Lines2d = Items(Straight((0.16, 0.09), (0.16, 0.17)))
 
         def GetCaptionPosition(self, at_start):
             return 0.146, 0.09 if at_start else 0.17

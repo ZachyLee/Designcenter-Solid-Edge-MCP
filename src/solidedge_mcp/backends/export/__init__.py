@@ -12,6 +12,7 @@ from ._file_export import FileExportMixin
 from ._part_meshes import PartMeshesMixin
 from ._read_drawing import ReadDrawingMixin
 from ._tables import TablesMixin
+from ._title_marks import TitleMarksMixin
 from ._view_model import ViewModel
 from ._views import ViewsMixin
 
@@ -22,6 +23,7 @@ class ExportManager(
     DrawingMixin,
     ViewsMixin,
     TablesMixin,
+    TitleMarksMixin,
     ReadDrawingMixin,
     AnnotationsMixin,
     DraftMixin,

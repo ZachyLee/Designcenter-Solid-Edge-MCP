@@ -169,6 +169,7 @@ body_name
 body_type
 bom
 border and title block
+box_holds_caption
 busy
 busy_seconds
 busy_with
@@ -556,6 +557,7 @@ num_profiles
 num_segments
 num_trace_curves
 num_wires
+number
 object_index
 object_type
 occurrence1
@@ -565,6 +567,7 @@ occurrence2
 occurrence2_index
 occurrence2_name
 of
+off_level
 off_sheet
 offset_side
 old_file
@@ -703,6 +706,7 @@ round
 row_count
 rows
 rows_without_balloon
+rows_without_type
 running
 running_seconds
 same_holes

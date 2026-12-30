@@ -961,12 +961,21 @@ class FeaturePropertyConstants:
     igNullConstant = 0
     igNormalSideDummy = 7
     igReverseNormalSideDummy = 8
+    igFinite = 13
     igStart = 29  # OriginRefs of a lofted flange: the section's start keypoint
+    igTappedHole = 37  # HoleData.TreatmentType
     igNFType = 57  # BnParamType of a lofted flange
     igAddRound = 101
     igCircular = 120
     igPunchedEnd = 123
     igRegularSlot = 235
+
+
+class TextHorizontalAlignmentConstants:
+    """fwksupp.tlb > TextHorizontalAlignmentConstants: TextBox.HorizontalAlignment."""
+
+    igTextHzAlignLeft = 0
+    igTextHzAlignCenter = 1
 
 
 class BendCalculationMethodConstants:

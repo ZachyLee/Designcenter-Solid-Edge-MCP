@@ -324,13 +324,14 @@ def _section_marks(view: Any) -> Iterator[tuple[str, Box]]:
     for i in range(1, int(com_get(cuts, "Count", 0) or 0) + 1):
         with contextlib.suppress(Exception):
             cut = cuts.Item(i)
-            x1, y1, x2, y2 = cut.GetFoldLineWithViewDirection()[:4]
-            if min(abs(x2 - x1), abs(y2 - y1)) < 1e-6:  # the box of a slanting one is not the line
-                yield "line", (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+            corners = layout.cut_line(cut)
+            for (x1, y1), (x2, y2) in zip(corners, corners[1:], strict=False):
+                if min(abs(x2 - x1), abs(y2 - y1)) < 1e-6:  # the box of a slanting one is not it
+                    yield "line", (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
             half = float(cut.TextHeight) / 2
             for at_start in (True, False):
                 x, y = cut.GetCaptionPosition(at_start)
-                ex, ey = min(((x1, y1), (x2, y2)), key=lambda end: math.dist(end, (x, y)))
+                ex, ey = min((corners[0], corners[-1]), key=lambda end: math.dist(end, (x, y)))
                 low, high = (min(x, ex) - half, min(y, ey) - half), (max(x, ex), max(y, ey))
                 yield "arrow", (*low, high[0] + half, high[1] + half)
 

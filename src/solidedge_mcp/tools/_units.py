@@ -166,7 +166,7 @@ OTHER_PARAMS: dict[str, frozenset[str]] = {
     "add_assembly_component": _names("angle_x", "angle_y", "angle_z", "matrix", "segment_indices"),
     "add_assembly_constraint": _names("angle"),
     "add_assembly_relation": _names("angle", "ratio1", "ratio2"),
-    "add_drawing_view": _names("scale"),
+    "add_drawing_view": _names("scale", "holes"),  # holes: numbers, 1-based
     "app_config": _names("value"),  # raw ApplicationGlobalConstants value
     "assembly_feature": _names("scope_parts", "angle", "feature_indices"),
     "export_file": _names("part_keys"),
@@ -340,6 +340,7 @@ REPLY_KEYS: dict[str, str] = {
             "corner1",
             "corner2",
             "crown_radius_or_offset",
+            "cut_points",
             "centre_delta",
             "centre_distance",
             "delta",

@@ -133,6 +133,10 @@ class TestAddDrawingView:
         result = add_drawing_view(type="bogus")
         assert "error" in result
 
+    def test_the_holes_of_a_stepped_section_arrive(self, mock_export, mock_view):
+        add_drawing_view(type="section", holes=[4, 6])
+        assert mock_export.add_section_view.call_args.kwargs["holes"] == [4, 6]
+
 
 # === manage_drawing_view ===
 
@@ -402,6 +406,7 @@ class TestManageSheet:
             ("delete", "delete_sheet"),
             ("create_drawing", "create_drawing"),
             ("add", "add_draft_sheet"),
+            ("fill_title_block", "fill_title_block"),
         ],
     )
     def test_dispatch(self, mock_export, mock_view, disc, method):

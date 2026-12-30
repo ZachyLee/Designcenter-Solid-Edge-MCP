@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from .. import arrange
-from ..comutil import com_get
+from ..comutil import com_get, late_bound
 from ..constants import HoleTableType, KeypointIndexConstants
 from ..features._base import verifies_collection_growth
 from ..logging import get_logger
 from . import _sheet_layout as layout
 from ._drawing import orientation_name
+from ._hole_types import Reader
 
 _logger = get_logger(__name__)
 
@@ -35,7 +37,10 @@ def _table_rows(table: Any) -> list[dict[str, str]]:
         if float(com_get(column, "Width", 1.0) or 0.0) > 0
     ]
     return [
-        {header: str(table.Cell(row, at).value or "").strip() for at, header in shown}
+        {
+            header: ", ".join(str(table.Cell(row, at).value or "").split("\r")).strip()
+            for at, header in shown
+        }
         for row in range(1, int(table.Rows.Count) + 1)
     ]
 
@@ -78,6 +83,64 @@ def holes_in(view: Any) -> list[dict[str, Any]]:
             holes.append({**each, "also": []})
     # Top row first, each row from left to right, the way a person numbers them.
     return sorted(holes, key=lambda h: (-round(h["center"][1], 4), h["center"][0]))
+
+
+#: The columns of a hole table that this server fills: Solid Edge has no word for either of a
+#: hole that was not made with its own hole command, so of none in an imported part.
+_TYPE, _CALLOUT = "Type", "Callout"
+_LETTER, _MARGINS = 0.0019, 0.005  # what a letter and both margins of a cell take
+
+
+def fill_hole_types(table: Any) -> list[str]:
+    """Write what kind of hole each row is, read from the solid. Returns the rows left empty.
+
+    A cell that still holds what is true is left alone, so what a person added to it stays.
+    """
+    at = {str(column.Header): n for n, column in enumerate(_items(table.Columns), start=1)}
+    new = _CALLOUT not in at
+    for name in (_TYPE, _CALLOUT):
+        if name not in at:
+            count = int(table.Columns.Count)
+            table.Columns.Add(count, True)
+            at[name] = count + 1
+            table.Columns.Item(count + 1).Header = name
+    readers: dict[str, Reader] = {}
+    unread: list[str] = []
+    size = next((n for name, n in at.items() if name.lower().startswith("size")), 0)
+    for row, reference in enumerate(table.GetHoles(0), start=1):
+        circle = late_bound(reference).Object
+        view = late_bound(late_bound(reference).Parent)
+        written = (
+            re.search(r"\d*[.,]?\d+", str(table.Cell(row, size).value or "")) if size else None
+        )
+        shown = float(written[0].replace(",", ".")) if written else 0.0
+        across = 2 * float(circle.Radius)
+        inch = abs(shown * 0.0254 - across) < 2e-5 * 25.4
+        if not inch and abs(shown / 1000 - across) > 2e-5:
+            unread.append(str(row))  # not the hole of this row, or a unit we do not know
+            continue
+        name = str(view.Name)
+        if name not in readers:
+            model = view.ModelLink.ModelDocument
+            readers[name] = Reader(model, view.ViewOrientation()[:3], inch)
+        hole = readers[name].about(int(view.GetEdgeOrFaceID(circle)[0]))
+        if hole is None:
+            unread.append(str(row))
+            continue
+        callout = "\r".join(hole.lines)
+        if callout not in str(table.Cell(row, at[_CALLOUT]).value or ""):
+            table.Cell(row, at[_TYPE]).value = hole.kind
+            table.Cell(row, at[_CALLOUT]).value = callout
+    # A table just made gets all its columns to measure: Solid Edge makes them wide.
+    for name, n in at.items():
+        column = table.Columns.Item(n)
+        if name not in (_TYPE, _CALLOUT) and not (new and com_get(column, "Width", 0.0)):
+            continue
+        cells = [str(table.Cell(r, n).value or "") for r in range(1, int(table.Rows.Count) + 1)]
+        longest = max(len(line) for cell in [name, *cells] for line in cell.split("\r"))
+        column.Width = _MARGINS + _LETTER * longest
+    table.Update()
+    return unread
 
 
 def _corner(view: Any) -> tuple[Any, int] | None:
@@ -227,7 +290,8 @@ class TablesMixin:
         Create a table of the holes seen in a view of one part, with their places.
 
         ``HoleTables2.Add(SavedSettings, igByUserSelection)``, then an origin
-        and each hole's circle. Every element goes in as its ``Reference``; the
+        and each hole's circle, and two columns of our own: the type of each hole
+        and its full callout, read from the solid. Every element goes in as its ``Reference``; the
         drawn element itself is refused. Asked to find the holes on its own,
         Solid Edge finds only holes made with its hole command: none in a part
         that came from another system.
@@ -259,6 +323,7 @@ class TablesMixin:
                 origin = "the middle of the hole nearest to the middle of the view"
 
             home = doc.ActiveSheet
+            unread: list[str] = []
 
             def build() -> Any:
                 table = doc.HoleTables2.Add("", HoleTableType.igByUserSelection)
@@ -268,6 +333,7 @@ class TablesMixin:
                     for hole in holes:
                         table.AddHole(hole["circle"].Reference, 1)
                     table.Update()
+                    unread[:] = fill_hole_types(table)
                 except Exception:
                     table.Delete()  # leave no half table on the sheet
                     raise
@@ -289,6 +355,8 @@ class TablesMixin:
                 result["stepped_holes"] = [
                     {"diameter": h["diameter"], "also": h["also"]} for h in stepped
                 ]
+            if unread:
+                result["rows_without_type"] = unread
             if len(rows) != len(holes):
                 result["warning"] = f"The view shows {len(holes)} holes and the table {len(rows)}."
             return result
@@ -329,10 +397,11 @@ class TablesMixin:
                 "count": len(holes),
                 "holes": [
                     {
+                        "number": n,
                         **{k: v for k, v in h.items() if k != "circle"},
                         "radius_on_sheet": h["diameter"] / 2 * float(view.ScaleFactor),
                     }
-                    for h in holes
+                    for n, h in enumerate(holes, 1)
                 ],
             }
         except Exception as e:
