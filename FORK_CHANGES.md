@@ -11,7 +11,7 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 For picking an edge in a 3D view. The tool count stays 122.
 
 - `export_file` `face_mesh` takes `edges_path`: a JSON file with every edge of the part as points in mm, its number, kind,
-  length, radius, and `smooth` when the faces beside it meet without a corner. 0.3 s for 14 edges, 2.3 s for 253. After 3 s
+  length, radius, and `smooth` when the faces beside it meet without a corner. 0.1 s for 27 edges, 0.9 s for 253, 1.3 s for 530. After 3 s
   it stops: the faces still come, with `edges_error`. `smooth` is read from the triangles in one call, 0.03 s where asking
   edge by edge took 4 s, with the same answer on 490 edges of five parts.
 - `create_round` and `create_chamfer` take method `on_edges` with `edge_ids`: all in one feature, on imported parts and parts

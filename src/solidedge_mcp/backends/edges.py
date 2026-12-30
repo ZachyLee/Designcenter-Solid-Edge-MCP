@@ -3,8 +3,9 @@
 ``Edge.ID`` stays the same after a save and after a move of another face, and
 ``Body.GetEntityByID`` gives the edge back (there is no ``GetEdgeByEdgeID``).
 A round takes the numbers of the edges it uses up away. One edge costs about
-2 ms for its number and 2 ms for its line; asking what kind of curve it is costs
-6 ms more, so the line itself says that where it can. Solid Edge 2026.
+1 ms with ``Member`` (6 ms with late-bound calls: a frame of 530 edges then took
+over 3 s); asking what kind of curve it is costs 6 ms more, so the line itself
+says that where it can. Solid Edge 2026.
 """
 
 from __future__ import annotations
@@ -16,7 +17,18 @@ from typing import Any
 from .comutil import com_get, late_bound
 from .constants import GNTTypePropertyConstants
 from .facets import facets_with_normals
-from .invoke import OUT, VT_ARRAY, VT_BYREF, VT_DISPATCH, VT_I4, invoke_method
+from .invoke import (
+    FILLED,
+    IN,
+    OUT,
+    VT_ARRAY,
+    VT_BYREF,
+    VT_DISPATCH,
+    VT_I4,
+    VT_R8,
+    Member,
+    invoke_method,
+)
 
 Point = tuple[float, float, float]
 
@@ -26,6 +38,7 @@ _SAME = 2e-6
 _ENOUGH = 5  # points that settle whether a curve is round; fewer lie on a circle by chance
 _ENTITY_IS_EDGE = 5002  # Body.GetEntityType; a face answers 5004
 _FACES = ((VT_BYREF | VT_I4, OUT), (VT_BYREF | VT_ARRAY | VT_DISPATCH, OUT))
+_STROKE = ((VT_R8, IN), (VT_BYREF | VT_I4, OUT), FILLED, (VT_BYREF | VT_ARRAY | VT_R8, OUT))
 _SMOOTH = math.radians(1.0)
 _KINDS = {
     GNTTypePropertyConstants.igLine: "line",
@@ -46,8 +59,9 @@ def edge_by_id(body: Any, edge_id: int) -> Any | None:
         return None
 
 
-def points_of(edge: Any) -> list[Point]:
-    flat = edge.GetStrokeData(_CHORD, 0, [])[1]
+def points_of(edge: Any, stroke: Member | None = None) -> list[Point]:
+    stroke = stroke or Member("GetStrokeData", types=_STROKE)
+    flat = stroke(edge, _CHORD, 0, [], [])[1]
     return [(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, len(flat) - 2, 3)]
 
 
@@ -105,7 +119,7 @@ def _kind_of(edge: Any, points: list[Point]) -> tuple[str, float | None, float |
         if found:
             return "circle", found[1], found[1] * _around(points, found[0])
         return "curve", None, None
-    geometry = late_bound(edge.Geometry)
+    geometry = late_bound(late_bound(edge).Geometry)
     kind = _KINDS.get(com_get(geometry, "Type"), "curve")
     if kind != "circle":
         return kind, None, None
@@ -127,6 +141,8 @@ def edges_for_picking(body: Any, seconds: float = EDGE_SECONDS) -> list[dict[str
     until = time.monotonic() + seconds
     edges = body.Edges(1)
     count = int(edges.Count)
+    item, number = Member("Item"), Member("ID")
+    stroke = Member("GetStrokeData", types=_STROKE)
     found = []
     lines = []
     for i in range(1, count + 1):
@@ -134,13 +150,13 @@ def edges_for_picking(body: Any, seconds: float = EDGE_SECONDS) -> list[dict[str
             raise TooSlow(
                 f"The part has {count} edges; reading them takes longer than {seconds:g} s."
             )
-        edge = late_bound(edges.Item(i))
-        points = points_of(edge)
+        edge = item(edges, i)
+        points = points_of(edge, stroke)
         if len(points) < 2:
             continue
         kind, radius, length = _kind_of(edge, points)
         entry: dict[str, Any] = {
-            "id": int(edge.ID),
+            "id": int(number(edge)),
             "kind": kind,
             "length": round((length or _drawn_length(points)) * 1000, 3),
             "closed": math.dist(points[0], points[-1]) < _SAME,
@@ -237,7 +253,7 @@ def is_smooth(edge: Any, points: list[Point] | None = None) -> bool | None:
             (a, b, c), (x, y, z) = points
             middle = ((a + x) / 2, (b + y) / 2, (c + z) / 2)
         normals = []
-        for item in invoke_method(edge, "GetFaces", _FACES)[1] or ():
+        for item in invoke_method(late_bound(edge), "GetFaces", _FACES)[1] or ():
             face = late_bound(item)
             place = face.GetParamAtPoint(1, list(middle), [], [], [], [])[3]
             answer = face.GetNormal(1, list(place), [0.0] * 3)
