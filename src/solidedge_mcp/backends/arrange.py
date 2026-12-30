@@ -322,14 +322,31 @@ def place_nested(
     # The part as the subassembly's own file holds it: its matrix is the one that is saved.
     own = part.ThisAsOccurrence
     was, want = _matrix(own), place(_matrix(part))
+    inside = com_get(holder, "SubOccurrenceDocument" if len(path) > 2 else "OccurrenceDocument")
+    around = placement_undo.neighbours(own, com_get(inside, "Occurrences"))
+    if around:
+        around.asked = around.named(own.Name)
+    top = placement_undo.neighbours(chain[0], doc.Occurrences)
     own.PutMatrix(_within(want, _matrix(holder)), True)
-    if math.dist(_matrix(_chain(doc, path)[-1]), want) > CONTACT:
+    if top:  # the mates of the top assembly answer only now
+        doc.UpdateAll()
+    held = math.dist(_matrix(_chain(doc, path)[-1]), want) > CONTACT
+    if held or (top and top.strayed()):
         own.PutMatrix(was, True)
+        if around:
+            around.home()
+        if top:
+            doc.UpdateAll()
+            top.home()
         raise RuntimeError(
             "Solid Edge did not put the part there, so it was put back. A relation in the "
             "subassembly may hold it: open the subassembly and look at its relations."
+            if held and not top
+            else "Not moved: relations (mates) in the top assembly are on this part or its "
+            "subassembly, and moved other parts instead or as well. All were put back. Move the "
+            "whole subassembly, or open the subassembly and move the part there."
         )
-    placement_undo.remember_places(doc, [(own, was)])
+    placement_undo.remember_places(doc, [(own, was)], around)
 
     file = _file(holder, len(path) - 1)
     reply: dict[str, Any] = {
@@ -751,11 +768,6 @@ def collapse(doc: Any) -> dict[str, Any]:
 def _relations(occurrence: Any) -> list[Any]:
     relations = occurrence.Relations3d
     return [relations.Item(at + 1) for at in range(int(relations.Count))]
-
-
-def is_linked(occurrence: Any) -> bool:
-    """Whether a relation other than ground holds the component."""
-    return any(each.Type != _GROUND for each in _relations(occurrence))
 
 
 def _free(doc: Any, indexes: tuple[int, int]) -> list[str]:

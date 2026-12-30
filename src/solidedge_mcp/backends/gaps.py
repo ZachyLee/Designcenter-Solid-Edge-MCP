@@ -389,6 +389,16 @@ def _until_hit(
     def place(distance: float) -> None:
         occurrence.PutMatrix(placed(start, distance), True)
 
+    # Linked parts go along at each step, and drift far away in many. So they do not count as a
+    # hit, all go home after the trials, and the real move is made in one.
+    around = placement_undo.neighbours(occurrence, doc.Occurrences)
+    along: set[int] = set()
+
+    def staying(parts: list[Part]) -> list[Part]:
+        if around:
+            along.update(around.strayed())
+        return [part for part in parts if part.path[0] not in along]
+
     woken: dict[int, str] = {}
 
     def gap(part: Part) -> float:
@@ -428,12 +438,17 @@ def _until_hit(
                 least[part.path] = gap(part)
                 nearest = min(nearest, least[part.path])
             if nearest < CONTACT:
-                break
+                here = staying(clear)
+                if len(here) == len(clear):
+                    break
+                clear = here
+                continue
             step = min(nearest, furthest - moved)
             moved += step
             place(moved)
             least = {path: value - step for path, value in least.items()}
 
+        sliding = staying(sliding)
         checks = max(1, min(SLIDE_CHECKS, math.ceil(moved / SLIDE_STEP))) if sliding else 0
         free, way = 0.0, moved
         for at in range(1, checks + 1):
@@ -442,6 +457,12 @@ def _until_hit(
                 break
             place(way * at / checks)
             if _clashes(doc, moving, sliding):
+                here = staying(sliding)
+                if len(here) < len(sliding):
+                    sliding = here
+                    if not (sliding and _clashes(doc, moving, sliding)):
+                        free = way * at / checks
+                        continue
                 blocked = way * at / checks
                 while blocked - free > CONTACT:
                     middle = (free + blocked) / 2
@@ -460,9 +481,13 @@ def _until_hit(
             hit = [part for part in clear if least[part.path] < CONTACT and gap(part) < CONTACT]
     finally:
         # Back to the start first, so that undo remembers where the part was.
-        place(0.0)
+        left: list[str] = []
+        if around:
+            left = around.home()
+        else:
+            place(0.0)
     if moved > 0:
-        placement_undo.remember(doc, occurrence)
+        placement_undo.remember(doc, occurrence, around=around)
         place(moved)
 
     reply: dict[str, Any] = {
@@ -472,6 +497,12 @@ def _until_hit(
         "touched": [part.said() for part in hit],
         **_told(woken),
     }
+    if left and not moved:  # else the answer names them as moved along
+        reply["not_put_back"] = left
+    if along - {component_index}:
+        reply["went_along_not_checked"] = [
+            str(doc.Occurrences.Item(at + 1).Name) for at in sorted(along - {component_index})
+        ]
     if sliding:
         reply["touching_at_start"] = [part.said() for part in sliding]
         reply["checked_every"] = way / checks

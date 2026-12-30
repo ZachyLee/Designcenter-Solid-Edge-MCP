@@ -397,7 +397,7 @@ def test_two_tied_parts_lose_their_ground():
     doc = _wheels()
     arrange.tie(doc, 0, 1)
     assert [each.Type for each in doc.relations] == [RIGID]
-    assert arrange.is_linked(doc.parts[0])
+    assert placement_undo.is_linked(doc.parts[0])
     with pytest.raises(ValueError, match="two different"):
         arrange.tie(doc, 1, 1)
 

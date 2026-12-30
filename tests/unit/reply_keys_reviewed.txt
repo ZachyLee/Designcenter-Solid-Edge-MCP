@@ -528,6 +528,9 @@ modified
 more
 more_groups
 moved
+moved_along
+moved_along_count
+moved_along_note
 moving_side
 multi_body_cut
 name
@@ -554,6 +557,7 @@ not_known
 not_made
 not_on_part
 not_part_of_the_part
+not_put_back
 not_rebuilt
 not_supported_by_this_view
 note
@@ -929,6 +933,7 @@ watches_ended
 weld_symbols
 weld_type
 weldment
+went_along_not_checked
 what
 where
 which

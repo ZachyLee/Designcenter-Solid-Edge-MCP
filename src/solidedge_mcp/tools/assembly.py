@@ -419,8 +419,9 @@ _NESTED_NOT_UNTIL_HIT = (
 )
 
 
-def _tells_blocked_screws(move: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-    """Add to the reply of a tool that moved a part which screws a key can no longer reach."""
+def _tells_what_it_did(move: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """Add to the reply of a tool that moved a part which others Solid Edge moved with it, and
+    which screws a key can no longer reach."""
 
     @functools.wraps(move)
     def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -428,13 +429,17 @@ def _tells_blocked_screws(move: Callable[..., dict[str, Any]]) -> Callable[..., 
         moved = move(*args, **kwargs)
         entry = placement_undo.latest()
         if entry is not None and entry is not before and "error" not in moved:
+            along = assembly_manager.moved_along(moved)
+            if "error" in along:
+                return along
+            moved.update(along)
             moved.update(assembly_manager.screw_access(entry[1], moved))
         return moved
 
     return wrapper
 
 
-@_tells_blocked_screws
+@_tells_what_it_did
 def transform_component(
     method: Literal["update_position", "set_origin", "put_origin", "move", "move_until_hit"],
     component_index: int = 0,
@@ -455,13 +460,16 @@ def transform_component(
     update_position/set_origin/put_origin: absolute x,y,z.
     move: relative dx,dy,dz.
     move_until_hit: straight along dx,dy,dz until it touches another part, and
-    at most that far (it cannot turn a part, and it does not follow the part's
-    relations). A bolted part is stopped at 0 mm by its own screws: give the
-    component indexes to pass by in ignore, and say which. The reply gives the
-    distance moved and the parts in touched; status no_hit = it went the whole
-    way. A part it already touches at the start (touching_at_start) is checked
-    only every checked_every mm, so something thinner than that can be missed;
-    parts it already overlaps are not checked. Say so when it matters.
+    at most that far (it cannot turn a part). A bolted part is stopped at 0 mm by
+    its own screws: give the component indexes to pass by in ignore, and say
+    which. The reply gives the distance moved and the parts in touched; status
+    no_hit = it went the whole way. A part it already touches at the start
+    (touching_at_start) is checked only every checked_every mm, so something
+    thinner than that can be missed; parts it already overlaps are not checked.
+    Linked parts that went along could not stop it (went_along_not_checked). Say so
+    when it matters.
+    moved_along in the reply: other parts that went along because mates link them to it; tell
+    the user. To look at the room around a screw, move nothing: query_component bolted_joints.
     screw_access in the reply: the screws that the part now blocks for a key.
     """
     err = validate_numerics(
@@ -518,7 +526,7 @@ def transform_component(
 # ================================================================
 
 
-@_tells_blocked_screws
+@_tells_what_it_did
 def set_component_orientation(
     method: Literal["set_transform", "put_euler"],
     component_index: int = 0,
@@ -592,7 +600,7 @@ def set_component_orientation(
 # ================================================================
 
 
-@_tells_blocked_screws
+@_tells_what_it_did
 def rotate_component(
     component_index: int = 0,
     axis_x1: float = 0,
@@ -612,8 +620,7 @@ def rotate_component(
     set or a mate takes the parts it is linked to along; turned_along names them, and
     the axis must then be that of one of its round faces.
     until_hit: turns until it touches another part, and at most by angle. Like
-    transform_component 'move_until_hit': the same replies, ignore works the same,
-    and the parts it is linked to stay.
+    transform_component 'move_until_hit': the same replies, ignore works the same.
     path instead of component_index: a part inside a subassembly, as in
     transform_component: it turns in every copy of that subassembly (also_moved).
     """
