@@ -4,6 +4,17 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2026-12-31
+
+### Solid Edge 2027
+
+Checked on 227.00.00.127: the live sweep gives the same answer as Solid Edge 2026 in all 134 cases.
+
+- Solid Edge 2027 shows a new user a "Command Tips" box once, by itself. Until it is answered every COM call is rejected or
+  reads as "no such member". The server looks for it before each call and once a second during one, and presses Cancel.
+- `export_file` `stl_parts` may take 80% of `SOLIDEDGE_MCP_CALL_TIMEOUT` where that is more than 480 s. The 742 part files of a
+  5,598 part machine took 413 s on 2027 (372 s on 2026), and one run was cut at 480 s.
+
 ## 2026-12-30
 
 ### Rounds and chamfers on picked edges

@@ -63,6 +63,31 @@ class TestTimeoutSetting:
         assert call_timeout_seconds() == DEFAULT_CALL_TIMEOUT
 
 
+class TestCommandTips:
+    """The box that comes by itself is answered before a call and while one waits on it."""
+
+    def test_the_box_a_call_waits_on_is_closed(self, worker, monkeypatch):
+        thread, release = worker
+        monkeypatch.setenv(CALL_TIMEOUT_ENV, "5")
+        monkeypatch.setattr(com_thread_module, "_LOOK_SECONDS", 0.02)
+        looks: list[int] = []
+
+        def look() -> bool:
+            looks.append(1)
+            if len(looks) == 3:  # not there before the call; closing it lets the call go on
+                release.set()
+            return True
+
+        monkeypatch.setattr(dialogs, "close_command_tips", look)
+        assert thread.run(_blocks_until(release)) == "finished late"
+        assert len(looks) >= 3
+
+    def test_a_look_that_fails_does_not_cost_the_call(self, worker, monkeypatch):
+        thread, _ = worker
+        monkeypatch.setattr(dialogs, "close_command_tips", MagicMock(side_effect=OSError("no")))
+        assert thread.run(lambda: 42) == 42
+
+
 class TestComThreadRun:
     def test_a_quick_call_is_unaffected(self, worker):
         thread, _ = worker

@@ -28,7 +28,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Any, ParamSpec, TypeVar
 
 from solidedge_mcp.backends.logging import get_logger
@@ -46,6 +46,19 @@ except ImportError:  # pragma: no cover - non-Windows
 #: Seconds a caller waits for one COM call unless the environment says otherwise.
 DEFAULT_CALL_TIMEOUT = 120.0
 CALL_TIMEOUT_ENV = "SOLIDEDGE_MCP_CALL_TIMEOUT"
+
+#: While a call runs, the "Command Tips" box is looked for this often.
+_LOOK_SECONDS = 1.0
+
+
+def _close_command_tips() -> None:
+    """Answer the one box that comes by itself; see dialogs.close_command_tips."""
+    try:
+        from solidedge_mcp.backends.dialogs import close_command_tips
+
+        close_command_tips()
+    except Exception as exc:  # looking must never cost the call
+        _logger.debug(f"Could not look for the Command Tips box: {exc}")
 
 
 def call_timeout_seconds() -> float | None:
@@ -150,22 +163,26 @@ class ComThread:
         if stuck is not None:
             raise ComBusy(stuck["call"], stuck["running_seconds"])
 
+        _close_command_tips()
         started = time.monotonic()
         future = self._get_executor().submit(fn, *args, **kwargs)
         limit = call_timeout_seconds()
-        try:
-            return future.result(timeout=limit)
-        except TimeoutError:
+        while True:
+            left = None if limit is None else max(0.0, started + limit - time.monotonic())
+            wait([future], timeout=_LOOK_SECONDS if left is None else min(left, _LOOK_SECONDS))
             if future.done():
-                raise  # the call itself raised a TimeoutError; not ours
+                return future.result()
+            if left is None or left > 0:
+                _close_command_tips()
+                continue
             if future.cancel():
                 # Never started: it was queued behind a call that is still
                 # running normally. Nothing was sent to Solid Edge.
-                raise ComBusy("an earlier call", time.monotonic() - started) from None
+                raise ComBusy("an earlier call", time.monotonic() - started)
             with self._lock:
                 self._stuck = (future, name, started)
             _logger.warning(f"{name} exceeded {limit:g} s and is still running")
-            raise ComCallTimeout(name, limit or 0.0) from None
+            raise ComCallTimeout(name, limit or 0.0)
 
     def shutdown(self) -> None:
         with self._lock:

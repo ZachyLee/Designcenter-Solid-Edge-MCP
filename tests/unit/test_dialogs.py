@@ -74,3 +74,23 @@ def test_one_of_several_prefixes_is_enough(monkeypatch):
     prefixes = ("The requested modification", "The attempted modification")
     clicked, d = _run(monkeypatch, windows, prefixes)
     assert 7 in clicked and d.dismissed >= 1
+
+
+_TIPS = (
+    "Click OK to continue using Command Tips. Click Cancel to disable Command Tips.",
+    "The Command Tips are currently providing information about the interface.",
+)
+
+
+def test_command_tips_is_cancelled_and_nothing_else_is(monkeypatch):
+    pressed: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        dialogs, "click_dialog_button", lambda hwnd, button: pressed.append((hwnd, button)) or True
+    )
+    other = (3, "Solid Edge", ["This file exists. Do you want to overwrite it?", "OK", "Cancel"])
+    monkeypatch.setattr(dialogs, "_visible_dialogs", lambda: [other])
+    assert dialogs.close_command_tips() is False
+    tips = (4, "Command Tips", [*_TIPS, "OK", "Cancel", "&Help"])
+    monkeypatch.setattr(dialogs, "_visible_dialogs", lambda: [other, tips])
+    assert dialogs.close_command_tips() is True
+    assert pressed == [(4, "Cancel")]
