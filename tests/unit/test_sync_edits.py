@@ -317,6 +317,20 @@ def test_a_refused_move_is_tried_again_then_with_live_rules_then_in_steps(copies
     assert doc.boxes[7][0] == pytest.approx(0.45)
 
 
+def test_a_move_that_only_the_part_refuses_goes_on_to_the_next_way(copies):
+    doc = _Frame(answers=["refuse"] * 3)
+    sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert [each[1:] for each in doc.seen] == [(0.05, True)] * 3 + [(0.05, False)]
+    assert len(copies[1]) == 2 and copies[1][1].seen[0][1:] == (0.05, False)
+
+
+def test_a_part_that_refuses_every_way_is_unchanged_and_says_so(copies):
+    doc = _Frame(answers=["refuse"] * 9)
+    with pytest.raises(sync_edits.EditRefused, match="unchanged.*on the part.*E_FAIL"):
+        sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert doc.boxes[7][0] == 0.5 and not sync_edits.has_record(doc)
+
+
 def test_a_move_refused_in_every_way_leaves_the_part_alone(copies):
     copies[0].append(["refuse"] * 9)
     doc = _Frame()

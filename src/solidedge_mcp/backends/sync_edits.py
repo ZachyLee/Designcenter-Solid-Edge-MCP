@@ -640,6 +640,44 @@ def _move_in_steps(
                     raise
 
 
+def _way_on_a_copy(
+    doc: Any,
+    places: dict[Any, tuple[float, ...]],
+    ids: tuple[int, ...],
+    along: Vector,
+    distance: float,
+    only: bool,
+    ways: list[tuple[bool, int]],
+) -> int:
+    """Which of these ways (only_this_face, steps) gives the right shape on a copy of the part."""
+    refusal: Exception | None = None
+    with wall_trial.copy_of(doc) as copy:
+        ensure_synchronous(copy)
+        there = _same_places(places, copy, ids)
+        start, before = _state(copy), _boxes(copy)
+        for at, (rules_off, steps) in enumerate(ways):
+            try:
+                _move_in_steps(copy, there, along, distance, rules_off, steps)
+            except Exception as error:
+                refusal = error
+                if not _same_state(_state(copy), start):
+                    break
+                continue
+            shift = (along[0] * distance, along[1] * distance, along[2] * distance)
+            wrong = _wrong_move(before, _boxes(copy), there, shift, only or rules_off)
+            if wrong is None:
+                return at
+            raise EditRefused(
+                f"Nothing was moved: tried on a copy, the shape came out wrong: {wrong}. "
+                "Most often a face that belongs to the moved end was left out: an inner side, "
+                "a hole, a bracket. Read the faces again with query_body and choose them all."
+            )
+    raise EditRefused(
+        "Nothing was moved and the part is unchanged: Solid Edge refused it, in one go and in "
+        f"steps. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
+    ) from refusal
+
+
 def _move_together(
     doc: Any, ids: tuple[int, ...], along: Vector, distance: float, only: bool
 ) -> tuple[bool, _Boxes, tuple[int, ...], bool]:
@@ -652,47 +690,35 @@ def _move_together(
     places = _boxes(doc)
     if places is None:
         raise EditRefused("Nothing was moved: the faces of this part cannot be read to check it.")
-    way: tuple[bool, int] | None = None
-    refusal: Exception | None = None
-    with wall_trial.copy_of(doc) as copy:
-        ensure_synchronous(copy)
-        there = _same_places(places, copy, ids)
-        start, before = _state(copy), _boxes(copy)
-        # The same move of a welded frame was refused on 6 of 11 copies; 50 mm back was always
-        # refused and 10 mm was not (Solid Edge 2027, 31 Dec 2026). So: again, then the live
-        # rules the other way, then five steps.
-        for rules_off, steps in ((only, 1), (not only, 1), (only, 5)):
-            try:
-                _move_in_steps(copy, there, along, distance, rules_off, steps)
-            except Exception as error:
-                refusal = error
-                if not _same_state(_state(copy), start):
-                    break
-                continue
-            wrong = _wrong_move(before, _boxes(copy), there, shift, only or rules_off)
-            if wrong is None:
-                way = (rules_off, steps)
-                break
-            raise EditRefused(
-                f"Nothing was moved: tried on a copy, the shape came out wrong: {wrong}. "
-                "Most often a face that belongs to the moved end was left out: an inner side, "
-                "a hole, a bracket. Read the faces again with query_body and choose them all."
-            )
-    if way is None:
-        raise EditRefused(
-            "Nothing was moved: Solid Edge refused it on a copy of the part, in one go and in "
-            f"steps. Try a smaller distance. Solid Edge says: {refusal}"
-        ) from refusal
-    made = ensure_synchronous(doc)
-    here = _same_places(places, doc, ids)
-    before = _boxes(doc)
-    _move_in_steps(doc, here, along, distance, *way)
-    if wrong := _wrong_move(before, _boxes(doc), here, shift, only or way[0]):
+    # Solid Edge refuses the same move of a welded frame now and then, on the part also when it
+    # did it on the copy; 50 mm back was always refused and 10 mm was not (Solid Edge 2027,
+    # 31 Dec 2026). So: again, then the live rules the other way, then five steps.
+    ways = [(only, 1), (not only, 1), (only, 5)]
+    made = False
+    while True:
+        at = _way_on_a_copy(doc, places, ids, along, distance, only, ways)
+        rules_off, steps = ways[at]
+        made = ensure_synchronous(doc) or made
+        here = _same_places(places, doc, ids)
+        start, before = _state(doc), _boxes(doc)
+        try:
+            _move_in_steps(doc, here, along, distance, rules_off, steps)
+            break
+        except Exception as error:
+            if not _same_state(_state(doc), start):
+                raise
+            ways = ways[at + 1 :]
+            if not ways:
+                raise EditRefused(
+                    "Nothing was moved and the part is unchanged: Solid Edge did it on a copy "
+                    f"and refused it on the part. Ask for it once more. Solid Edge says: {error}"
+                ) from error
+    if wrong := _wrong_move(before, _boxes(doc), here, shift, only or rules_off):
         raise EditRefused(
             f"The part is WRONG now: {wrong}. It was right on a copy. Say so and do not save it. "
             "The exact part is in the file as it was before the edit."
         )
-    return made, before, here, way[0]
+    return made, before, here, rules_off
 
 
 def move_faces(
