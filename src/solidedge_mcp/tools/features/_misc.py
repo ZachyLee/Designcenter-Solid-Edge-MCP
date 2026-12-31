@@ -238,6 +238,7 @@ def face_operation(
     should stretch (the end, its inner sides, the holes and brackets there;
     query_body faces lists min and max) and only_this_face=true, so that
     the other end stays. The long faces in between follow by themselves.
+    It is tried on a copy first: a broken shape there is an error and the part stays.
     rotate_about_axis: angle in degrees about
     the axis from axis_x1/y1/z1 to axis_x2/y2/z2 (mm). Both leave no feature in
     the tree; undo_redo undoes them. resize_round: radius in mm for the round
