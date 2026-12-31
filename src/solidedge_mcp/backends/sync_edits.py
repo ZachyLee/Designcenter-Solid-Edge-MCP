@@ -590,6 +590,18 @@ def _same_places(
     return tuple(found)
 
 
+_LEFT_OUT = (
+    "Nothing was moved and the part is unchanged: tried on a copy, the shape came out wrong: {}. "
+    "Most often a face that belongs to the moved end was left out: an inner side, a hole, a "
+    "bracket. Read the faces again with query_body and choose them all."
+)
+
+
+def _gone(before: _Boxes, after: _Boxes) -> str | None:
+    gone = [each for each in before or () if each not in (after or before or ())]
+    return f"{len(gone)} faces are gone, such as {gone[:_MOST_IDS_LISTED]}" if gone else None
+
+
 def _wrong_move(
     before: _Boxes, after: _Boxes, ids: tuple[int, ...], shift: Vector, alone: bool
 ) -> str | None:
@@ -600,8 +612,8 @@ def _wrong_move(
     """
     if before is None or after is None:
         return "its faces cannot be read, so the result cannot be checked"
-    if gone := [each for each in before if each not in after]:
-        return f"{len(gone)} faces are gone, such as {gone[:_MOST_IDS_LISTED]}"
+    if gone := _gone(before, after):
+        return gone
     if more := [each for each in after if each not in before]:
         return f"{len(more)} faces are new"
 
@@ -662,21 +674,21 @@ def _way_on_a_copy(
                 _move_in_steps(copy, there, along, distance, rules_off, steps)
             except Exception as error:
                 refusal = error
-                if not _same_state(_state(copy), start):
+                if _same_state(_state(copy), start):
+                    continue
+                # A step that broke the copy makes the next one fail: a chosen face is gone.
+                lost = _gone(before, _boxes(copy))
+                if lost is None:
                     break
-                continue
+                raise EditRefused(_LEFT_OUT.format(lost)) from error
             shift = (along[0] * distance, along[1] * distance, along[2] * distance)
             wrong = _wrong_move(before, _boxes(copy), there, shift, only or rules_off)
             if wrong is None:
                 return at
-            raise EditRefused(
-                f"Nothing was moved: tried on a copy, the shape came out wrong: {wrong}. "
-                "Most often a face that belongs to the moved end was left out: an inner side, "
-                "a hole, a bracket. Read the faces again with query_body and choose them all."
-            )
+            raise EditRefused(_LEFT_OUT.format(wrong))
     raise EditRefused(
-        "Nothing was moved and the part is unchanged: Solid Edge refused it, in steps and in "
-        f"one go. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
+        "Nothing was moved and the part is unchanged: Solid Edge refused it on a "
+        f"copy. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
     ) from refusal
 
 

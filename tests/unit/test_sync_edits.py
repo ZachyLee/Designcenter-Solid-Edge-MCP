@@ -300,6 +300,14 @@ def test_a_wrong_shape_on_the_copy_leaves_the_part_alone(copies):
     assert doc.seen == [] and not sync_edits.has_record(doc)
 
 
+def test_a_chosen_face_lost_in_the_first_step_is_told_as_a_face_left_out(copies):
+    copies[0].append(["break"])  # the second step does not find face 12 any more
+    doc = _Frame()
+    with pytest.raises(sync_edits.EditRefused, match="1 faces are gone.*left out") as told:
+        sync_edits.move_faces(doc, [7, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert "steps" not in str(told.value) and doc.seen == []
+
+
 def test_a_wrong_shape_on_the_part_itself_is_told(copies):
     doc = _Frame(answers=["break"])
     with pytest.raises(sync_edits.EditRefused, match="WRONG now"):
