@@ -6,6 +6,20 @@ at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 
 ## 2026-12-31
 
+### Sheet metal: a cut that took Solid Edge down, one wall of an L or a U, and the thickness
+
+Found on Solid Edge 2027. The tool count stays 122.
+
+- `create_primitive_cutout` on a synchronous sheet metal part ended Solid Edge with everything open in it, also for one cut in
+  a flat plate: 15 of 15 (`CylinderFeatures`, `BoxFeatures` and `SphereFeatures` `AddCutout*`, 0x800706BE). These calls are not
+  made there any more. The cut is a step in ordered mode, which is then made synchronous. That works for a round or a square
+  cut through the sheet, also through two walls. Solid Edge refuses it for a ball and for a pocket: the part then stays in
+  ordered mode, because a step does not show in synchronous mode, and `note` in the reply says so.
+- `manage_sketch` `close` with `closed=false` joins lines and arcs whose ends touch. Before, `create_sheet_metal_base` along an
+  L or a U gave one wall and no error.
+- `create_sheet_metal_base` gives an empty part the `thickness` asked for. Before, the sheet was 1 mm and the reply said what
+  was asked. A part that has sheet keeps its thickness, and another one is refused.
+
 ### Solid Edge 2027
 
 Checked on 227.00.00.127: the live sweep gives the same answer as Solid Edge 2026 in all 134 cases.

@@ -122,6 +122,47 @@ class PrimitiveMixin:
             return False
         return any(each["type"] != "body" for each in enumerate_features(doc))
 
+    @staticmethod
+    def _is_sheet(doc: Any) -> bool:
+        """True for sheet metal with a body. Never cut it directly in synchronous mode.
+
+        BoxFeatures, CylinderFeatures and SphereFeatures AddCutout* then take Solid Edge down
+        with everything open in it: 15 of 15 (Solid Edge 2027, 31 Dec 2026).
+        """
+        sheet = com_get(doc, "Type") == DocumentTypeConstants.igSheetMetalDocument
+        return sheet and bool(com_get(doc.Models, "Count", 0))
+
+    def _cut_as_step(
+        self, doc: Any, reply: dict[str, Any], step: Callable[[], dict[str, Any] | None]
+    ) -> dict[str, Any]:
+        """Make the cut as a step; in a synchronous part, then make that step synchronous too."""
+        if _is_ordered(doc):
+            return step() or reply
+        doc.ModelingMode = ModelingModeConstants.seModelingModeOrdered
+        made = False
+        try:
+            error = step()
+            made = error is None
+        finally:
+            if not made:
+                doc.ModelingMode = ModelingModeConstants.seModelingModeSynchronous
+        if error:
+            return error
+        volume = float(doc.Models.Item(1).Body.Volume)
+        try:
+            sync_edits.ensure_synchronous(doc)
+        except Exception as e:
+            _logger.info(f"The cut stays a step: {e}")
+        # A step that stays ordered is not in the synchronous shape: the cut would be out of sight.
+        if _is_ordered(doc) or abs(float(doc.Models.Item(1).Body.Volume) - volume) > 1e-12:
+            doc.ModelingMode = ModelingModeConstants.seModelingModeOrdered
+            reply["note"] = (
+                "The part is in ordered mode now, with the cut as a step. In synchronous mode the "
+                "cut does not show, so stay in ordered mode, and make flanges before the cuts."
+            )
+        self.sketch_manager.drop_dead_sketch()
+        return reply
+
     def _ready_for_shape(self, doc: Any) -> dict[str, Any] | None:
         """Get a part without history ready for a direct change: an imported body opens ordered."""
         if _is_ordered(doc) and com_get(doc.Models, "Count", 0):
@@ -571,9 +612,11 @@ class PrimitiveMixin:
                 "corner1": [x1, y1, z1],
                 "corner2": [x2, y2, z2],
             }
-            if self._has_history(doc):
+            if self._has_history(doc) or self._is_sheet(doc):
                 points = (x1, y1, z1), (x2, y2, z2)
-                return self._box_step(doc, plane_index, True, *points) or reply
+                return self._cut_as_step(
+                    doc, reply, lambda: self._box_step(doc, plane_index, True, *points)
+                )
             err = self._ready_for_shape(doc)
             if err:
                 return err
@@ -806,8 +849,12 @@ class PrimitiveMixin:
                 "height": height,
             }
             point = (center_x, center_y, center_z)
-            if self._has_history(doc):
-                return self._round_step(doc, plane_index, True, point, radius, height) or reply
+            if self._has_history(doc) or self._is_sheet(doc):
+                return self._cut_as_step(
+                    doc,
+                    reply,
+                    lambda: self._round_step(doc, plane_index, True, point, radius, height),
+                )
             err = self._ready_for_shape(doc)
             if err:
                 return err
@@ -871,8 +918,12 @@ class PrimitiveMixin:
                 "radius": radius,
             }
             point = (center_x, center_y, center_z)
-            if self._has_history(doc):
-                return self._round_step(doc, plane_index, True, point, radius, None) or reply
+            if self._has_history(doc) or self._is_sheet(doc):
+                return self._cut_as_step(
+                    doc,
+                    reply,
+                    lambda: self._round_step(doc, plane_index, True, point, radius, None),
+                )
             err = self._ready_for_shape(doc)
             if err:
                 return err

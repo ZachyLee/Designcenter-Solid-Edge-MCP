@@ -395,6 +395,15 @@ class TestCreateBend:
 # ============================================================================
 
 
+@pytest.fixture
+def one_mm(managers):
+    """A new sheet metal document: 1 mm thick."""
+    variable = managers[2].Variables.Translate.return_value
+    variable.Value = 0.001
+    return variable
+
+
+@pytest.mark.usefixtures("one_mm")
 class TestCreateBaseFlange:
     def test_success(self, feature_mgr, managers):
         _, _, doc, models, _, profile = managers
@@ -430,6 +439,45 @@ class TestCreateBaseFlange:
         models.AddBaseContourFlange.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("make", "args", "call"),
+    [
+        ("create_base_flange", (0.02, 0.002), "AddBaseContourFlange"),
+        ("create_base_tab", (0.002,), "AddBaseTab"),
+        (
+            "create_base_contour_flange_advanced",
+            (0.002, 0.002, "Default", 0.03),
+            "AddBaseContourFlangeByBendDeductionOrBendAllowance",
+        ),
+        ("create_base_tab_multi_profile", (0.002,), "AddBaseTabWithMultipleProfiles"),
+    ],
+)
+class TestThickness:
+    """The base calls take no thickness: the document has it, and it was only echoed before."""
+
+    def test_an_empty_part_gets_it(self, feature_mgr, managers, one_mm, make, args, call):
+        models = managers[3]
+        models.Count = 0
+        seen = []
+        getattr(models, call).side_effect = lambda *_: seen.append(one_mm.Value)
+        result = getattr(feature_mgr, make)(*args)
+        assert result["thickness"] == 0.002
+        assert seen == [0.002]  # set before the sheet is made
+        managers[2].Variables.Translate.assert_called_with("MaterialThickness")
+
+    def test_a_part_with_sheet_keeps_its_own(self, feature_mgr, managers, one_mm, make, args, call):
+        result = getattr(feature_mgr, make)(*args)
+        assert "This part is 1 mm thick" in result["error"]
+        assert one_mm.Value == 0.001
+        getattr(managers[3], call).assert_not_called()
+
+    def test_none_asked_says_the_real_one(self, feature_mgr, managers, one_mm, make, args, call):
+        args = tuple(0.0 if each == 0.002 else each for each in args)
+        result = getattr(feature_mgr, make)(*args)
+        assert result["thickness"] == 0.001
+
+
+@pytest.mark.usefixtures("one_mm")
 class TestCreateBaseTab:
     def test_success(self, feature_mgr, managers):
         _, _, _, models, _, profile = managers
@@ -448,6 +496,7 @@ class TestCreateBaseTab:
         models.AddBaseTab.assert_not_called()
 
 
+@pytest.mark.usefixtures("one_mm")
 class TestCreateBaseTabMultiProfile:
     def test_success(self, feature_mgr, managers):
         _, sketch_mgr, _, models, _, _ = managers
@@ -474,6 +523,7 @@ class TestCreateBaseTabMultiProfile:
         models.AddBaseTabWithMultipleProfiles.assert_not_called()
 
 
+@pytest.mark.usefixtures("one_mm")
 class TestCreateBaseContourFlangeAdvanced:
     def test_success(self, feature_mgr, managers):
         _, _, _, models, _, profile = managers

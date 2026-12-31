@@ -95,6 +95,35 @@ class TestCloseSketch:
         sm.close_sketch(closed=False)
         profile.End.assert_called_once_with(0)  # igProfileDefault
 
+    def test_an_open_profile_gets_its_touching_ends_joined(self, sketch_mgr):
+        """Lines that only touch gave a contour flange one wall of the L or the U."""
+
+        def piece(start, end):
+            item = MagicMock()
+            item.GetStartPoint.return_value, item.GetEndPoint.return_value = start, end
+            return item
+
+        sm, _ = sketch_mgr
+        wall, floor = piece((0, 0.04), (0, 0)), piece((0.05, 0), (0, 0))
+        arc, far = piece((0.05, 0), (0.06, 0.01)), piece((1, 1), (2, 2))
+        profile = _profile_with_geometry(lines=[wall, floor, far], arcs=[arc])
+        profile.End.side_effect = lambda _: calls.append(join.call_count) or 0
+        join, calls = profile.Relations2d.AddKeypoint, []
+        join.side_effect = [None, Exception("joined before")]
+        sm.active_profile = profile
+        assert sm.close_sketch(closed=False)["status"] == "closed"
+        assert [each.args for each in join.call_args_list] == [
+            (wall, 1, floor, 1),
+            (floor, 0, arc, 0),
+        ]
+        assert calls == [2]  # before the profile is ended
+
+    def test_a_closed_profile_is_joined_by_solid_edge(self, sketch_mgr):
+        sm, _ = sketch_mgr
+        profile = self._profile(sm)
+        sm.close_sketch(closed=True)
+        profile.Relations2d.AddKeypoint.assert_not_called()
+
     def test_refaxis_forces_revolve_flag(self, sketch_mgr):
         sm, _ = sketch_mgr
         profile = self._profile(sm, end_ret=0)
