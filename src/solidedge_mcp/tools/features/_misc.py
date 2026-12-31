@@ -233,6 +233,11 @@ def face_operation(
     move: distance in mm along direction_x/y/z (any length; all zero = the
     face's own outward normal, so a plus distance makes the part longer there
     and a minus distance shorter; a minus distance goes against the direction).
+    Several faces together: face_ids, with a direction. To make a hollow or welded
+    frame longer, give every face that lies wholly beyond the place where it
+    should stretch (the end, its inner sides, the holes and brackets there;
+    query_body faces lists min and max) and only_this_face=true, so that
+    the other end stays. The long faces in between follow by themselves.
     rotate_about_axis: angle in degrees about
     the axis from axis_x1/y1/z1 to axis_x2/y2/z2 (mm). Both leave no feature in
     the tree; undo_redo undoes them. resize_round: radius in mm for the round
@@ -317,6 +322,17 @@ def face_operation(
         case "move":
             given = (direction_x, direction_y, direction_z)
             direction = given if any(given) else None
+            if face_ids and len(face_ids) > 1:
+                # shortcut: no wall check here, the reply says so; each face alone would ask
+                # about walls that move along. Measure on a copy when a thin wall slips through.
+                return feature_manager.move_faces(
+                    face_ids=face_ids,
+                    distance=distance,
+                    direction=direction,
+                    only_this_face=only_this_face,
+                )
+            if face_ids:
+                face_id = face_ids[0]
             if not allow_thin_wall and (
                 ask := feature_manager.before_cut(
                     walls.before_move, face_index, face_id, distance, direction, only_this_face

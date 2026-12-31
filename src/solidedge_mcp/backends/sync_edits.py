@@ -134,7 +134,7 @@ Vector = tuple[float, float, float]
 _Boxes = dict[Any, tuple[float, ...]] | None
 # Per entry: the document's full name, the names of the features it then had, its volume and face
 # count before the edit, then what to run again.
-#   ("move", face_id, direction, distance, only_this_face)
+#   ("move", face_id or a tuple of them, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
 #   ("radiate", face_ids, old_radius, new_radius, only_this_face)
 #   ("tab", None), ("convert", None)
@@ -171,6 +171,10 @@ def _face(model: Any, face_index: int, face_id: int = -1) -> Any:
     if face_index < 0 or face_index >= count:
         raise ValueError(f"Invalid face index: {face_index}. Body has {count} faces.")
     return faces.Item(face_index + 1)
+
+
+def _faces(model: Any, face_ids: tuple[int, ...]) -> list[Any]:
+    return [_face(model, 0, face_id) for face_id in face_ids]
 
 
 def _flat(values: Any) -> list[float]:
@@ -321,19 +325,19 @@ def _edit_once(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple
     return made, before
 
 
-def _move(doc: Any, face: Any, direction: Vector, distance: float) -> None:
+def _move(doc: Any, faces: list[Any], direction: Vector, distance: float) -> None:
     # SyncLinearMove ignores the sign of the distance (Solid Edge 2026: -10 mm moved the
     # face +10 mm), so a minus distance turns the direction round.
     if distance < 0:
         direction = (-direction[0], -direction[1], -direction[2])
         distance = -distance
-    low, high = face_box(face)
+    low, high = face_box(faces[0])
     x, y, z = ((low[axis] + high[axis]) / 2 for axis in range(3))
     # SyncLinearMove(count, faces, connected faces, precedence, from point object,
     #   from x, y, z, direction x, y, z, to point object, distance, copy, detach).
     _model(doc).SyncLinearMove(
-        1,
-        [face],
+        len(faces),
+        faces,
         _CONNECTED_EXTEND_TRIM,
         _PRECEDENCE_SELECTED,
         None,
@@ -541,7 +545,7 @@ def move_face(
 
     # Looked up again on each try: making the body synchronous can stale the face.
     def run() -> None:
-        _move(doc, _face(_model(doc), face_index, face_id), along, distance)
+        _move(doc, [_face(_model(doc), face_index, face_id)], along, distance)
 
     state = _state(doc)
     made, before = _edit(doc, only_this_face, run)
@@ -558,6 +562,50 @@ def move_face(
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, moves the face back.",
+    }
+
+
+def move_faces(
+    doc: Any,
+    face_ids: list[int],
+    distance: float,
+    direction: Vector | None,
+    only_this_face: bool = False,
+) -> dict[str, Any]:
+    """Move several faces together by ``distance`` along ``direction``, in one edit.
+
+    A hollow frame gets longer only this way: its end, the inner side of that end and the holes
+    there have to go at the same time (gap of 20 Dec 2026).
+    """
+    ids = tuple(dict.fromkeys(face_ids))
+    if any(face_id < 0 for face_id in ids):
+        raise ValueError("face_ids holds a number under 0. Read the ids with query_body.")
+    length = math.hypot(*direction) if direction else 0.0
+    if direction is None or length == 0:
+        raise ValueError(
+            "Several faces have no common normal: give direction_x, direction_y, direction_z."
+        )
+    along = (direction[0] / length, direction[1] / length, direction[2] / length)
+    _faces(_model(doc), ids)  # an unknown id is told before anything changes
+
+    # Looked up again on each try: making the body synchronous can stale the faces.
+    def run() -> None:
+        _move(doc, _faces(_model(doc), ids), along, distance)
+
+    state = _state(doc)
+    made, before = _edit(doc, only_this_face, run)
+    _remember(doc, state, ("move", ids, along, distance, only_this_face))
+    return {
+        "status": "moved",
+        "type": "face_move",
+        "face_ids": list(ids),
+        "direction": list(along),
+        "distance": distance,
+        **_followers(before, doc),
+        "made_synchronous": made,
+        "live_rules": _rules(only_this_face),
+        "note": "Walls were not checked for this move: measure them before saying it is done.",
+        "undo": "undo_redo, action undo, moves the faces back.",
     }
 
 
@@ -1104,7 +1152,11 @@ def _again(
 
     if kind == "move":
         _, _, along, distance, only = entry
-        _, before = _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
+
+        def faces() -> list[Any]:
+            return [face()] if type(face_id) is not tuple else _faces(_model(doc), face_id)
+
+        _, before = _edit(doc, only, lambda: _move(doc, faces(), along, sign * distance))
         return {
             "type": "face_move",
             "face_id": face_id,

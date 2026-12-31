@@ -215,6 +215,39 @@ def test_only_this_face_switches_live_rules_off_and_always_back_on():
     assert doc.rules_log == [True, False, True, False]
 
 
+def test_several_faces_move_in_one_edit_and_go_back_together():
+    doc = _Doc(ordered=False)
+    seen = []
+
+    def move(count, faces, connected, precedence, *rest):
+        assert count == len(faces) and (connected, precedence) == (0, 1)
+        seen.append(([face.ID for face in faces], rest[4:7], rest[8], doc.rules_off))
+
+    doc.model.SyncLinearMove.side_effect = move
+    reply = sync_edits.move_faces(doc, [7, 11, 12, 7], 0.05, (2.0, 0.0, 0.0), True)
+    assert reply["face_ids"] == [7, 11, 12] and "not checked" in reply["note"]
+    assert sync_edits.undo(doc)["status"] == "undone"
+    assert seen == [
+        ([7, 11, 12], (1.0, 0.0, 0.0), 0.05, True),
+        ([7, 11, 12], (-1.0, 0.0, 0.0), 0.05, True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ids", "direction", "says"),
+    [
+        ([7, 11], None, "direction"),
+        ([7, 99], (1.0, 0.0, 0.0), "99"),
+        ([7, -1], (1, 0, 0), "under 0"),
+    ],
+)
+def test_several_faces_are_refused_before_anything_moves(ids, direction, says):
+    doc = _Doc(ordered=False)
+    with pytest.raises(ValueError, match=says):
+        sync_edits.move_faces(doc, ids, 0.05, direction)
+    assert doc.calls == [] and not sync_edits.has_record(doc)
+
+
 def test_undo_moves_the_face_back_by_its_id_and_redo_moves_it_again():
     doc = _Doc()
     sync_edits.move_face(doc, 1, 0.01)
