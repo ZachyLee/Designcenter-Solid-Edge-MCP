@@ -38,6 +38,8 @@ from typing import Any
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
+from solidedge_mcp.tools._units import LENGTH_PARAMS, MM_PER_M
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 OUT_MD = REPO / "reference" / "LIVE_SWEEP.md"
 OUT_JSON = pathlib.Path(tempfile.gettempdir()) / "solidedge_live_sweep.json"
@@ -652,6 +654,20 @@ CASES: list[Case] = [
 
 
 # --------------------------------------------------------------------- run
+def in_mm(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` as the server takes them: lengths in mm. The cases above are in metres."""
+    lengths = LENGTH_PARAMS.get(tool, frozenset())
+
+    def scale(value: Any) -> Any:
+        if isinstance(value, (list, tuple)):
+            return [scale(item) for item in value]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return round(value * MM_PER_M, 9)
+        return value
+
+    return {key: scale(value) if key in lengths else value for key, value in args.items()}
+
+
 def unwrap(res: Any) -> Any:
     if getattr(res, "data", None) is not None:
         return res.data
@@ -754,7 +770,8 @@ async def main() -> int:
 
         async def raw(tool: str, **kw: Any) -> Any:
             try:
-                return unwrap(await asyncio.wait_for(c.call_tool(tool, kw), timeout=CALL_TIMEOUT))
+                call = c.call_tool(tool, in_mm(tool, kw))
+                return unwrap(await asyncio.wait_for(call, timeout=CALL_TIMEOUT))
             except Exception as exc:  # noqa: BLE001
                 return {
                     "error": f"{type(exc).__name__}: {str(exc)[:160]}",
@@ -794,7 +811,7 @@ async def main() -> int:
                 if isinstance(r, dict) and "error" in r:
                     setup_failed = f"{tool}: {str(r['error'])[:120]}"
                     break
-            args_str = json.dumps(case.args, default=str)[:110]
+            args_str = json.dumps(in_mm(case.tool, case.args), default=str)[:110]
             if setup_failed:
                 row = Row(case.tool, args_str, case.ctx, "SETUP", setup_failed, case.note)
             else:
