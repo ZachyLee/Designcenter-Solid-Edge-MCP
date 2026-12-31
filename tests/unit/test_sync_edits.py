@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from unittest.mock import MagicMock
 
@@ -213,6 +214,166 @@ def test_only_this_face_switches_live_rules_off_and_always_back_on():
     with pytest.raises(RuntimeError):
         sync_edits.move_face(doc, 1, 0.01, only_this_face=True)
     assert doc.rules_log == [True, False, True, False]
+
+
+class _Frame:
+    """A hollow post along x: ends 7 and 11 (inner), a hole 12, far end 3, a side 5."""
+
+    def __init__(self, name="frame.par", answers=()):
+        self.FullName = name
+        self.Type = 1
+        self.ModelingMode = 1
+        self.boxes = {
+            3: [0.0, 0, 0, 0.0, 1, 1],
+            5: [0.0, 0, 0, 0.5, 1, 1],
+            7: [0.5, 0, 0, 0.5, 1, 1],
+            11: [0.49, 0, 0, 0.49, 1, 1],
+            12: [0.45, 0, 0, 0.46, 1, 1],
+        }
+        self.answers = list(answers)  # per move: "" works, "refuse", "break"
+        self.seen = []
+        self.rules_off = False
+        self.model = MagicMock()
+        self.model.Features.Count = 0
+        self.model.ScaleBodyFeatures.Count = 0
+        self.model.Body.Faces.side_effect = lambda query: _Faces(self._faces())
+        self.model.Body.GetFaceByFaceID.side_effect = lambda face_id: next(
+            (face for face in self._faces() if face_id == face.ID), None
+        )
+        self.model.SyncLinearMove.side_effect = self._move
+        self.Models = MagicMock(Count=1)
+        self.Models.Item.return_value = self.model
+
+    def _faces(self):
+        type(self.model.Body).Volume = self.boxes[5][3]
+        return [_Face(face_id, box, (1, 0, 0)) for face_id, box in self.boxes.items()]
+
+    def SuspendLiveRules(self, off):  # noqa: N802 - COM member name
+        self.rules_off = off
+
+    def _move(self, count, faces, connected, precedence, *rest):
+        assert count == len(faces) and (connected, precedence) == (0, 1)
+        self.seen.append(([face.ID for face in faces], round(rest[4] * rest[8], 6), self.rules_off))
+        answer = self.answers.pop(0) if self.answers else ""
+        if answer == "refuse":
+            raise RuntimeError("E_FAIL")
+        if answer == "break":
+            del self.boxes[12]
+        for face in faces:
+            if face.ID in self.boxes:
+                self.boxes[face.ID][0] += rest[4] * rest[8]
+                self.boxes[face.ID][3] += rest[4] * rest[8]
+        self.boxes[5][3] += rest[4] * rest[8]
+
+
+@pytest.fixture
+def copies(monkeypatch):
+    """The answers for each copy that is made to try a move on, and the copies themselves."""
+    answers, made = [], []
+
+    @contextlib.contextmanager
+    def copy_of(doc):
+        copy = _Frame("trial.par", answers.pop(0) if answers else ())
+        copy.boxes = {face_id: list(box) for face_id, box in doc.boxes.items()}
+        made.append(copy)
+        yield copy
+
+    monkeypatch.setattr(sync_edits.wall_trial, "copy_of", copy_of)
+    return answers, made
+
+
+def test_several_faces_move_in_one_edit_and_go_back_together(copies):
+    doc = _Frame()
+    reply = sync_edits.move_faces(doc, [7, 11, 12, 7], 0.05, (2.0, 0.0, 0.0), True)
+    assert reply["face_ids"] == [7, 11, 12] and "Walls were not checked" in reply["note"]
+    undone = sync_edits.undo(doc)
+    assert undone["status"] == "undone" and undone["as_before"] is True
+    assert doc.seen == [([7, 11, 12], 0.01, True)] * 5 + [([7, 11, 12], -0.01, True)] * 5
+    assert len(copies[1]) == 2
+
+
+def test_a_wrong_shape_on_the_copy_leaves_the_part_alone(copies):
+    copies[0].append(["break"])
+    doc = _Frame()
+    with pytest.raises(sync_edits.EditRefused, match="1 faces are gone.*left out"):
+        sync_edits.move_faces(doc, [7, 11], 0.05, (1.0, 0.0, 0.0), True)
+    assert doc.seen == [] and not sync_edits.has_record(doc)
+
+
+def test_a_chosen_face_lost_in_the_first_step_is_told_as_a_face_left_out(copies):
+    copies[0].append(["break"])  # the second step does not find face 12 any more
+    doc = _Frame()
+    with pytest.raises(sync_edits.EditRefused, match="1 faces are gone.*left out") as told:
+        sync_edits.move_faces(doc, [7, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert "steps" not in str(told.value) and doc.seen == []
+
+
+def test_a_wrong_shape_on_the_part_itself_is_told(copies):
+    doc = _Frame(answers=["break"])
+    with pytest.raises(sync_edits.EditRefused, match="WRONG now"):
+        sync_edits.move_faces(doc, [7, 11], 0.05, (1.0, 0.0, 0.0), True)
+
+
+def test_a_refused_step_is_tried_again_then_one_go_then_with_live_rules(copies):
+    copies[0].append(["refuse"] * 6)
+    doc = _Frame(answers=["refuse"])
+    sync_edits.move_faces(doc, [7, 11, 12], -0.05, (1.0, 0.0, 0.0), True)
+    assert [each[1:] for each in copies[1][0].seen] == (
+        [(-0.01, True)] * 3 + [(-0.05, True)] * 3 + [(-0.01, False)] * 5
+    )
+    assert [each[1:] for each in doc.seen] == [(-0.01, False)] * 6
+    assert doc.boxes[7][0] == pytest.approx(0.45)
+
+
+@pytest.mark.parametrize(("distance", "steps"), [(0.004, 1), (0.03, 3), (0.031, 4), (1.0, 20)])
+def test_a_long_move_goes_in_small_steps(copies, distance, steps):
+    doc = _Frame()
+    sync_edits.move_faces(doc, [7, 11, 12], distance, (1.0, 0.0, 0.0), True)
+    assert len(doc.seen) == steps
+    assert doc.boxes[7][0] == pytest.approx(0.5 + distance)
+
+
+def test_a_move_that_stops_partway_says_how_far_it_came(copies):
+    doc = _Frame(answers=["", "", "refuse", "refuse", "refuse"])
+    with pytest.raises(sync_edits.EditRefused, match="only 2 of 5"):
+        sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
+
+
+def test_a_move_that_only_the_part_refuses_goes_on_to_the_next_way(copies):
+    doc = _Frame(answers=["refuse"] * 3)
+    sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert [each[1:] for each in doc.seen] == [(0.01, True)] * 3 + [(0.05, True)]
+    assert len(copies[1]) == 2 and copies[1][1].seen[0][1:] == (0.05, True)
+
+
+def test_a_part_that_refuses_every_way_is_unchanged_and_says_so(copies):
+    doc = _Frame(answers=["refuse"] * 9)
+    with pytest.raises(sync_edits.EditRefused, match="unchanged.*on the part.*E_FAIL"):
+        sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
+    assert doc.boxes[7][0] == 0.5 and not sync_edits.has_record(doc)
+
+
+def test_a_move_refused_in_every_way_leaves_the_part_alone(copies):
+    copies[0].append(["refuse"] * 9)
+    doc = _Frame()
+    with pytest.raises(sync_edits.EditRefused, match="Nothing was moved.*E_FAIL"):
+        sync_edits.move_faces(doc, [7, 11, 12], -0.05, (1.0, 0.0, 0.0), True)
+    assert doc.seen == []
+
+
+@pytest.mark.parametrize(
+    ("ids", "direction", "says"),
+    [
+        ([7, 11], None, "direction"),
+        ([7, 99], (1.0, 0.0, 0.0), "99"),
+        ([7, -1], (1, 0, 0), "under 0"),
+    ],
+)
+def test_several_faces_are_refused_before_anything_moves(ids, direction, says):
+    doc = _Doc(ordered=False)
+    with pytest.raises(ValueError, match=says):
+        sync_edits.move_faces(doc, ids, 0.05, direction)
+    assert doc.calls == [] and not sync_edits.has_record(doc)
 
 
 def test_undo_moves_the_face_back_by_its_id_and_redo_moves_it_again():

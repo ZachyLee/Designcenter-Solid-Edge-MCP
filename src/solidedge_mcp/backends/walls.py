@@ -392,7 +392,7 @@ def _tried(
             copy,
             False,
             lambda: sync_edits._move(
-                copy, sync_edits._face(sync_edits._model(copy), 0, face), way, distance
+                copy, [sync_edits._face(sync_edits._model(copy), 0, face)], way, distance
             ),
         )
         expected = _after_move(before, face, normal, inwards)

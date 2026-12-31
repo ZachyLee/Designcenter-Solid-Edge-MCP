@@ -1288,6 +1288,15 @@ class TestFaceOperation:
         assert mock_mgr.move_face.call_args.kwargs["direction"] == (0.0, 0.0, -1.0)
         assert mock_mgr.move_face.call_args.kwargs["only_this_face"] is True
 
+    def test_move_of_several_faces(self, mock_mgr):
+        face_operation(type="move", face_ids=[7, 9], distance=0.01, direction_x=1.0)
+        mock_mgr.move_faces.assert_called_once_with(
+            face_ids=[7, 9], distance=0.01, direction=(1.0, 0.0, 0.0), only_this_face=False
+        )
+        mock_mgr.move_face.assert_not_called()
+        face_operation(type="move", face_ids=[7], distance=0.01)
+        assert mock_mgr.move_face.call_args.kwargs["face_id"] == 7
+
     def test_resize_cylinder_passes_the_new_radius(self, mock_mgr):
         face_operation(type="resize_cylinder", face_id=4, radius=0.015, all_equal=True)
         mock_mgr.resize_cylinder.assert_called_once_with(

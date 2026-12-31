@@ -57,6 +57,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
+from . import wall_trial
 from .comutil import com_get, late_bound
 from .constants import DocumentTypeConstants, FaceQueryConstants
 from .dialogs import dismiss_informational_dialog
@@ -119,6 +120,10 @@ class ConvertRefused(RuntimeError):
 
 #: Two radii closer than this (metres) are the same radius.
 _SAME_RADIUS = 1e-9
+#: The longest step (metres) of a move of several faces.
+_SAFE_STEP = 0.01
+#: Two places closer than this (metres) are the same place.
+_SAME_PLACE = 1e-6
 #: No new hole is started after this long: the app gives one call 600 s.
 _MOST_SECONDS = 300.0
 
@@ -134,7 +139,7 @@ Vector = tuple[float, float, float]
 _Boxes = dict[Any, tuple[float, ...]] | None
 # Per entry: the document's full name, the names of the features it then had, its volume and face
 # count before the edit, then what to run again.
-#   ("move", face_id, direction, distance, only_this_face)
+#   ("move", face_id or a tuple of them, direction, distance, only_this_face)
 #   ("turn", face_id, axis_point1, axis_point2, angle, only_this_face)
 #   ("radiate", face_ids, old_radius, new_radius, only_this_face)
 #   ("tab", None), ("convert", None)
@@ -171,6 +176,10 @@ def _face(model: Any, face_index: int, face_id: int = -1) -> Any:
     if face_index < 0 or face_index >= count:
         raise ValueError(f"Invalid face index: {face_index}. Body has {count} faces.")
     return faces.Item(face_index + 1)
+
+
+def _faces(model: Any, face_ids: tuple[int, ...]) -> list[Any]:
+    return [_face(model, 0, face_id) for face_id in face_ids]
 
 
 def _flat(values: Any) -> list[float]:
@@ -321,19 +330,19 @@ def _edit_once(doc: Any, only_this_face: bool, run: Callable[[], None]) -> tuple
     return made, before
 
 
-def _move(doc: Any, face: Any, direction: Vector, distance: float) -> None:
+def _move(doc: Any, faces: list[Any], direction: Vector, distance: float) -> None:
     # SyncLinearMove ignores the sign of the distance (Solid Edge 2026: -10 mm moved the
     # face +10 mm), so a minus distance turns the direction round.
     if distance < 0:
         direction = (-direction[0], -direction[1], -direction[2])
         distance = -distance
-    low, high = face_box(face)
+    low, high = face_box(faces[0])
     x, y, z = ((low[axis] + high[axis]) / 2 for axis in range(3))
     # SyncLinearMove(count, faces, connected faces, precedence, from point object,
     #   from x, y, z, direction x, y, z, to point object, distance, copy, detach).
     _model(doc).SyncLinearMove(
-        1,
-        [face],
+        len(faces),
+        faces,
         _CONNECTED_EXTEND_TRIM,
         _PRECEDENCE_SELECTED,
         None,
@@ -541,7 +550,7 @@ def move_face(
 
     # Looked up again on each try: making the body synchronous can stale the face.
     def run() -> None:
-        _move(doc, _face(_model(doc), face_index, face_id), along, distance)
+        _move(doc, [_face(_model(doc), face_index, face_id)], along, distance)
 
     state = _state(doc)
     made, before = _edit(doc, only_this_face, run)
@@ -558,6 +567,216 @@ def move_face(
         "made_synchronous": made,
         "live_rules": _rules(only_this_face),
         "undo": "undo_redo, action undo, moves the face back.",
+    }
+
+
+def _same_places(
+    old: dict[Any, tuple[float, ...]], doc: Any, ids: tuple[int, ...]
+) -> tuple[int, ...]:
+    """The ids that ``doc`` has for these faces: a copy or a convert can number them anew."""
+    now = _boxes(doc) or {}
+
+    def near(face_id: Any, box: tuple[float, ...]) -> bool:
+        return face_id in now and math.dist(now[face_id], box) < _SAME_PLACE
+
+    found: list[int] = []
+    for face_id in ids:
+        box = old[face_id]
+        likely = [face_id, *(each for each in now if each not in found)]
+        same = next((each for each in likely if near(each, box)), None)
+        if same is None:
+            raise EditRefused(f"Nothing was moved: face {face_id} was not found again.")
+        found.append(same)
+    return tuple(found)
+
+
+_LEFT_OUT = (
+    "Nothing was moved and the part is unchanged: tried on a copy, the shape came out wrong: {}. "
+    "Most often a face that belongs to the moved end was left out: an inner side, a hole, a "
+    "bracket. Read the faces again with query_body and choose them all."
+)
+
+
+def _gone(before: _Boxes, after: _Boxes) -> str | None:
+    gone = [each for each in before or () if each not in (after or before or ())]
+    return f"{len(gone)} faces are gone, such as {gone[:_MOST_IDS_LISTED]}" if gone else None
+
+
+def _wrong_move(
+    before: _Boxes, after: _Boxes, ids: tuple[int, ...], shift: Vector, alone: bool
+) -> str | None:
+    """What is wrong with the body after these faces moved by ``shift``; None when it is right.
+
+    Solid Edge answers success on a broken body: with the inner sides of a frame's tubes left
+    out, 178 of its 188 faces were gone (Solid Edge 2027, 31 Dec 2026).
+    """
+    if before is None or after is None:
+        return "its faces cannot be read, so the result cannot be checked"
+    if gone := _gone(before, after):
+        return gone
+    if more := [each for each in after if each not in before]:
+        return f"{len(more)} faces are new"
+
+    def went(face_id: Any, by: Vector) -> bool:
+        # Only along the move: a face between sloping sides may also change its size.
+        old, new = before[face_id], after[face_id]
+        return all(
+            abs(new[at] - old[at] - by[at % 3]) < _SAME_PLACE
+            for at in range(6)
+            if abs(shift[at % 3]) > _SAME_PLACE
+        )
+
+    if stayed := [each for each in ids if not went(each, shift)]:
+        return f"{len(stayed)} chosen faces are in a wrong place, such as {stayed[:10]}"
+    if alone and (along := [each for each in before if each not in ids and went(each, shift)]):
+        return f"{len(along)} faces that were not chosen moved along, such as {along[:10]}"
+    return None
+
+
+def _move_in_steps(
+    doc: Any, ids: tuple[int, ...], along: Vector, distance: float, only: bool, steps: int
+) -> None:
+    """Move these faces, in one go or in equal steps. A step that is refused is tried again."""
+    for step in range(steps):
+        for last in (False, False, True):
+            try:
+                _edit(
+                    doc, only, lambda: _move(doc, _faces(_model(doc), ids), along, distance / steps)
+                )
+                break
+            except Exception as error:
+                if last and step:
+                    raise EditRefused(
+                        f"{error} The faces moved only {step} of {steps} equal steps of the way: "
+                        "say so, and measure the part."
+                    ) from error
+                if last:
+                    raise
+
+
+def _way_on_a_copy(
+    doc: Any,
+    places: dict[Any, tuple[float, ...]],
+    ids: tuple[int, ...],
+    along: Vector,
+    distance: float,
+    only: bool,
+    ways: list[tuple[bool, int]],
+) -> int:
+    """Which of these ways (only_this_face, steps) gives the right shape on a copy of the part."""
+    refusal: Exception | None = None
+    with wall_trial.copy_of(doc) as copy:
+        ensure_synchronous(copy)
+        there = _same_places(places, copy, ids)
+        start, before = _state(copy), _boxes(copy)
+        for at, (rules_off, steps) in enumerate(ways):
+            try:
+                _move_in_steps(copy, there, along, distance, rules_off, steps)
+            except Exception as error:
+                refusal = error
+                if _same_state(_state(copy), start):
+                    continue
+                # A step that broke the copy makes the next one fail: a chosen face is gone.
+                lost = _gone(before, _boxes(copy))
+                if lost is None:
+                    break
+                raise EditRefused(_LEFT_OUT.format(lost)) from error
+            shift = (along[0] * distance, along[1] * distance, along[2] * distance)
+            wrong = _wrong_move(before, _boxes(copy), there, shift, only or rules_off)
+            if wrong is None:
+                return at
+            raise EditRefused(_LEFT_OUT.format(wrong))
+    raise EditRefused(
+        "Nothing was moved and the part is unchanged: Solid Edge refused it on a "
+        f"copy. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
+    ) from refusal
+
+
+def _move_together(
+    doc: Any, ids: tuple[int, ...], along: Vector, distance: float, only: bool
+) -> tuple[bool, _Boxes, tuple[int, ...], bool]:
+    """Move several faces, first on a copy: only a way that is right there is used on the part.
+
+    Returns whether the body was made synchronous, its boxes before, the ids and the
+    only_this_face that were used.
+    """
+    shift = (along[0] * distance, along[1] * distance, along[2] * distance)
+    places = _boxes(doc)
+    if places is None:
+        raise EditRefused("Nothing was moved: the faces of this part cannot be read to check it.")
+    # Solid Edge refuses a long move of a welded frame at random, on the part also when it did
+    # it on the copy: 50 mm in one go worked in 29 of 75 tries, 50 mm back in 0 of 42, a step
+    # of 10 mm in 80 of 80 (Solid Edge 2027, 31 Dec 2026). So: small steps, then in one go,
+    # then the live rules the other way.
+    # shortcut: at most 20 steps, so past 200 mm they get longer.
+    steps = min(20, max(1, math.ceil(abs(distance) / _SAFE_STEP - 1e-9)))
+    ways = list(dict.fromkeys([(only, steps), (only, 1), (not only, steps)]))
+    made = False
+    while True:
+        at = _way_on_a_copy(doc, places, ids, along, distance, only, ways)
+        rules_off, steps = ways[at]
+        made = ensure_synchronous(doc) or made
+        here = _same_places(places, doc, ids)
+        start, before = _state(doc), _boxes(doc)
+        try:
+            _move_in_steps(doc, here, along, distance, rules_off, steps)
+            break
+        except Exception as error:
+            if not _same_state(_state(doc), start):
+                raise
+            ways = ways[at + 1 :]
+            if not ways:
+                raise EditRefused(
+                    "Nothing was moved and the part is unchanged: Solid Edge did it on a copy "
+                    f"and refused it on the part. Ask for it once more. Solid Edge says: {error}"
+                ) from error
+    if wrong := _wrong_move(before, _boxes(doc), here, shift, only or rules_off):
+        raise EditRefused(
+            f"The part is WRONG now: {wrong}. It was right on a copy. Say so and do not save it. "
+            "The exact part is in the file as it was before the edit."
+        )
+    return made, before, here, rules_off
+
+
+def move_faces(
+    doc: Any,
+    face_ids: list[int],
+    distance: float,
+    direction: Vector | None,
+    only_this_face: bool = False,
+) -> dict[str, Any]:
+    """Move several faces together by ``distance`` along ``direction``, as one edit.
+
+    A hollow frame gets longer only this way: its end, the inner side of that end and the holes
+    there have to go at the same time (gap of 20 Dec 2026).
+    """
+    ids = tuple(dict.fromkeys(face_ids))
+    if any(face_id < 0 for face_id in ids):
+        raise ValueError("face_ids holds a number under 0. Read the ids with query_body.")
+    length = math.hypot(*direction) if direction else 0.0
+    if direction is None or length == 0:
+        raise ValueError(
+            "Several faces have no common normal: give direction_x, direction_y, direction_z."
+        )
+    along = (direction[0] / length, direction[1] / length, direction[2] / length)
+    _faces(_model(doc), ids)  # an unknown id is told before anything changes
+    state = _state(doc)
+    made, before, ids, rules_off = _move_together(doc, ids, along, distance, only_this_face)
+    _remember(doc, state, ("move", ids, along, distance, rules_off))
+    return {
+        "status": "moved",
+        "type": "face_move",
+        "face_ids": list(ids),
+        "direction": list(along),
+        "distance": distance,
+        **_followers(before, doc),
+        "made_synchronous": made,
+        "live_rules": _rules(rules_off),
+        "note": (
+            "Checked: no face is gone, and every chosen face moved by the distance. Walls were "
+            "not checked: an inner face that was left out makes a wall thicker or thinner."
+        ),
+        "undo": "undo_redo, action undo, moves the faces back; read as_before in its reply.",
     }
 
 
@@ -1104,7 +1323,11 @@ def _again(
 
     if kind == "move":
         _, _, along, distance, only = entry
-        _, before = _edit(doc, only, lambda: _move(doc, face(), along, sign * distance))
+
+        if type(face_id) is tuple:
+            _, before, _, _ = _move_together(doc, face_id, along, sign * distance, only)
+        else:
+            _, before = _edit(doc, only, lambda: _move(doc, [face()], along, sign * distance))
         return {
             "type": "face_move",
             "face_id": face_id,

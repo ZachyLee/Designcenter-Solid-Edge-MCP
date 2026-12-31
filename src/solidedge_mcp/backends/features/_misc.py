@@ -598,6 +598,20 @@ class MiscFeaturesMixin:
         except Exception as e:
             return error_result(e)
 
+    def move_faces(
+        self,
+        face_ids: list[int],
+        distance: float,
+        direction: tuple[float, float, float] | None,
+        only_this_face: bool = False,
+    ) -> dict[str, Any]:
+        """Move several faces together (metres) along ``direction``."""
+        try:
+            doc = self.doc_manager.get_active_document()
+            return sync_edits.move_faces(doc, face_ids, distance, direction, only_this_face)
+        except Exception as e:
+            return error_result(e)
+
     def rotate_face_about_axis(
         self,
         face_index: int,

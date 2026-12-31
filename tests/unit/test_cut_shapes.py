@@ -295,9 +295,9 @@ def tried(part, monkeypatch):
         finally:
             seen.closed += 1
 
-    def move(doc, face, way, distance):
+    def move(doc, faces, way, distance):
         assert doc == "copy"  # never the user's part
-        seen.moved.append((face.ID, way, distance))
+        seen.moved.append((faces[0].ID, way, distance))
 
     monkeypatch.setattr(walls.wall_trial, "copy_of", copy_of)
     monkeypatch.setattr(
