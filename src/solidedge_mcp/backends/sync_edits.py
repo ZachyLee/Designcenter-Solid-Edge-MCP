@@ -120,6 +120,8 @@ class ConvertRefused(RuntimeError):
 
 #: Two radii closer than this (metres) are the same radius.
 _SAME_RADIUS = 1e-9
+#: The longest step (metres) of a move of several faces.
+_SAFE_STEP = 0.01
 #: Two places closer than this (metres) are the same place.
 _SAME_PLACE = 1e-6
 #: No new hole is started after this long: the app gives one call 600 s.
@@ -673,8 +675,8 @@ def _way_on_a_copy(
                 "a hole, a bracket. Read the faces again with query_body and choose them all."
             )
     raise EditRefused(
-        "Nothing was moved and the part is unchanged: Solid Edge refused it, in one go and in "
-        f"steps. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
+        "Nothing was moved and the part is unchanged: Solid Edge refused it, in steps and in "
+        f"one go. Ask for it once more, or try a smaller distance. Solid Edge says: {refusal}"
     ) from refusal
 
 
@@ -690,10 +692,13 @@ def _move_together(
     places = _boxes(doc)
     if places is None:
         raise EditRefused("Nothing was moved: the faces of this part cannot be read to check it.")
-    # Solid Edge refuses the same move of a welded frame now and then, on the part also when it
-    # did it on the copy; 50 mm back was always refused and 10 mm was not (Solid Edge 2027,
-    # 31 Dec 2026). So: again, then the live rules the other way, then five steps.
-    ways = [(only, 1), (not only, 1), (only, 5)]
+    # Solid Edge refuses a long move of a welded frame at random, on the part also when it did
+    # it on the copy: 50 mm in one go worked in 29 of 75 tries, 50 mm back in 0 of 42, a step
+    # of 10 mm in 80 of 80 (Solid Edge 2027, 31 Dec 2026). So: small steps, then in one go,
+    # then the live rules the other way.
+    # shortcut: at most 20 steps, so past 200 mm they get longer.
+    steps = min(20, max(1, math.ceil(abs(distance) / _SAFE_STEP - 1e-9)))
+    ways = list(dict.fromkeys([(only, steps), (only, 1), (not only, steps)]))
     made = False
     while True:
         at = _way_on_a_copy(doc, places, ids, along, distance, only, ways)

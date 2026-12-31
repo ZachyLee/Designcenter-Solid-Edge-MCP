@@ -288,7 +288,7 @@ def test_several_faces_move_in_one_edit_and_go_back_together(copies):
     assert reply["face_ids"] == [7, 11, 12] and "Walls were not checked" in reply["note"]
     undone = sync_edits.undo(doc)
     assert undone["status"] == "undone" and undone["as_before"] is True
-    assert doc.seen == [([7, 11, 12], 0.05, True), ([7, 11, 12], -0.05, True)]
+    assert doc.seen == [([7, 11, 12], 0.01, True)] * 5 + [([7, 11, 12], -0.01, True)] * 5
     assert len(copies[1]) == 2
 
 
@@ -306,22 +306,36 @@ def test_a_wrong_shape_on_the_part_itself_is_told(copies):
         sync_edits.move_faces(doc, [7, 11], 0.05, (1.0, 0.0, 0.0), True)
 
 
-def test_a_refused_move_is_tried_again_then_with_live_rules_then_in_steps(copies):
+def test_a_refused_step_is_tried_again_then_one_go_then_with_live_rules(copies):
     copies[0].append(["refuse"] * 6)
     doc = _Frame(answers=["refuse"])
     sync_edits.move_faces(doc, [7, 11, 12], -0.05, (1.0, 0.0, 0.0), True)
     assert [each[1:] for each in copies[1][0].seen] == (
-        [(-0.05, True)] * 3 + [(-0.05, False)] * 3 + [(-0.01, True)] * 5
+        [(-0.01, True)] * 3 + [(-0.05, True)] * 3 + [(-0.01, False)] * 5
     )
-    assert [each[1:] for each in doc.seen] == [(-0.01, True)] * 6
+    assert [each[1:] for each in doc.seen] == [(-0.01, False)] * 6
     assert doc.boxes[7][0] == pytest.approx(0.45)
+
+
+@pytest.mark.parametrize(("distance", "steps"), [(0.004, 1), (0.03, 3), (0.031, 4), (1.0, 20)])
+def test_a_long_move_goes_in_small_steps(copies, distance, steps):
+    doc = _Frame()
+    sync_edits.move_faces(doc, [7, 11, 12], distance, (1.0, 0.0, 0.0), True)
+    assert len(doc.seen) == steps
+    assert doc.boxes[7][0] == pytest.approx(0.5 + distance)
+
+
+def test_a_move_that_stops_partway_says_how_far_it_came(copies):
+    doc = _Frame(answers=["", "", "refuse", "refuse", "refuse"])
+    with pytest.raises(sync_edits.EditRefused, match="only 2 of 5"):
+        sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
 
 
 def test_a_move_that_only_the_part_refuses_goes_on_to_the_next_way(copies):
     doc = _Frame(answers=["refuse"] * 3)
     sync_edits.move_faces(doc, [7, 11, 12], 0.05, (1.0, 0.0, 0.0), True)
-    assert [each[1:] for each in doc.seen] == [(0.05, True)] * 3 + [(0.05, False)]
-    assert len(copies[1]) == 2 and copies[1][1].seen[0][1:] == (0.05, False)
+    assert [each[1:] for each in doc.seen] == [(0.01, True)] * 3 + [(0.05, True)]
+    assert len(copies[1]) == 2 and copies[1][1].seen[0][1:] == (0.05, True)
 
 
 def test_a_part_that_refuses_every_way_is_unchanged_and_says_so(copies):
