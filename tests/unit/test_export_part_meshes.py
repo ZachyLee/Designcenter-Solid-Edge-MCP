@@ -491,3 +491,9 @@ class TestExportFaceMesh:
         result = em.export_face_mesh(str(tmp_path / "p.stl"), ["0"], edges_path=str(path))
         assert result["status"] == "exported" and result["edges_error"] == "too slow"
         assert "edges_file" not in result and not path.exists()
+
+
+@pytest.mark.parametrize(("call_seconds", "expected"), [("900", 720), ("120", 480), ("0", 480)])
+def test_the_export_uses_the_time_a_call_may_take(monkeypatch, call_seconds, expected):
+    monkeypatch.setenv("SOLIDEDGE_MCP_CALL_TIMEOUT", call_seconds)
+    assert _part_meshes._parts_seconds() == expected

@@ -30,6 +30,7 @@ from array import array
 from typing import Any
 
 from ..assembly._base import ASSEMBLY_DOCUMENT_TYPES, placed_document
+from ..com_thread import call_timeout_seconds
 from ..comutil import com_get
 from ..edges import edges_for_picking
 from ..errors import error_result
@@ -41,9 +42,11 @@ from ._xt_colour import xt_colours
 
 _PART_FILE = re.compile(r"\.(par|psm)$", re.IGNORECASE)
 _KEY = re.compile(r"^\d+(/\d+)*$")
-#: The walk and the saves stop here; the reply then says complete false.
+#: The walk and the saves stop here, or at 80% of the time one call may take where that is
+#: longer (``SOLIDEDGE_MCP_CALL_TIMEOUT``); the reply then says complete false.
 #: Straight Brake took 300 s on the laptop: 108 to walk, 175 to save, 17 for colours.
-PARTS_SECONDS = 480
+#: Solid Edge 2027 needed 413 s, and was cut at 480 s with 201 of 742 files to go (31 Dec 2026).
+PARTS_SECONDS = 480.0
 MANIFEST = "parts.json"
 #: The face mesh: how far a triangle may lie off the shape, in metres. A part with more
 #: triangles than this limit is read once more, coarser.
@@ -53,6 +56,11 @@ _MOST_FACE_TRIANGLES = 300_000
 #: A binary STL has two spare bytes per triangle, which hold the face's place in the list.
 #: This place stands for no face.
 _NO_FACE = 65_535
+
+
+def _parts_seconds() -> float:
+    """How long the export may take: a call that ends in time says what it left out."""
+    return max(PARTS_SECONDS, 0.8 * (call_timeout_seconds() or 0.0))
 
 
 def _style_colour(style: Any) -> list[float] | None:
@@ -240,8 +248,9 @@ class PartMeshesMixin:
             if os.path.exists(manifest_path) and not overwrite and not part_keys:
                 return {"error": f"{manifest_path} exists; pass overwrite=true to replace it."}
             wanted = set(part_keys or [])
-            deadline = time.monotonic() + PARTS_SECONDS
-            walk_deadline = deadline - PARTS_SECONDS / 2  # leave time for the shapes
+            seconds = _parts_seconds()
+            deadline = time.monotonic() + seconds
+            walk_deadline = deadline - seconds / 2  # leave time for the shapes
             state: dict[str, Any] = {"complete": True, "unit": None}
             files: dict[str, str | None] = {}
             sizes: dict[str, list[float] | None] = {}  # part file -> its exact size

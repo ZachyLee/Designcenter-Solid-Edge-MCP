@@ -209,3 +209,17 @@ def click_dialog_button(hwnd: int, button: str) -> bool:
             _logger.info(f"Clicked {caption!r} on dialog {hwnd}")
             return True
     return False
+
+
+def close_command_tips() -> bool:
+    """Press Cancel on Solid Edge 2027's "Command Tips" box; True when it was there.
+
+    A new user's Solid Edge shows it once, by itself, in the middle of the work. Until it is
+    answered every COM call is rejected (0x80010001) or, worse, reads as "no such member"
+    (31 Dec 2026). Cancel turns the tips off and Solid Edge remembers that. Known by its
+    English title and text; every other dialog is left alone.
+    """
+    for hwnd, title, texts in _visible_dialogs():
+        if title == "Command Tips" and any("Click Cancel to disable" in text for text in texts):
+            return click_dialog_button(hwnd, "Cancel")
+    return False
