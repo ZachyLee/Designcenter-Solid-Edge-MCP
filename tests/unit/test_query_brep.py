@@ -185,8 +185,13 @@ class TestGetBodyFaces:
         faces.Item.side_effect = lambda i: [None, round_face, flat_face][i]
         model.Body.Faces.return_value = faces
 
+        # The loose box of a free-form face made an impeller of 31 mm 37.2 mm high (1 Jan 2027).
+        round_face.GetRange.return_value = ((0.0, 0.0, -0.008), (0.01, 0.01, 0.0292))
+        round_face.GetExactRange.return_value = ((0.0, 0.0, -0.006), (0.01, 0.01, 0.025))
+
         items = qm.get_body_faces()["items"]
         assert items[0]["radius"] == 0.0127
+        assert (items[0]["min"][2], items[0]["max"][2]) == (-0.006, 0.025)
         assert "radius" not in items[1]
 
     def test_a_turned_part_says_so_and_where_each_flat_face_looks(self, query_mgr, monkeypatch):
