@@ -642,6 +642,7 @@ partial_failures
 parts
 parts_inside
 parts_placed
+parts_without_density
 passes_through
 path
 path_a

@@ -23,7 +23,8 @@ _logger = get_logger(__name__)
 #: An empty answer for an assembly was read as "the part has no sizes" (issue 11, 25 Dec 2026).
 _ASSEMBLY_NOTE = (
     "These are the assembly's own variables only. The sizes of a part are not in this list: "
-    "open the part file, then query again."
+    "open the part file, then query again. Mass, Volume and CoM* here are from the last "
+    "computation: after a change read query_body, property user_physical_properties."
 )
 
 
