@@ -44,6 +44,15 @@ class TestManageSketch:
         getattr(mock_mgr, method).assert_called_once()
         assert result == {"status": "ok"}
 
+    def test_a_finished_feature(self, monkeypatch):
+        mgr = MagicMock()
+        monkeypatch.setattr("solidedge_mcp.tools.sketching.feature_manager", mgr)
+        manage_sketch(action="read_feature", feature_name="Ring")
+        mgr.read_feature_sketch.assert_called_once_with(feature_name="Ring")
+        change = [{"at": [0.0, 0.0], "radius": 0.01}]
+        manage_sketch(action="edit_feature", feature_name="Ring", changes=change)
+        mgr.edit_feature_sketch.assert_called_once_with(feature_name="Ring", changes=change)
+
     def test_create_passes_plane(self, mock_mgr):
         mock_mgr.create_sketch.return_value = {"status": "ok"}
         manage_sketch(action="create", plane="Front")
