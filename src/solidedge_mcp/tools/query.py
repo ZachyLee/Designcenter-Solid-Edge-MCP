@@ -243,7 +243,9 @@ def manage_material(
     """Assign material to the active part.
 
     set/set_by_name: material_name from the material library.
-    set_density: density in kg/m3. get_library: list library materials.
+    set_density: the mass at a density in kg/m3, once; the part keeps no
+    density, so for the mass of an assembly use set.
+    get_library: list library materials.
     """
     match action:
         case "set":
@@ -658,6 +660,8 @@ def query_body(
     and the part is active. Names each line that is missing, too many or the
     wrong size, in the axes of the part (tolerance 0 = 0.2). The part may
     stand anywhere.
+    user_physical_properties: mass, volume and center of gravity of the open
+    part, or of the whole open assembly, worked out again as it is now.
     spatial_context: body count, bounding box with center, whether the body
     sits on the origin, the open sketch's plane, and the plane-to-axis map.
 

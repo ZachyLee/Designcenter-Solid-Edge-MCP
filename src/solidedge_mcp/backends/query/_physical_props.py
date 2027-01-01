@@ -1,12 +1,14 @@
 """Physical properties, measurements, and body appearance operations."""
 
 import math
+import ntpath
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from .. import measuring
 from ..comutil import com_get, owned_style_for
+from ..constants import DocumentTypeConstants
 from ..logging import get_logger
 from ._base import QueryManagerBase, all_faces, body_of, r8_array
 
@@ -363,9 +365,45 @@ class PhysicalPropsMixin(QueryManagerBase):
         except Exception as e:
             return error_result(e)
 
+    @staticmethod
+    def _assembly_properties(doc: Any) -> dict[str, Any]:
+        """Work out the mass and volume of the open assembly again, and read them.
+
+        Solid Edge keeps the numbers of the last computation, also after a save: a changed
+        cylinder still gave its old volume (1 Jan 2027). UpdateV2 computes them and names the
+        parts that have no density; those count in the volume but not in the mass. The area
+        is left out: Solid Edge 2027 answers -1 for an assembly.
+        """
+        physical = doc.PhysicalProperties
+        without = [ntpath.basename(name) for name in physical.UpdateV2() or ()]
+        result = physical.GetAssemblyPhysicalProperties(
+            CenterOfMass=r8_array(3),
+            CenterOfVolume=r8_array(3),
+            GlobalMoments=r8_array(6),
+            PrincipalAxis1=r8_array(3),
+            PrincipalAxis2=r8_array(3),
+            PrincipalAxis3=r8_array(3),
+            PrincipalMoments=r8_array(3),
+            RadiiOfGyration=r8_array(3),
+        )
+        props = {
+            "status": "computed",
+            "source": "assembly",
+            "volume": result[1],
+            "center_of_volume": list(result[4]),
+        }
+        if without:
+            return {
+                **props,
+                "parts_without_density": without,
+                "note": "No mass: these parts have no density. Assign their materials "
+                "(manage_material set, in each part file, then save), and read this again.",
+            }
+        return {**props, "mass": result[0], "center_of_gravity": list(result[3])}
+
     def get_user_physical_properties(self, density: float = 0.0) -> dict[str, Any]:
         """
-        Get physical properties of the active part.
+        Get physical properties of the active part or assembly.
 
         Prefers user-overridden values from PartDocument.GetUserPhysicalProperties()
         (set via PutUserPhysicalProperties). On a part with no such overrides that
@@ -383,6 +421,8 @@ class PhysicalPropsMixin(QueryManagerBase):
         """
         try:
             doc = self.doc_manager.get_active_document()
+            if com_get(doc, "Type") == DocumentTypeConstants.igAssemblyDocument:
+                return self._assembly_properties(doc)
             try:
                 result = doc.GetUserPhysicalProperties()
             except Exception as e:

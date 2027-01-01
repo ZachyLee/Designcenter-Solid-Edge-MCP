@@ -8,6 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from solidedge_mcp.backends.constants import DocumentTypeConstants
+
 
 @pytest.fixture
 def doc_mgr():
@@ -314,6 +316,29 @@ class TestGetUserPhysicalProperties:
 
         result = qm.get_user_physical_properties()
         assert "error" in result
+
+    @pytest.mark.parametrize("without", [(), ("c:\\\\job\\\\tube.par",)])
+    def test_an_assembly_is_worked_out_again(self, query_mgr, without):
+        # It gave the numbers from before the change, or an error (1 Jan 2027).
+        qm, doc = query_mgr
+        doc.Type = DocumentTypeConstants.igAssemblyDocument
+        calls = doc.PhysicalProperties
+        calls.UpdateV2.return_value = without
+        zeros = (0.0, 0.0, 0.0)
+        calls.GetAssemblyPhysicalProperties.return_value = (
+            *(5.2, 6.6e-4, -1.0, (0.1, 0.0, 0.0), (0.09, 0.0, 0.0)),
+            *((0.0,) * 6, *(zeros,) * 5, False, True),
+        )
+
+        result = qm.get_user_physical_properties()
+
+        assert [each[0] for each in calls.method_calls] == [
+            "UpdateV2",
+            "GetAssemblyPhysicalProperties",
+        ]
+        assert result["volume"] == 6.6e-4
+        assert ("mass" in result) is (not without)
+        assert result.get("parts_without_density", []) == ["tube.par"] * len(without)
 
 
 # ============================================================================
