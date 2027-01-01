@@ -202,6 +202,13 @@ def face_box(face: Any) -> tuple[Vector, Vector]:
     return (flat[0], flat[1], flat[2]), (flat[3], flat[4], flat[5])
 
 
+def exact_box(face: Any) -> tuple[Vector, Vector]:
+    """Where a face really ends. face_box holds all of it, but can be much too wide
+    at a free-form face: an impeller of 31 mm read as 37.2 mm high (1 Jan 2027)."""
+    low, high = face.GetExactRange([0.0] * 3, [0.0] * 3)[-2:]
+    return (low[0], low[1], low[2]), (high[0], high[1], high[2])
+
+
 def face_normal(face: Any) -> Vector:
     """The outward normal in the middle of a face's parameter range."""
     u, v = 0.5, 0.5

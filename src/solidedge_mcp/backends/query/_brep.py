@@ -109,7 +109,7 @@ class BRepMixin:
                     with contextlib.suppress(Exception):
                         face_info["id"] = face.ID
                     with contextlib.suppress(Exception):
-                        low, high = sync_edits.face_box(face)
+                        low, high = sync_edits.exact_box(face)
                         face_info["min"], face_info["max"] = list(low), list(high)
                     if face_info["geometry"] == "plane":
                         with contextlib.suppress(Exception):
