@@ -1144,6 +1144,32 @@ class SketchManager:
         except Exception as e:
             return error_result(e)
 
+    def _join_ends(self) -> None:
+        """Join lines and arcs whose ends touch, as igProfileDefault leaves them apart.
+
+        A contour flange along an L of two lines that only touch is built along one of them: one
+        wall, and no error (Solid Edge 2027, 31 Dec 2026).
+        """
+        profile: Any = self.active_profile
+        ends: list[tuple[Any, int, tuple[float, float]]] = []
+        for name in ("Lines2d", "Arcs2d"):
+            items = com_get(profile, name)
+            for index in range(1, int(com_get(items, "Count", 0)) + 1):
+                item = items.Item(index)
+                for keypoint, member in enumerate(("GetStartPoint", "GetEndPoint")):
+                    here = _xy(item, member)
+                    if here is None:
+                        continue
+                    for other, its_keypoint, there in ends:
+                        if other is not item and math.dist(here, there) < 1e-7:
+                            try:
+                                profile.Relations2d.AddKeypoint(other, its_keypoint, item, keypoint)
+                            except Exception as e:
+                                # Already joined, by a constraint of the caller's own.
+                                _logger.info(f"Ends at {here} not joined: {e}")
+                            break
+                    ends.append((item, keypoint, here))
+
     def close_sketch(self, closed: bool = True) -> dict[str, Any]:
         """Close/finish the active sketch and report whether it validated.
 
@@ -1159,7 +1185,8 @@ class SketchManager:
                 (e.g. a rectangle drawn as 4 separate lines) into a single
                 region -- with the old igProfileDefault flag such polylines
                 silently produced no geometry. Set False for intentionally
-                open profiles (sweep paths, open surfaces).
+                open profiles (sweep paths, contour flanges): ends that touch
+                are joined first.
         """
         try:
             if not self.active_profile:
@@ -1173,6 +1200,8 @@ class SketchManager:
                 end_flags = ProfileValidationConstants.igProfileClosed  # 1
             else:
                 end_flags = ProfileValidationConstants.igProfileDefault  # 0
+
+                self._join_ends()
 
             # Validate the profile. End() returns a status: 0 = OK, < 0 = invalid.
             # Do NOT suppress -- the validation result is the whole point.

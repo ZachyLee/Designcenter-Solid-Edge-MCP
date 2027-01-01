@@ -184,7 +184,9 @@ def create_sheet_metal_base(
 ) -> dict[str, Any]:
     """Create the base feature of a sheet metal part from the active sketch.
 
-    All dimensions in mm. thickness applies to every type.
+    All dimensions in mm. thickness is that of the whole part, for every type (0: as the
+    document has it, 1 mm when new); the reply gives the real one. flange and contour_advanced
+    bend along an open line, an L or a U in one go: draw it, close with closed=false.
     width: flange (defaults to 0), tab, and contour_advanced, where it is
     the flange projection distance and must be > 0. bend_radius: flange and
     contour_advanced (defaults to 1 mm). relief_type is accepted for

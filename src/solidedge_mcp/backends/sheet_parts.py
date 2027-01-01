@@ -155,7 +155,7 @@ def _require_sheet(doc: Any) -> None:
         )
 
 
-def _thickness(doc: Any) -> float:
+def thickness_of(doc: Any) -> float:
     return float(doc.Variables.Translate("MaterialThickness").Value)
 
 
@@ -183,7 +183,7 @@ def bends(doc: Any) -> list[Bend]:
 
     Read from the shape and not from the features, whose number depends on the file format.
     """
-    thickness = _thickness(doc)
+    thickness = thickness_of(doc)
     round_faces = []
     for face in _faces(doc):
         if _kind(face) == sync_edits._CYLINDER:
@@ -392,7 +392,7 @@ def convert(doc: Any, neutral_factor: float) -> dict[str, Any]:
     reply: dict[str, Any] = {
         "status": "converted",
         "type": "convert",
-        "thickness": _thickness(doc),
+        "thickness": thickness_of(doc),
         "bend_count": len(found),
         "bends": _describe(doc, found),
         "neutral_factor": neutral_factor,
@@ -518,7 +518,7 @@ def _flat_reply(doc: Any, flat: Any) -> dict[str, Any]:
     found = bends(doc)
     reply: dict[str, Any] = {
         "size": sorted((float(value) for value in flat.GetCutSize()), reverse=True),
-        "thickness": _thickness(doc),
+        "thickness": thickness_of(doc),
         "bend_count": len(found),
         "bends": _describe(doc, found),
     }
@@ -729,7 +729,7 @@ def rebend(doc: Any) -> dict[str, Any]:
 
 def corners(doc: Any, near: Vector | None = None) -> list[Corner]:
     """The free outside corners of the sheet, by place, or only those at ``near``."""
-    thickness = _thickness(doc)
+    thickness = thickness_of(doc)
     found = [
         corner
         for each in _edges(doc, thickness - _SAME, thickness + _SAME, near)
@@ -750,7 +750,7 @@ def break_corners(doc: Any, shape: str, size: float, wanted: list[int] | None) -
     doc.ModelingMode = _ORDERED
     found = corners(doc)
     chosen = _chosen(wanted, len(found), "free outside corner")
-    thickness = _thickness(doc)
+    thickness = thickness_of(doc)
     needed: dict[Any, float] = {}
     room: dict[Any, float] = {}
     for index in chosen:
@@ -835,7 +835,7 @@ def add_tab(doc: Any, profile: Any) -> dict[str, Any]:
     return {
         "status": "created",
         "type": "tab",
-        "thickness": _thickness(doc),
+        "thickness": thickness_of(doc),
         "note": "undo_redo takes the tab back, but not after a save.",
     }
 

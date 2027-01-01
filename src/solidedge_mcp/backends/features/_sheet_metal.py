@@ -113,6 +113,25 @@ class SheetMetalMixin:
             "profile": closed_kinds,
         }
 
+    @staticmethod
+    def _use_thickness(doc: Any, asked: float) -> dict[str, Any] | None:
+        """Give an empty sheet metal part the thickness asked for, or say why not.
+
+        The base features have no thickness argument: they take MaterialThickness of the document,
+        1 mm in a new one, whatever was asked (Solid Edge 2027, 31 Dec 2026).
+        """
+        now = sheet_parts.thickness_of(doc)
+        if asked <= 0 or abs(asked - now) < 1e-9:
+            return None
+        if com_get(doc.Models, "Count", 0):
+            return {
+                "error": f"This part is {now * 1000:g} mm thick, and a sheet metal part has one "
+                f"thickness, so nothing was made in {asked * 1000:g} mm. Ask for "
+                f"{now * 1000:g} mm, or change the thickness of the whole part first."
+            }
+        doc.Variables.Translate("MaterialThickness").Value = asked
+        return None
+
     @verifies_geometry
     def create_base_flange(
         self, width: float, thickness: float, bend_radius: float | None = None
@@ -122,12 +141,11 @@ class SheetMetalMixin:
 
         Uses Models.AddBaseContourFlange(pProfile, varThicknessSide,
         varExtentType, varProjectionSide, varProjectionDistance, varRadius, ...).
-        The call has no thickness argument - the material thickness comes from
-        the sheet metal document itself - so thickness is only echoed back.
+        The call has no thickness argument: _use_thickness sets it on the document.
 
         Args:
             width: Flange projection distance (meters)
-            thickness: Material thickness (meters, not passed to COM)
+            thickness: Material thickness (meters; 0 keeps the document's)
             bend_radius: Bend radius (meters, optional)
 
         Returns:
@@ -149,8 +167,10 @@ class SheetMetalMixin:
 
             models = doc.Models
 
+            if err := self._use_thickness(doc, thickness):
+                return err
             if bend_radius is None:
-                bend_radius = thickness * 2
+                bend_radius = sheet_parts.thickness_of(doc) * 2
 
             models.AddBaseContourFlange(
                 profile,
@@ -165,7 +185,7 @@ class SheetMetalMixin:
                 "status": "created",
                 "type": "base_flange",
                 "width": width,
-                "thickness": thickness,
+                "thickness": sheet_parts.thickness_of(doc),
                 "bend_radius": bend_radius,
             }
         except Exception as e:
@@ -177,11 +197,10 @@ class SheetMetalMixin:
         Create a base tab (sheet metal).
 
         Uses Models.AddBaseTab(Profile, ExtentSide) - the only two arguments the
-        call takes. Material thickness comes from the sheet metal document, so
-        thickness is only echoed back.
+        call takes. _use_thickness sets the thickness on the document.
 
         Args:
-            thickness: Material thickness (meters, not passed to COM)
+            thickness: Material thickness (meters; 0 keeps the document's)
             width: Tab width (meters, not passed to COM)
 
         Returns:
@@ -196,12 +215,14 @@ class SheetMetalMixin:
 
             models = doc.Models
 
+            if err := self._use_thickness(doc, thickness):
+                return err
             models.AddBaseTab(profile, DirectionConstants.igRight)
 
             return {
                 "status": "created",
                 "type": "base_tab",
-                "thickness": thickness,
+                "thickness": sheet_parts.thickness_of(doc),
                 "width": width,
             }
         except Exception as e:
@@ -359,11 +380,10 @@ class SheetMetalMixin:
         varProjectionDistance, varRadius, ...). The bend calculation method is
         the 19th/20th optional argument, so it cannot be set without also
         supplying the twelve mitre arguments in between; only the six required
-        arguments are passed. There is no thickness argument - the material
-        thickness comes from the sheet metal document.
+        arguments are passed. _use_thickness sets the thickness on the document.
 
         Args:
-            thickness: Material thickness (meters, not passed to COM)
+            thickness: Material thickness (meters; 0 keeps the document's)
             bend_radius: Bend radius in meters
             relief_type: Accepted for compatibility; not passed to COM
             width: Flange projection distance in meters (required)
@@ -387,6 +407,8 @@ class SheetMetalMixin:
 
             models = doc.Models
 
+            if err := self._use_thickness(doc, thickness):
+                return err
             models.AddBaseContourFlangeByBendDeductionOrBendAllowance(
                 profile,
                 DirectionConstants.igRight,  # varThicknessSide
@@ -400,7 +422,7 @@ class SheetMetalMixin:
                 "status": "created",
                 "type": "base_contour_flange_advanced",
                 "width": width,
-                "thickness": thickness,
+                "thickness": sheet_parts.thickness_of(doc),
                 "bend_radius": bend_radius,
                 "relief_type": relief_type,
             }
@@ -413,11 +435,10 @@ class SheetMetalMixin:
         Create a base tab from the accumulated sketch profiles.
 
         Uses Models.AddBaseTabWithMultipleProfiles(NumberOfProfiles,
-        ProfileArray, ExtentSide). There is no thickness argument - the material
-        thickness comes from the sheet metal document.
+        ProfileArray, ExtentSide). _use_thickness sets the thickness on the document.
 
         Args:
-            thickness: Material thickness (meters, not passed to COM)
+            thickness: Material thickness (meters; 0 keeps the document's)
 
         Returns:
             Dict with status and tab info
@@ -435,6 +456,8 @@ class SheetMetalMixin:
 
             profile_arr = list(profiles)
 
+            if err := self._use_thickness(doc, thickness):
+                return err
             models.AddBaseTabWithMultipleProfiles(
                 len(profiles),
                 profile_arr,
@@ -447,7 +470,7 @@ class SheetMetalMixin:
                 "status": "created",
                 "type": "base_tab_multi_profile",
                 "profile_count": len(profiles),
-                "thickness": thickness,
+                "thickness": sheet_parts.thickness_of(doc),
             }
         except Exception as e:
             return error_result(e)

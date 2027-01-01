@@ -412,6 +412,73 @@ def ordered(feature_mgr, managers, monkeypatch):
     return has
 
 
+@pytest.fixture
+def sheet(ordered, managers, monkeypatch):
+    """A synchronous sheet metal part, where a cut step takes 1 mm3 of 6."""
+    from solidedge_mcp.backends.features import FeatureManager
+
+    doc = managers[2]
+    doc.Type, doc.ModelingMode = 4, 1
+    body = managers[4].Body
+    body.Volume = 6e-9
+    _planes(doc)
+
+    def cut(self, *_):
+        assert doc.ModelingMode == 2
+        body.Volume = 5e-9
+        return {}
+
+    for name in ("create_extruded_cutout", "create_revolved_cutout"):
+        monkeypatch.setattr(FeatureManager, name, cut)
+    return ordered("tab")
+
+
+SHEET_CUTS = [
+    ("create_box_cutout_by_two_points", (0, 0, 0, 0.01, 0.01, 0.01)),
+    ("create_cylinder_cutout", (0, 0, 0, 0.003, 0.01)),
+    ("create_sphere_cutout", (0, 0, 0, 0.005)),
+]
+
+
+@pytest.mark.parametrize(("make", "given"), SHEET_CUTS)
+class TestSynchronousSheetMetal:
+    """The direct cuts take Solid Edge down there, so they are never called."""
+
+    def _no_direct_cut(self, model):
+        model.BoxFeatures.AddCutoutByTwoPoints.assert_not_called()
+        model.CylinderFeatures.AddCutoutByCenterAndRadius.assert_not_called()
+        model.SphereFeatures.AddCutoutByCenterAndRadius.assert_not_called()
+
+    def test_the_cut_is_a_step_made_synchronous(self, feature_mgr, managers, sheet, make, given):
+        result = getattr(feature_mgr, make)(*given)
+        assert result["status"] == "created" and "note" not in result
+        sheet.assert_called_once()
+        assert managers[2].ModelingMode == 1
+        self._no_direct_cut(managers[4])
+
+    def test_a_cut_that_stays_a_step_stays_in_sight(
+        self, feature_mgr, managers, sheet, make, given
+    ):
+        doc, body = managers[2], managers[4].Body
+
+        def hidden(doc):
+            doc.ModelingMode, body.Volume = 1, 6e-9
+
+        sheet.side_effect = hidden
+        result = getattr(feature_mgr, make)(*given)
+        assert "ordered mode" in result["note"]
+        assert doc.ModelingMode == 2
+        self._no_direct_cut(managers[4])
+
+    def test_a_refused_cut_leaves_the_part_synchronous(
+        self, feature_mgr, managers, sheet, make, given
+    ):
+        managers[1].create_sketch_on_plane_index.return_value = {"error": "no"}
+        assert getattr(feature_mgr, make)(*given)["error"] == "no"
+        assert managers[2].ModelingMode == 1
+        self._no_direct_cut(managers[4])
+
+
 HISTORY = ("body", "extruded cutout")
 
 
