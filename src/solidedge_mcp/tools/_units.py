@@ -90,7 +90,9 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
     "create_lofted_flange": _names("thickness", "bend_radius"),
     "create_louver": _names("depth", "height"),
     "create_normal_cutout": _names("distance"),
-    "create_pattern": _names("x_spacing", "y_spacing", "x_offsets", "y_offsets", "spacing"),
+    "create_pattern": _names(
+        "x_spacing", "y_spacing", "x_offsets", "y_offsets", "spacing", "axis_point"
+    ),
     "create_primitive": _names(*_XYZ3, "length", "width", "height", "radius", "depth"),
     "create_primitive_cutout": _names(*_XYZ2, "radius", "height"),
     "create_ref_plane": _names("distance", *_XYZ3),
@@ -130,7 +132,7 @@ LENGTH_PARAMS: dict[str, frozenset[str]] = {
     "manage_component": _names("spacing", "offset"),
     "manage_drawing_view": _names("x", "y", "break_from", "break_to"),
     "manage_relation": _names("offset"),
-    "manage_sketch": _names(*_XY1),
+    "manage_sketch": _names(*_XY1, "changes"),
     "measure": _names(*_XYZ3),
     "print_control": _names("width", "height"),
     "query_body": _names("origin_x", "origin_y", "origin_z", "x", "y", "z", "tolerance"),
@@ -238,12 +240,14 @@ def _is_number(value: Any) -> bool:
 
 
 def to_metres(value: Any) -> Any:
-    """A length argument in mm, as metres. Lists and tuples are converted through."""
+    """A length argument in mm, as metres. Lists, tuples and dicts are converted through."""
     if _is_number(value):
         # Division, not * 0.001: 150 / 1000 is the same double as the literal 0.15.
         return value / MM_PER_M
     if isinstance(value, (list, tuple)):
         return [to_metres(item) for item in value]
+    if isinstance(value, dict):
+        return {key: to_metres(item) for key, item in value.items()}
     return value
 
 

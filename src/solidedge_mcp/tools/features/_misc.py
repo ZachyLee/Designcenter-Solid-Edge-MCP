@@ -56,7 +56,7 @@ def create_pattern(
     y_spacing: float = 0.0,
     count: int = 1,
     angle: float = 0.0,
-    axis_face_index: int = 0,
+    axis_point: list[float] | None = None,
     fill_region_face_index: int = 0,
     x_offsets: list[float] | None = None,
     y_offsets: list[float] | None = None,
@@ -69,11 +69,14 @@ def create_pattern(
 
     rectangular_ex: x_count/y_count + x_spacing/y_spacing (mm), the
     1-based plane_index the grid sits on (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
-    and rectangle_angle (degrees, grid rotation). user_defined: feature_name
-    alone. Every other method is unsupported - circular_ex, duplicate,
-    by_fill, by_fill_ex, by_table, by_table_sync and by_curve_ex need
-    keypoints, region profiles or Excel tables that cannot be built here.
-    Use 'rectangular_ex', or pattern the feature in the Solid Edge UI.
+    and rectangle_angle (degrees, grid rotation). circular_ex: count in all,
+    the first included, around the axis that stands square on plane_index and
+    goes through axis_point ([x,y,z] mm in the part, default the origin);
+    angle = degrees from one to the next, 0 = spread evenly over the full
+    circle. user_defined: feature_name alone. Every other method is
+    unsupported - duplicate, by_fill, by_fill_ex, by_table, by_table_sync and
+    by_curve_ex need keypoints, region profiles or Excel tables that cannot be
+    built here.
     """
     err = validate_numerics(
         x_spacing=x_spacing,
@@ -97,7 +100,11 @@ def create_pattern(
             )
         case "circular_ex":
             return feature_manager.create_pattern_circular_ex(
-                feature_name=feature_name, count=count, angle=angle, axis_face_index=axis_face_index
+                feature_name=feature_name,
+                count=count,
+                angle=angle,
+                plane_index=plane_index,
+                axis_point=axis_point,
             )
         case "duplicate":
             return feature_manager.create_pattern_duplicate(feature_name=feature_name)

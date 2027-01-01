@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 from solidedge_mcp.backends.validation import validate_numerics
-from solidedge_mcp.managers import sketch_manager
+from solidedge_mcp.managers import feature_manager, sketch_manager
 from solidedge_mcp.tools._registry import register_tool
 
 SketchElementType = Literal["line", "circle", "arc", "ellipse", "spline"]
@@ -19,6 +19,8 @@ def manage_sketch(
         "set_axis",
         "set_visibility",
         "get_geometry",
+        "read_feature",
+        "edit_feature",
     ] = "create",
     plane: Literal["Top", "Front", "Right", "XY", "XZ", "YZ"] = "Top",
     plane_index: int = 1,
@@ -28,8 +30,10 @@ def manage_sketch(
     y2: float = 0.0,
     visible: bool = False,
     closed: bool = True,
+    feature_name: str = "",
+    changes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Create, close, or configure the active 2D sketch.
+    """Create, close, or configure the active 2D sketch, or change a finished feature's.
 
     create: on named plane (Top=XY, Right=YZ, Front=XZ).
     create_on_plane: 1-based plane_index (1=Top/XY, 2=Right/YZ, 3=Front/XZ,
@@ -37,6 +41,16 @@ def manage_sketch(
     closed region (needed for solids) and returns 'validation_code' (0=clean).
     set_axis: revolve axis from (x1,y1) to (x2,y2) in mm.
     set_visibility: visible. get_geometry: ordered element list.
+    read_feature: lines, arcs and circles in the sketch of feature_name.
+    edit_feature: change that sketch and rebuild the part. THE way to change a
+    size of a part that was built from features: do not add a feature on top.
+    changes, all in one call, mm in sketch coordinates as read_feature gives
+    them: {"at":[x,y],"to":[x,y]} moves a corner (every line and arc that ends
+    there) or a centre; {"at":[x,y],"radius":r} sets the circle with its centre
+    there (add "old_radius" when several share it). An arc follows its ends and
+    stays smooth at an end that did not move; for another bend, move its centre
+    too. When the part can not follow, the old sketch is put back. undo_redo
+    does not know this step: take it back with the opposite changes.
     """
     err = validate_numerics(x1=x1, y1=y1, x2=x2, y2=y2)
     if err:
@@ -54,6 +68,12 @@ def manage_sketch(
             return sketch_manager.hide_profile(visible=visible)
         case "get_geometry":
             return sketch_manager.get_ordered_geometry()
+        case "read_feature":
+            return feature_manager.read_feature_sketch(feature_name=feature_name)
+        case "edit_feature":
+            return feature_manager.edit_feature_sketch(
+                feature_name=feature_name, changes=changes or []
+            )
         case _:
             return {"error": f"Unknown action: {action}"}
 

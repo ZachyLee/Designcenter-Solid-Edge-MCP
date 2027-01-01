@@ -4,6 +4,18 @@ Local fork of [tylerwagler/SolidEdge-MCP](https://github.com/tylerwagler/SolidEd
 at commit `49384d0` (0.1.0rc1, 2026-09-19). MIT licensed like the original; the
 `LICENSE` file is unchanged and must stay with any copy.
 
+## 2027-01-01
+
+### Change the sketch of a finished feature, and repeat a feature around an axis
+
+Checked on Solid Edge 2027. The tool count stays 122.
+
+- `manage_sketch` `read_feature` and `edit_feature`: the lines, arcs and circles in the sketch of a feature, and new places or
+  radii for them. The part is rebuilt; when a feature no longer builds, the old sketch is put back. Before, no tool could
+  change a finished sketch, so a new size became one more feature on top.
+- `create_pattern` `circular_ex` works: `count`, `angle`, `plane_index` and `axis_point` (in place of `axis_face_index`).
+  `Patterns.AddByCircularEx` wants three numbers for the point; two raise 0x80070057. Before, the tool said it was not possible.
+
 ## 2026-12-31
 
 ### Sheet metal: a cut that took Solid Edge down, one wall of an L or a U, and the thickness

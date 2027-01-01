@@ -1398,17 +1398,31 @@ class TestCreatePatternRectangularEx:
 
 
 class TestCreatePatternCircularEx:
-    """AddByCircularEx needs a reference plane and an AxisPoint array."""
+    """AddByCircularEx takes the axis as a point of THREE numbers on a plane's normal."""
 
-    def test_unsupported(self, feature_mgr, managers):
+    def test_even_round_the_circle(self, feature_mgr, managers):
+        _, _, doc, _, model, _ = managers
+        feature = _setup_feature_lookup(doc, "Hole1")
+        doc.RefPlanes.Count = 3
+
+        result = feature_mgr.create_pattern_circular_ex("Hole1", 6)
+
+        assert result["status"] == "created"
+        assert result["step_degrees"] == 60.0
+        args = model.Patterns.AddByCircularEx.call_args.args
+        assert args[0] == 1 and len(args[1]) == 1
+        assert feature is None or args[1] == [feature]
+        assert args[3:] == (6, math.radians(60), [0.0, 0.0, 0.0], 2, 2, False, 0)
+
+    @pytest.mark.parametrize(
+        "count, angle, point", [(1, 0.0, None), (5, 90.0, None), (3, -10.0, None), (3, 0.0, [0, 0])]
+    )
+    def test_says_no_before_the_call(self, feature_mgr, managers, count, angle, point):
         _, _, doc, _, model, _ = managers
         _setup_feature_lookup(doc, "Hole1")
-
-        result = feature_mgr.create_pattern_circular_ex("Hole1", 6, 360.0, 0)
-        assert result["unsupported"] is True
-        assert result["count"] == 6
-        assert result["angle"] == 360.0
-        assert "AxisPoint" in result["error"]
+        doc.RefPlanes.Count = 3
+        result = feature_mgr.create_pattern_circular_ex("Hole1", count, angle, 1, point)
+        assert "error" in result
         model.Patterns.AddByCircularEx.assert_not_called()
 
 

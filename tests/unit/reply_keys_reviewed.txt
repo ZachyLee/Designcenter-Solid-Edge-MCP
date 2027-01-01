@@ -15,6 +15,7 @@ BothSides
 Bottom
 BsplineCurves2d
 Category
+Center
 CenteredLoop
 Circles2d
 Close
@@ -780,6 +781,7 @@ size_drawn
 size_part
 sizes
 sizes_changed
+sketch
 sketch_id
 sketch_lines
 sketch_x_axis

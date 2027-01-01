@@ -8,7 +8,7 @@ from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
-from .. import shape_edits, sync_edits
+from .. import shape_edits, sketch_edits, sync_edits
 from ..comutil import com_get, solid_models
 from ..constants import (
     DirectionConstants,
@@ -21,6 +21,7 @@ from ..constants import (
 from ..invoke import IN, IN_OUT, VT_ARRAY, VT_BOOL, VT_BYREF, VT_DISPATCH, VT_I4, invoke_method
 from ..logging import get_logger
 from ..validation import guard_overwrite, validate_path
+from ..volume_report import active_body_box, active_body_volume, annotate_box, annotate_volume
 from ..walls import plane_frame
 from ._base import enumerate_features, verifies_collection_growth, verifies_geometry
 from ._primitives import says_how
@@ -1125,43 +1126,105 @@ class MiscFeaturesMixin:
         self,
         feature_name: str,
         count: int,
-        angle: float,
-        axis_face_index: int,
+        angle: float = 0.0,
+        plane_index: int = 1,
+        axis_point: list[float] | None = None,
     ) -> dict[str, Any]:
         """
-        Create a circular pattern using the extended AddByCircularEx method.
+        Repeat a feature around an axis with Patterns.AddByCircularEx.
 
-        NOT AVAILABLE via COM automation. AddByCircularEx takes
-        (NumberOfFeatures, FeatureArray, ReferencePlane, RadialCount,
-        AngleSpacing, AxisPoint, PatternMethod, CurveDirection, ArcPattern,
-        PatternType). AxisPoint is a SAFEARRAY of doubles - a point on the
-        rotation axis - not the cylindrical face this tool is given, and there
-        is no way to derive one from the other here. The call is never made.
+        AddByCircularEx(NumberOfFeatures, FeatureArray, ReferencePlane,
+        RadialCount, AngleSpacing, AxisPoint, PatternMethod, CurveDirection,
+        ArcPattern, PatternType). AxisPoint must hold three numbers: two raise
+        0x80070057 (Solid Edge 2027).
 
         Args:
-            feature_name: Name of the feature to pattern
-            count: Number of instances around the circle
-            angle: Total angle in degrees
-            axis_face_index: 0-based index of the cylindrical face to use as axis
+            feature_name: Name of the feature to repeat
+            count: Number in all, the first included
+            angle: Degrees from one to the next; 0 spreads them over the circle
+            plane_index: 1-based reference plane the axis stands square on
+            axis_point: [x, y, z] of a point on the axis (meters)
 
         Returns:
-            Dict with an unsupported error
+            Dict with status and pattern info
         """
-        return {
-            "error": (
-                "Circular feature patterns are not available through this "
-                "server: Patterns.AddByCircularEx needs a reference plane and an "
-                "AxisPoint coordinate array, which cannot be derived from a face "
-                "index. Use create_pattern(method='rectangular_ex') or pattern "
-                "the feature in the Solid Edge UI."
-            ),
-            "unsupported": True,
-            "type": "pattern_circular_ex",
-            "feature": feature_name,
-            "count": count,
-            "angle": angle,
-            "axis_face_index": axis_face_index,
-        }
+        try:
+            if count < 2:
+                return {"error": f"count must be 2 or more, got {count}."}
+            point = [float(value) for value in axis_point or (0.0, 0.0, 0.0)]
+            if len(point) != 3:
+                return {"error": "axis_point must be [x, y, z]."}
+            step = angle or 360.0 / count
+            if step < 0 or step * (count - 1) >= 360.0:
+                return {
+                    "error": f"{count} at {step:g} degrees do not fit in one turn. angle is "
+                    "the step from one to the next, more than 0; 0 spreads them evenly."
+                }
+            doc = self.doc_manager.get_active_document()
+            if doc.Models.Count == 0:
+                return {"error": "No base feature exists."}
+            target_feature, error = self._find_feature_by_name(feature_name)
+            if error:
+                return error
+            ref_planes = doc.RefPlanes
+            if plane_index < 1 or plane_index > ref_planes.Count:
+                return {
+                    "error": f"Invalid plane_index: {plane_index}. "
+                    f"Document has {ref_planes.Count} reference planes."
+                }
+            pattern = doc.Models.Item(1).Patterns.AddByCircularEx(
+                1,
+                [target_feature],
+                ref_planes.Item(plane_index),
+                count,
+                math.radians(step),
+                point,
+                PatternOffsetTypeConstants.sePatternFixedOffset,
+                DirectionConstants.igRight,
+                False,
+                PatternTypeConstants.seSmartPattern,
+            )
+            return {
+                "status": "created",
+                "type": "pattern_circular_ex",
+                "feature": feature_name,
+                "count": count,
+                "step_degrees": step,
+                "name": com_get(pattern, "Name"),
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def read_feature_sketch(self, feature_name: str) -> dict[str, Any]:
+        """The lines, arcs and circles in the sketch of a finished feature."""
+        try:
+            feature, error = self._find_feature_by_name(feature_name)
+            if error:
+                return error
+            return {
+                "status": "ok",
+                "feature": feature_name,
+                "sketch": sketch_edits.read(feature),
+            }
+        except Exception as e:
+            return error_result(e)
+
+    def edit_feature_sketch(
+        self, feature_name: str, changes: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Change the sketch of a finished feature and rebuild the part."""
+        try:
+            if not changes:
+                return {"error": "Give at least one change. Read the sketch first."}
+            feature, error = self._find_feature_by_name(feature_name)
+            if error:
+                return error
+            volume, box = active_body_volume(), active_body_box()
+            result = sketch_edits.change(self.doc_manager.get_active_document(), feature, changes)
+            annotate_volume(result, volume, active_body_volume(), "report")
+            return annotate_box(result, box, active_body_box())
+        except Exception as e:
+            return error_result(e)
 
     @verifies_geometry
     def create_pattern_duplicate(self, feature_name: str) -> dict[str, Any]:
